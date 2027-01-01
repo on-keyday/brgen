@@ -4,6 +4,7 @@
 #include "../lowering/bit_group.hpp"
 #include "../lowering/field_io.hpp"
 #include "../lowering/follow.hpp"
+#include "../lowering/from_bytes.hpp"
 #include "../lowering/match_to_if.hpp"
 #include "../lowering/offset_range.hpp"
 #include "../lowering/self_ref.hpp"
@@ -756,6 +757,8 @@ namespace brgen::nast::backend::codec {
             routed_started.clear();
             consumed.clear();
             run_tails.clear();
+            made_data.clear();
+            made_length.clear();
             return body(fmt.ref(a)->body);
         }
 
@@ -766,9 +769,24 @@ namespace brgen::nast::backend::codec {
             auto saved_body = cur_body;
             auto saved_index = cur_index;
             auto& stmts = b.ref(a)->statements;
+            std::vector<lowering::FromBytes> plans;
+            if (current_fn.empty() && current_format) {
+                auto found = lowering::from_bytes(lc, current_format, b);
+                if (!found) {
+                    return unexpect_loc_error(found.error().where, "{}", found.error().message);
+                }
+                plans = std::move(*found);
+            }
             for (std::size_t i = 0; i < stmts.size(); i++) {
                 cur_body = b;
                 cur_index = i;
+                for (auto& p : plans) {
+                    if (!decode && p.at == i) {
+                        if (auto r = make_bytes(p); !r) {
+                            return r;
+                        }
+                    }
+                }
                 auto r = statement(stmts[i]);
                 if (!r) {
                     return r;
@@ -874,8 +892,17 @@ namespace brgen::nast::backend::codec {
                 return unexpect_loc_error(f, "input.offset in the value of a field; compare the field with it in a statement of its own");
             }
             if (auto bytes = lowering::bytes_input(lc, f)) {
-                // 読む先が他の field のバイト列 (ADR 0070)。黙って入力から読むと違う値になる
-                return unexpect_loc_error(bytes, "input = <bytes> (a field read from the bytes of another field) is not supported by nast yet");
+                // 読む先が他の field のバイト列 (lowering/from_bytes)
+                if (!current_fn.empty()) {
+                    return unexpect_loc_error(bytes, "input = <bytes> (a field read from the bytes of another field) is not supported in a fn");
+                }
+                if (!decode) {
+                    return {};  // data を書く前に make_bytes が書いている
+                }
+                return from_other_bytes(f, [&] { return d().bytes_range(f, bytes, [&] { return field_here(f); }); });
+            }
+            if (counting && made_data.contains(f.id())) {
+                return d().count_made(f);
             }
             if (auto m = lowering::byte_map(lc, f)) {
                 // 配列の口が受け持つのは [n]u8 の形だけ (長さの無い [..]u8 は読む所が別)。
@@ -888,6 +915,41 @@ namespace brgen::nast::backend::codec {
                     return unexpect_loc_error(m->call, "input.map of a field without a length ([..]u8) is not supported by nast yet");
                 }
             }
+            return field_here(f);
+        }
+
+        // encode: x を別の byte 列に書き、data とその長さに入れる。数える時は大きさだけを覚える。
+        expected<void> make_bytes(const lowering::FromBytes& plan) {
+            auto saved_field = current_field;
+            current_field = plan.field;
+            auto r = check_reads(plan.length_expr);
+            if (r) {
+                r = from_other_bytes(plan.field, [&] { return d().make_bytes(plan, [&] { return field_here(plan.field); }); });
+            }
+            if (r && counting) {
+                made_data.insert(plan.data.id());
+                if (plan.length) {
+                    made_length.insert(plan.length.id());
+                }
+            }
+            current_field = saved_field;
+            return r;
+        }
+        std::set<std::uint32_t> made_data, made_length;
+
+        // f は自分だけの入力 (出力) を持つ。終わりはその入力の終わりで、`input = ..` は済んだ引数。
+        expected<void> from_other_bytes(Node<Field> f, auto&& inner) {
+            auto saved = subrange_field;
+            auto saved_field = current_field;
+            subrange_field = current_field = f;
+            auto r = inner();
+            subrange_field = saved;
+            current_field = saved_field;
+            return r;
+        }
+
+        // 今の入力 (出力) の、今の位置にある field。
+        expected<void> field_here(Node<Field> f) {
             auto saved_field = current_field;
             current_field = f;
             hoisted.clear();
@@ -915,7 +977,7 @@ namespace brgen::nast::backend::codec {
         // 切るので、ここで止めないと入らない値が黙って別の値になる。
         // 配列は要素ごと (depth は配列の深さ)。名前の無い field は値を持たない。
         expected<void> check_width(Node<Field> f) {
-            if (decode || no_range_check || name_of(a, f).empty()) {
+            if (decode || no_range_check || name_of(a, f).empty() || (counting && made_length.contains(f.id()))) {
                 return {};
             }
             if (layout.find(f)) {

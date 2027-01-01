@@ -187,6 +187,7 @@ add_library(nast_core STATIC
     "lowering/implicit_int.cpp"
     "lowering/field_io.cpp"
     "lowering/follow.cpp"
+    "lowering/from_bytes.cpp"
     "lowering/int_bytes.cpp"
     "lowering/lowering.cpp"
     "lowering/match_to_if.cpp"
@@ -433,6 +434,9 @@ if(NAST_GO)
     add_test(NAME nast2go_width
              COMMAND Python3::Interpreter ${NAST_DIR}/test/width_test.py go $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/width.bgn)
+    add_test(NAME nast2go_from_bytes
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/from_bytes_test.py go $<TARGET_FILE:nast2go>
+                     ${NAST_DIR}/testdata/from_bytes.bgn)
     add_test(NAME nast2go_ranges
              COMMAND Python3::Interpreter ${NAST_DIR}/test/range_test.py go $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/ranges.bgn)
@@ -480,6 +484,9 @@ if(NAST_NODE)
     add_test(NAME nast2ts_width
              COMMAND Python3::Interpreter ${NAST_DIR}/test/width_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/width.bgn)
+    add_test(NAME nast2ts_from_bytes
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/from_bytes_test.py ts $<TARGET_FILE:nast2ts>
+                     ${NAST_DIR}/testdata/from_bytes.bgn)
     add_test(NAME nast2ts_ranges
              COMMAND Python3::Interpreter ${NAST_DIR}/test/range_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/ranges.bgn)

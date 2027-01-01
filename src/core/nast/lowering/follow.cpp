@@ -17,7 +17,7 @@ namespace brgen::nast::lowering {
             if (!is_layout_field(a, f)) {
                 return true;
             }
-            if (subrange_offset(c, f)) {
+            if (subrange_offset(c, f) || bytes_input(c, f)) {
                 return true;  // 別の所を読み、今の位置は動かない
             }
             auto args = f.ref(a)->arguments.ref(a);
@@ -315,7 +315,7 @@ namespace brgen::nast::lowering {
                     }
                     return std::nullopt;  // 代入や分岐
                 }
-                if (!is_layout_field(a, f)) {
+                if (!is_layout_field(a, f) || bytes_input(c, f)) {
                     continue;
                 }
                 auto args = field_args(a, f);
@@ -460,7 +460,7 @@ namespace brgen::nast::lowering {
                 return std::nullopt;
             }
             auto f = stmts[i].as_any<Field>();
-            if (!f || !is_layout_field(a, f)) {
+            if (!f || !is_layout_field(a, f) || bytes_input(c, f)) {
                 continue;
             }
             auto args = field_args(a, f);

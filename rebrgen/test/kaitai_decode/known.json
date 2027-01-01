@@ -97,7 +97,6 @@
   "rebrgen/src/test/generics_field_arguments.bgn HandMasked": "input.map with this fn: a .ksy can only write a fn that is `b ^ key[i % key.length]`, or that under an `if` with `return b` otherwise",
   "rebrgen/src/test/if_constant_fold.bgn IfConstantFold": "variable sum is assigned to again, and a value of a .ksy cannot change",
   "rebrgen/src/test/inline_format_bit_flags.bgn InlineFormatBitFlags": "format InlineFormatBitFlags_flags starts in the middle of a byte",
-  "rebrgen/src/test/input_from_bytes.bgn FromRest": "an array without a length, followed by something whose size is not known before it is read",
   "rebrgen/src/test/input_map.bgn Shifted": "input.map with this fn: a .ksy can only write a fn that is `b ^ key[i % key.length]`, or that under an `if` with `return b` otherwise",
   "rebrgen/src/test/leb128_test.bgn Leb128Test": "format Varint has its own fn decode, and a .ksy cannot run statements",
   "rebrgen/src/test/native_bits.bgn NativeBits": "the byte order of the machine (config.endian.native) cannot be written in a .ksy",

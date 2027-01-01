@@ -95,7 +95,7 @@ namespace brgen::nast::bind {
     // field 1 つぶんの幅。型だけで書けなければ値の名前で呼ぶ。
     TypeSize SizeAnalysis::field_size(Node<Field> f, lexer::Loc loc) {
         lowering::Context lc{a, tables};
-        if (lowering::subrange_offset(lc, f)) {
+        if (lowering::subrange_offset(lc, f) || lowering::bytes_input(lc, f)) {
             TypeSize none;  // 別の所を読む field は、並びの中で幅を持たない
             none.kind = SizeKind::fixed;
             none.bits = 0;

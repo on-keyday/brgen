@@ -255,10 +255,94 @@ format TailKnown:
     body :[..]u8
     mac :[n]u8
 
-format FromBytes:
+# `x :T(input = data)`: encode が data とその長さを x から作り直せない物は断る (rebrgen の ADR 0070)。
+format BytesIn:
+    r :[..]u8
+
+format BytesPosition:
+    a :u16
+    input.offset == 2
+
+format BytesState:
+    a :u16
+    tail_state.n = 1
+
+format FromBytesWords:
+    data :[2]u16
+    x :BytesIn(input = data) # ! input = data: it takes the name of an earlier [n]u8 or [..]u8 field of the same format
+
+format FromBytesMemberOf:
+    data :BytesIn
+    x :BytesIn(input = data.r) # ! input = data.r: it takes the name of an earlier [n]u8 or [..]u8 field of the same format
+
+format FromBytesUnnamed:
+    data :[2]u8
+    :u16(input = data) # ! input = data: the field has no name, and an encode could not make the bytes
+
+format FromBytesTwice:
+    data :[2]u8
+    x :u16(input = data)
+    y :u16(input = data) # ! input = data: data is already the input of x, and an encode could not tell which of them makes it
+
+format FromBytesLengthOutside:
+    n :u8
+    if n != 0:
+        data :[n]u8
+        x :BytesIn(input = data) # ! input = data: the length of data is not in the same statements, which is not supported yet
+
+format FromBytesDataOutside:
+    data :[2]u8
+    if data[0] == 1:
+        x :u16(input = data) # ! input = data: data is not before the field in the same statements
+
+format FromBytesOrderBetween:
+    data :[2]u8
+    input.endian = config.endian.little
+    x :u16(input = data) # ! input = data: the byte order is changed between data and the field, which is not supported yet
+
+format FromBytesLengthBits:
+    n :u7
+    if n == 1:
+        a :u1
+    else:
+        b :u1
+    data :[n]u8
+    x :BytesIn(input = data) # ! input = data: the length of data shares a byte with a branch, which is not supported by nast yet
+
+format FromBytesReturnBetween:
+    data :[2]u8
+    if data[0] == 1:
+        return
+    x :u16(input = data) # ! input = data: a return is between data and the field, which is not supported by nast here
+
+format FromBytesVariableBetween:
+    data :[2]u8
+    z ::= data[0]
+    x :[z]u8(input = data) # ! input = data: the field uses the variable z, which is defined after the place where an encode makes the bytes, which is not supported by nast here
+
+format FromBytesFnUses:
     n :u8
     data :[n]u8
-    x :u16(input = data) # ! input = <bytes> (a field read from the bytes of another field) is not supported by nast yet
+    x :BytesIn(input = data) # ! input = data: a fn of the format uses data or its length, which an encode makes again, which is not supported by nast here
+    fn size() -> u8:
+        return n
+
+format FromBytesItself:
+    data :[2]u8
+    x :FromBytesItself(input = data) # ! input = data: format FromBytesItself reads itself again from the same bytes, which can go on without end, which is not supported by nast here
+
+format FromBytesPosition:
+    data :[2]u8
+    x :BytesPosition(input = data) # ! input = data: the field uses the position in the input, which is not supported by nast here
+
+format FromBytesState:
+    data :[2]u8
+    x :BytesState(input = data) # ! input = data: the field uses a state variable, which is not supported by nast here
+
+format FromBytesOfInput:
+    data :[4]u8
+    w :[4]u8(input = data)
+    x :u16(input = w) # ! input = w: w has an input or a value of its own, which is not supported by nast yet
 
 # 自前の fn decode / fn encode が読み書きする長さは、宣言した field の和ではない。
 format OwnCodec:

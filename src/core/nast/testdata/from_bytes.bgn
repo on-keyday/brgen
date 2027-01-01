@@ -1,0 +1,109 @@
+# `x :T(input = data)` の encode (test/from_bytes_test.py)。data とその長さは x から作り直す。
+input.endian = config.endian.big
+
+format Rest:
+    r :[..]u8
+
+format P:
+    n :u8
+    data :[n]u8
+    x :Rest(input = data)
+    tail :u8
+
+# 長さが定数
+format Fixed:
+    data :[2]u8
+    x :u16(input = data)
+format FixedBad:
+    data :[3]u8
+    x :u16(input = data)
+
+# 長さが式: encode は n を変えない
+format Expr:
+    n :u8
+    data :[n * 2]u8
+    x :Rest(input = data)
+
+format Head:
+    n :u8
+format Member:
+    h :Head
+    data :[h.n]u8
+    x :Rest(input = data)
+format Len:
+    a :u8
+    if a == 0xff:
+        b :u8
+    fn size() -> u16:
+        if a == 0xff:
+            return u16(a) + b
+        return a
+format Variable:
+    l :Len
+    data :[l.size()]u8
+    x :Rest(input = data)
+
+# x の中にも data がある
+format Nested:
+    m :u8
+    outer :[m]u8
+    x :P(input = outer)
+format Window:
+    len :u8
+    w :P(input = input.subrange(len))
+
+# 長さが、前の field と同じ byte に在る
+format Shared:
+    a :u4
+    n :u4
+    data :[n]u8
+    x :Rest(input = data)
+    tail :u8
+
+# 長さが、後ろの大きさと検査に出る
+format Used:
+    n :u16
+    data :[n]u8
+    x :Rest(input = data)
+    more :[n]u8
+    data.length <= 4
+    if n == 2:
+        p :u8
+    else:
+        q :u16
+
+format Signed:
+    n :i8
+    data :[n]u8
+    x :Rest(input = data)
+format Long:
+    n :u64
+    data :[n]u8
+    x :Rest(input = data)
+
+# 分岐の中と、配列の要素
+format Arm:
+    kind :u8
+    if kind == 1:
+        n :u8
+        data :[n]u8
+        x :u16(input = data)
+    else:
+        other :u8
+format Holder:
+    count :u8
+    items :[count]P
+
+# 後ろの x は並びの中で長さを持たない
+format Tail:
+    data :[..]u8
+    x :Rest(input = data)
+    crc :u16
+
+# 深い入れ子でも、encode の時間が深さに対して 2 倍ずつ増えない
+format Deep:
+    k :u8
+    if k == 1:
+        n :u16
+        data :[n]u8
+        x :Deep(input = data)

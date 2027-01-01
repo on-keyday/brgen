@@ -59,7 +59,7 @@ EBM に新しい形は足さない。`SUB_BYTE_RANGE` の `SubByteRangeType.expr
 生成器ごとの今 (2026-12-29):
 
 - 書く: go、cpp、python、rust、ts、java、csharp、scala、zig、ruby、hike、dart、kotlin、lua、php、swift、c、llvm、rmw、elixir
-  (swift は手元に toolchain が無く、生成した物を見ただけ)。
+  (swift は手元に toolchain が無く、生成した物を見ただけ)。nast の go と ts も書く (問い 8)。
 - llvm: decode は data の byte 列の上の Stream で読む。encode は出力の offset より後ろの空きに x を書き、realloc で
   写した物を変数の vector にする。llvm の他の vector と同じく、解放はしない (元の data も)。
 - rmw: EBM の OpCode は足さない。interpreter の scratch の flag (from_bytes_flag) で、PUSH_SUB_INPUT は data の
@@ -70,7 +70,7 @@ EBM に新しい形は足さない。`SUB_BYTE_RANGE` の `SubByteRangeType.expr
   変える encode を配列の要素に呼ぶ所は `to_mut()` で、借りていた配列はその時に写される。
 - elixir: 値は変わらないので、encode は渡された object を変えられない。書かれた byte 列は x から作った data と n に
   なるが、それを object として見るには decode し直す。
-- 断る (生成時の error): p4、wuffs、z3、nast の生成器。ascii は図に x を描かず、図の下に `data` から読む事を書く。
+- 断る (生成時の error): p4、wuffs、z3。ascii は図に x を描かず、図の下に `data` から読む事を書く。
 
 ### C (ebm2c)
 
@@ -175,7 +175,17 @@ x を読み終えた所が byte の境目でなければ、subrange と同じ扱
 ### 8. nast
 
 nast は `input = data` を見落とし、x を今の入力から読んでいた (確かめた)。最初の段として、場所付きの
-「nast ではまだ」の error にした (`lowering::bytes_input`)。nast の go と ts に入れるのは次の段。
+「nast ではまだ」の error にした (`lowering::bytes_input`)。
+
+2027-01-02 に nast の go と ts へ入れた (`lowering/from_bytes`)。意味は同じで、違いは次だけ:
+
+- 大きさだけを数える口 (go の `EncodedSize`、ts の `encodedSizeX`) は object を変えない。`data` の所は x の大きさ、
+  n の所は n の幅で数え、後ろの式に出る n と `data.length` は x の大きさに読み替える。ebm2go は `input = data` のある
+  format に大きさを数える口を作らず、ebm2ts にはどの format にもこの口が無いので、比べる相手は無い。
+- 作り直すのは、並びの始めではなく、n と `data` の先に来る方 (n が bit の群にあれば群の始め) の直前。
+- nast だけが断る物: x が state や入力の中の位置を使う、x が `data` の後で定義した変数を読む、間に return がある、
+  format の fn が n か `data` を読む、n が分岐と同じ byte にある、`data` 自身が `input = ` か値を持つ、
+  同じ byte 列から自分をもう一度読む。どれも場所と理由の付いた生成時の error。
 
 ## 試験
 
@@ -197,7 +207,8 @@ c を固定の buffer、`EBM_C_ENCODER_GROW` で空から 1 回ずつ別の場�
 入れ子 (N) と subrange の窓の中 (W) も。llvm は IR を C の driver と ASan で (vector を解放しないので漏れは見ない)。
 rmw は ebm2rmw の `--modify-fields` で object を作り、`--encode-count 2` で 2 回 encode し、`--print-fields` で
 失敗した後も含めて n と data を読む。llvm と rmw も N と W まで)、
-`test/refused/cases/input_from_bytes_*.bgn`、nast の `testdata/refused_values.bgn`。
+`test/refused/cases/input_from_bytes_*.bgn`、nast の `testdata/refused_values.bgn` と
+`test/from_bytes_test.py` (手で作った object の encode と、大きさを数える口が object を変えない事。go と ts)。
 
 ## これは X を意味しない
 
