@@ -39,7 +39,7 @@ DEFINE_VISITOR(Statement_FIELD_DECL_before) {
     /*here to write the hook*/
     MAYBE(struct_members, struct_union_members(ctx, ctx.field_decl.field_type));
     if (struct_members.size() > 0) {
-        auto variant_name = "Variant" + std::format("{}", get_id(ctx.field_decl.field_type));
+        auto variant_name = ctx.module().variant_name(ctx.field_decl.field_type);
 
         for (auto& member : struct_members) {
             ctx.config().decl_toplevel.push_back(member.second.to_writer());

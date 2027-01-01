@@ -11,6 +11,7 @@
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/remaining_length.hpp"
 #include <format>
+#include <regex>
 #include "escape/escape.h"
 namespace ebm2go {
     // ---- the error of a file (ADR 0074) ----
@@ -146,6 +147,22 @@ namespace ebm2go {
     std::string go_io_path(auto&& ctx, ebm::StatementRef ref) {
         auto path = io_error_path(ctx, ref);
         return path ? *path : std::string();
+    }
+
+    // The name of a helper function or type that the file writes for itself (brgenWholeBytes,
+    // brgenCopy, ...), made unique in the package like the error type: brgen<base>Of<first format>.
+    // Two generated files in one package then do not declare the same name.
+    inline std::string go_helper_suffix(auto&& ctx) {
+        auto type = go_error_type(ctx);
+        return type.empty() ? std::string() : type.substr(std::string_view("error").size());
+    }
+    inline std::string go_helper(auto&& ctx, std::string_view base) {
+        return std::format("brgen{}{}", base, go_helper_suffix(ctx));
+    }
+    // The helpers of this file in a text of Go: each name is given the suffix of the file.
+    inline std::string go_helpers_of_file(auto&& ctx, std::string text) {
+        static const std::regex name(R"(\bbrgen(Copy|Own|F16ToFloat32|Float32ToF16|ToF16|WholeBytes|WholeReader)\b)");
+        return std::regex_replace(text, name, "brgen$1" + go_helper_suffix(ctx));
     }
 
     // The declaration of the error type of this file, written once at the end of the file.
@@ -824,7 +841,7 @@ func shortOfWholeInput{0}(err error) error {{
             if (ctx.config().no_heap_mode.back()) {
                 MAYBE(holder, ctx.visit(base));
                 MAYBE(id, ctx.template get_field<"body.id">(*outer));
-                return std::format("{}.tmp{}", holder.to_string(), get_id(id));
+                return std::format("{}.{}", holder.to_string(), ctx.identifier(id));
             }
             return arm_pointer(ctx, base, *outer);
         }

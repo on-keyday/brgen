@@ -90,7 +90,7 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
     w.write(main.to_writer());
     w.write_unformatted(error_type_decl);
     if (ctx.config().copies_nested_value) {
-        w.write_unformatted(R"(
+        w.write_unformatted(go_helpers_of_file(ctx, R"(
 // brgenCopy returns a copy of value, and of all that it holds.
 func brgenCopy[T any](value T) T {
 	brgenOwn(reflect.ValueOf(&value).Elem())
@@ -137,10 +137,10 @@ func brgenOwn(v reflect.Value) {
 		}
 	}
 }
-)");
+)"));
     }
     if (needs_f16) {
-        w.write_unformatted(R"(
+        w.write_unformatted(go_helpers_of_file(ctx, R"(
 func brgenF16ToFloat32(half uint16) float32 {
 	bits := uint32(half)
 	sign := (bits & 0x8000) << 16
@@ -196,10 +196,10 @@ func brgenToF16(value float64) float32 {
 	}
 	return brgenF16ToFloat32(brgenFloat32ToF16(narrow))
 }
-)");
+)"));
     }
     if (ctx.config().use_whole_input) {
-        w.write_unformatted(R"(
+        w.write_unformatted(go_helpers_of_file(ctx, R"(
 // brgenWholeBytes returns a function that gives length bytes at offset of data, or all bytes from
 // there if length is negative.
 func brgenWholeBytes(data []byte) func(offset uint64, length int64) ([]byte, error) {
@@ -215,10 +215,10 @@ func brgenWholeBytes(data []byte) func(offset uint64, length int64) ([]byte, err
 		return data[offset : offset+uint64(length)], nil
 	}
 }
-)");
+)"));
     }
     if (ctx.config().use_whole_reader) {
-        w.write_unformatted(R"(
+        w.write_unformatted(go_helpers_of_file(ctx, R"(
 // brgenWholeReader keeps what it read from source, to give any part of it again.
 type brgenWholeReader struct {
 	source io.Reader
@@ -325,7 +325,7 @@ func (r *brgenWholeReader) Seek(offset int64, whence int) (int64, error) {
 	r.pos = int(offset)
 	return offset, nil
 }
-)");
+)"));
     }
     return w;
 }

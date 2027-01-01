@@ -96,14 +96,14 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
     MAYBE(numeric, float_cast(ctx));
     if (numeric && numeric->needs_rounding(32)) {
         MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
-        return CODE("brgenToF16(float64(", source_expr_str.to_writer(), "))");
+        return CODE(go_helper(ctx, "ToF16"), "(float64(", source_expr_str.to_writer(), "))");
     }
     if (ctx.type_cast_desc.cast_kind == ebm::CastType::FLOAT_TO_INT_BIT) {
         MAYBE(target_size, target_type->body.size());
         MAYBE(target_type_str, ctx.visit(ctx.type));
         if (target_size.value() == 16) {
             MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
-            return CODE("(", target_type_str.to_writer(), "(brgenFloat32ToF16(float32(", source_expr_str.to_writer(), "))))");
+            return CODE("(", target_type_str.to_writer(), "(", go_helper(ctx, "Float32ToF16"), "(float32(", source_expr_str.to_writer(), "))))");
         }
         if (target_size.value() == 32) {
             MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
@@ -121,7 +121,7 @@ DEFINE_VISITOR(Expression_TYPE_CAST_before) {
         MAYBE(target_type_str, ctx.visit(ctx.type));
         if (target_size.value() == 16) {
             MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
-            return CODE("brgenF16ToFloat32(uint16(", source_expr_str.to_writer(), "))");
+            return CODE(go_helper(ctx, "F16ToFloat32"), "(uint16(", source_expr_str.to_writer(), "))");
         }
         if (target_size.value() == 32) {
             MAYBE(source_expr_str, ctx.visit(ctx.type_cast_desc.source_expr));
