@@ -46,3 +46,17 @@ format AtOffsetInRange:
 format AtOffsetToEndInRange:
     n :u8
     r :AtOffsetToEnd(input = input.subrange(n))
+
+# the fields after an array that takes the rest
+format Tail:
+    body :[..]u8
+    last :u16
+
+format TailInRange:
+    n :u8
+    t :Tail(input = input.subrange(n))
+
+format TailCount:
+    count :u64
+    body :[..]u8
+    last :[count]u8

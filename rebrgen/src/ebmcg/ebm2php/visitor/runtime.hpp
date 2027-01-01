@@ -9,27 +9,226 @@ namespace CODEGEN_NAMESPACE {
     // A byte array ([n]u8, []u8) is a string, and other arrays are arrays of their elements.
     // An integer is the int of PHP (64 bits, signed): a u64 is its bits in one.
     constexpr std::string_view php_runtime = R"(if (!\class_exists(BgnReader::class, false)) {
+    /**
+     * A failure of a decode or an encode. A program tells failures apart by kind() (getCode() is
+     * the same as an int); the text can change. new BgnError($message) is a failure of kind UNSPECIFIED.
+     */
+    final class BgnError extends \RuntimeException
+    {
+        /** not known */
+        public const UNSPECIFIED = 'unspecified';
+        /** the input ends too early: with more bytes the decode can succeed */
+        public const SHORT_INPUT = 'short_input';
+        /** the input is wrong, or ends too early inside a range of a known length */
+        public const INVALID = 'invalid';
+        /** a value cannot be written */
+        public const VALUE = 'value';
+        /** there is no room to write to (not in PHP: the output grows) */
+        public const SHORT_OUTPUT = 'short_output';
+        /** the generated code cannot do it */
+        public const UNSUPPORTED = 'unsupported';
+        private const CODES = [
+            self::UNSPECIFIED => 0, self::SHORT_INPUT => 1, self::INVALID => 2,
+            self::VALUE => 3, self::SHORT_OUTPUT => 4, self::UNSUPPORTED => 5,
+        ];
+
+        private string $bgnKind = self::UNSPECIFIED;
+        private string $bgnPath = '';
+        private string $what;
+        private int $bgnOffset = -1;
+        private int $bgnNeeded = 0;
+        private int $left = -1;
+        private bool $placed = false;
+        private bool $ofWholeInput = false;
+
+        public function __construct(string $message = '', ?\Throwable $previous = null)
+        {
+            parent::__construct($message, 0, $previous);
+            $this->what = $message;
+        }
+
+        /** @internal for the generated code */
+        public static function make(string $kind, string $path, string $what): self
+        {
+            $e = new self($path === '' ? $what : "$path: $what");
+            $e->bgnKind = $kind;
+            $e->code = self::CODES[$kind];
+            $e->bgnPath = $path;
+            $e->what = $what;
+            return $e;
+        }
+
+        /** One of the constants: SHORT_INPUT, INVALID, VALUE, SHORT_OUTPUT, UNSUPPORTED or UNSPECIFIED */
+        public function kind(): string
+        {
+            return $this->bgnKind;
+        }
+
+        /** The field, as "Message.body", or the format or the function. '' if it is not known. */
+        public function path(): string
+        {
+            return $this->bgnPath;
+        }
+
+        /**
+         * Of a decode: where the read that failed starts, from the first byte of the string (also with an
+         * offset to decode()). For a check, where the last read before it starts. -1 if it is not known, and
+         * always -1 for an encode.
+         */
+        public function offset(): int
+        {
+            return $this->bgnOffset;
+        }
+
+        /** Of a SHORT_INPUT: with fewer bytes more than this the decode cannot get past the field. 0 if it is not known. */
+        public function needed(): int
+        {
+            return $this->bgnNeeded;
+        }
+
+        // The methods below change this error and return it: the one that is thrown again keeps its
+        // previous exception and its trace.
+
+        /** @internal the input ends: missing more bytes are needed where left bytes are left */
+        public function missing(int $missing, int $left): self
+        {
+            $this->bgnNeeded = $missing;
+            $this->left = $left;
+            return $this;
+        }
+
+        /** @internal r is the innermost reader that the error passes: only it knows the place */
+        public function placedIn(BgnReader $r): self
+        {
+            if ($this->placed) {
+                return $this;
+            }
+            $this->placed = true;
+            if ($r->base >= 0) {
+                $this->bgnOffset = $r->base + ($this->left < 0 ? $r->last : \strlen($r->data) - $this->left);
+                $this->message = ($this->bgnPath === '' ? $this->what : "$this->bgnPath: $this->what") . ' (at offset ' . $this->bgnOffset . ')';
+            }
+            return $this;
+        }
+
+        /** @internal the bytes of a range of a known length are there: an end inside it is wrong data */
+        public function inRange(BgnReader $r): self
+        {
+            $this->placedIn($r);
+            if ($this->bgnKind === self::SHORT_INPUT && !$this->ofWholeInput) {
+                $this->setKind(self::INVALID);
+            }
+            return $this;
+        }
+
+        /** @internal a range that is read at an offset of the whole input ends with it, also inside of another range */
+        public function inWholeInput(BgnReader $r): self
+        {
+            $this->placedIn($r);
+            $this->ofWholeInput = true;
+            return $this;
+        }
+
+        /** @internal an encode has no input that could be wrong or go on */
+        public function inEncode(): self
+        {
+            $this->placed = true;
+            if ($this->bgnKind === self::INVALID || $this->bgnKind === self::SHORT_INPUT) {
+                $this->setKind(self::VALUE);
+            }
+            return $this;
+        }
+
+        private function setKind(string $kind): void
+        {
+            $this->bgnKind = $kind;
+            $this->code = self::CODES[$kind];
+            $this->bgnNeeded = 0;
+        }
+    }
+
     final class BgnReader
     {
         public int $pos;
+        /** @internal where the last read starts in data */
+        public int $last;
 
-        public function __construct(public string $data, int $pos = 0)
+        /** base: where data[0] is in the input of the outermost decode, -1 if it is not known (for the generated code) */
+        public function __construct(public string $data, int $pos = 0, public int $base = 0)
         {
             if ($pos < 0 || $pos > \strlen($data)) {
                 throw new \InvalidArgumentException("the offset $pos is not in the string");
             }
             $this->pos = $pos;
+            $this->last = $pos;
         }
 
-        public function read(int $n): string
+        public function read(int $n, string $path = '', string $who = ''): string
         {
+            $this->last = $this->pos;
             $rest = \strlen($this->data) - $this->pos;
             if ($n < 0 || $n > $rest) {
-                throw new \RuntimeException("unexpected EOF: need $n bytes but got $rest");
+                throw $this->failedRead($n, $rest, $path, $who);
             }
             $s = \substr($this->data, $this->pos, $n);
             $this->pos += $n;
             return $s;
+        }
+
+        private function failedRead(int $n, int $rest, string $path, string $who): BgnError
+        {
+            if ($n < 0) {
+                return BgnError::make(BgnError::INVALID, $path, "length out of range: $n")->placedIn($this);
+            }
+            $bytes = "$n " . ($n === 1 ? 'byte' : 'bytes');
+            return BgnError::make(BgnError::SHORT_INPUT, $path, 'input ends: ' . ($who === '' ? "$bytes needed, " : "$who$bytes, ") . "$rest left")
+                ->missing($n - $rest, $rest)->placedIn($this);
+        }
+
+        /** @internal the reader that is the next n bytes of this one */
+        public function range(int $n, string $path): self
+        {
+            $this->last = $this->pos;
+            $rest = \strlen($this->data) - $this->pos;
+            if ($n < 0 || $n > $rest) {
+                throw $this->failedRead($n, $rest, $path, 'the range needs ');
+            }
+            $r = new self(\substr($this->data, $this->pos, $n), 0, $this->base < 0 ? -1 : $this->base + $this->pos);
+            $this->pos += $n;
+            return $r;
+        }
+
+        /** @internal where the last read starts in the input of the outermost decode, or -1 */
+        public function at(): int
+        {
+            return $this->base < 0 ? -1 : $this->base + $this->last;
+        }
+
+        /** @internal the input from here on, for the ranges at an offset of it */
+        public function whole(): self
+        {
+            return new self($this->data, $this->pos, $this->base);
+        }
+
+        /** @internal the reader that is n bytes at the offset start of this one, which is the whole input; n null: all from there */
+        public function rangeAt(int $start, ?int $n, string $path): self
+        {
+            $size = \strlen($this->data) - $this->pos;
+            if ($start >= 0 && $start <= $size) {
+                $this->last = $this->pos + $start;
+                $len = $n ?? $size - $start;
+                if ($len >= 0 && $len <= $size - $start) {
+                    return new self(\substr($this->data, $this->last, $len), 0, $this->base < 0 ? -1 : $this->base + $this->last);
+                }
+            } else {
+                $this->last = $this->pos;
+            }
+            $what = 'subrange out of the input: ' . ($n ?? 'all') . " bytes at offset $start, but the input has $size";
+            $end = $start + ($n ?? 0);
+            if ($start < 0 || ($n ?? 0) < 0 || !\is_int($end) || $end < 0) {
+                throw BgnError::make(BgnError::INVALID, $path, $what)->placedIn($this);
+            }
+            throw BgnError::make(BgnError::SHORT_INPUT, $path, $what)->missing($end - $size, $size - ($this->last - $this->pos))->inWholeInput($this);
         }
 
         public function remaining(): int
@@ -38,9 +237,9 @@ namespace CODEGEN_NAMESPACE {
         }
 
         // An unsigned integer of n bytes (1 to 8): one of 8 bytes is its bits
-        public function uint(int $n, bool $le): int
+        public function uint(int $n, bool $le, string $path = ''): int
         {
-            $s = $this->read($n);
+            $s = $this->read($n, $path);
             if ($le) {
                 $s = \strrev($s);
             }
@@ -51,18 +250,18 @@ namespace CODEGEN_NAMESPACE {
             return $v;
         }
 
-        public function int(int $n, bool $le): int
+        public function int(int $n, bool $le, string $path = ''): int
         {
-            $v = $this->uint($n, $le);
+            $v = $this->uint($n, $le, $path);
             if ($n < 8 && ($v >> ($n * 8 - 1)) !== 0) {
                 $v -= 1 << ($n * 8);
             }
             return $v;
         }
 
-        public function float(int $n, bool $le): float
+        public function float(int $n, bool $le, string $path = ''): float
         {
-            $s = $this->read($n);
+            $s = $this->read($n, $path);
             return \unpack($n === 4 ? ($le ? 'g' : 'G') : ($le ? 'e' : 'E'), $s)[1];
         }
     }
@@ -258,18 +457,18 @@ namespace CODEGEN_NAMESPACE {
         }
 
         // a value that is written in n bits (n < 64): a check of the generated code, as an error report
-        public static function checkUint(int $v, int $n): void
+        public static function checkUint(int $v, int $n, string $path = ''): void
         {
             if ($v < 0 || ($v >> $n) !== 0) {
-                throw new \RuntimeException("$v does not fit in u$n");
+                throw BgnError::make(BgnError::VALUE, $path, "$v does not fit in u$n");
             }
         }
 
-        public static function checkInt(int $v, int $n): void
+        public static function checkInt(int $v, int $n, string $path = ''): void
         {
             $limit = 1 << ($n - 1);
             if ($v < -$limit || $v >= $limit) {
-                throw new \RuntimeException("$v does not fit in i$n");
+                throw BgnError::make(BgnError::VALUE, $path, "$v does not fit in i$n");
             }
         }
 
@@ -342,7 +541,7 @@ namespace CODEGEN_NAMESPACE {
         public static function f2i(float $x): int
         {
             if (!($x >= -9.2233720368547758e18 && $x < 9.2233720368547758e18)) {
-                throw new \RuntimeException("$x does not fit in 64 bits");
+                throw new BgnError("$x does not fit in 64 bits");
             }
             return (int)$x;
         }

@@ -75,6 +75,18 @@ GNATprove 16.2 (`--level=1`) で、小さい試作を実際に通して決めた
   `Post => Bgn.Valid (Data, Input) and then Bgn.Goes_On (Input'Old, Input)` を付ける: 位置は入力の中にあり、前に戻らず、終わりは動かない。
   loop には同じ事を `Loop_Invariant` で書く (subrange の `Cursor` も)。
 - `Has_X` の本体は、書けるなら式の関数にする。証明は手続きの本体を見ないので、`Get_X` の前提が `Has_X` から分からなくなる。
+- `.bgn` の `fn` には、必ず読む `Get_X` の分の `Has_X` を、そこへ行く条件と一緒に `Pre` として付ける
+  (`Pre => (if Self.Mask = 1 then Has_MaskingKey (Self))`)。値を返すだけの関数は失敗を伝えられず、無い field を読めば例外になるので、
+  何が要るかを呼ぶ側に見せる。呼ぶ関数の前提は引き継ぐ。関数の始めの値で言えない物 (中の変数に依る条件、`Self` を変えた後) は付けない:
+  付け過ぎると、正しい呼び出しを断る。encode / decode には付けない (`St` で失敗を返す)。試験は `test/ada_preconditions/run.py`。
+- `Has_X` と `Set_X` にも前提は付けない。条件の中で読む field が無ければ、`Has_X` は `False`、`Set_X` の `Done` は `False` にする
+  (`is (Has_Value (Self.Hdr.Type_2) and then ...)`)。何も入れていない値に聞けるようにするため。
+- state を受け取る encode / decode は、必ず読む state の値が無ければ、始めに `St` の失敗にする (encode は `Bad_Value`、decode は `Invalid`)。
+  `Pre` にすると、state を渡さない呼び出し (中で空の state を作る) が例外のまま残る。見るのは state が変わりうる所の手前まで。
+- encode / decode の `Post` に、成功した後にある物を書く (`(if St.Ok then Has_Value (Self))`)。`fn` の `Pre` が増えた分、
+  呼ぶ側の証明に要る。書くのは、形式の `fn` の前提に出る `Has_X`、他の形式の code が直接読む getter の `Has_X`、どこかで中を読む field の型の分だけ
+  (全部の field に書くと、field が 20 個の形式で証明が時間切れになった)。`-gnata` なら動かす時にも確かめられるので、
+  本体と getter の分岐の条件が同じで、その後で書き換えず、途中で return しないと見て分かる時だけにする。
 - 配列に足す時は `Append (V, X, St)` を使う。数が上限に着いたら `St` で失敗するので、前提が要らない。
 - 内容の正しさ (encode した物を decode すると戻る) は契約に無い。証明するのは、実行時の誤りが無い事と、上の位置の事だけ。
 - package 全体が `SPARK_Mode => Off` になるのは、次の 2 つ。生成 code の `--  Not in SPARK: <理由>` に理由を書く。

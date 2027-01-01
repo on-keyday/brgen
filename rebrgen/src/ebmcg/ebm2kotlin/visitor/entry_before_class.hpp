@@ -661,8 +661,20 @@ DEFINE_VISITOR(entry_before) {
                 }
                 inner.writeln(is_stored ? "var " : "val ", pname, " = ", v);
             }
+            auto& places = ctx.config().range_source_places.variables;
+            places.clear();
             MAYBE(body, ctx.visit(ctx.func_decl.body));
-            inner.write(body.to_writer());
+            const bool decode = ctx.func_decl.kind == ebm::FunctionKind::DECODE;
+            if ((decode || ctx.func_decl.kind == ebm::FunctionKind::ENCODE) && !ctx.func_decl.params.container.empty()) {
+                for (auto& place : places) {
+                    inner.writeln("var ", place, " = -1");
+                }
+                kotlin_write_guarded(inner, body.to_writer(), decode ? std::format("inInput({})", ctx.identifier(ctx.func_decl.params.container[0])) : "inEncode()");
+            }
+            else {
+                inner.write(body.to_writer());
+            }
+            places.clear();
         }
         {
             auto scope = w.indent_scope();
@@ -762,8 +774,23 @@ DEFINE_VISITOR(entry_before) {
 
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(literal_text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
-        return CODELINE("throw BgnException(", kotlin_string_literal(literal_text), ")");
+        // ADR 0074: <path>: <what>, which the constructor puts together
+        MAYBE(text, error_text(ctx, ctx.error_report));
+        MAYBE(path, error_path(ctx, from_weak(ctx.error_report.related_field)));
+        if (!path.empty()) {
+            text = text.substr(path.size() + 2);
+        }
+        auto error = kotlin_new_error(ctx.error_report.kind, path, kotlin_text_literal(text));
+        // a SHORT_INPUT can say how many bytes are missing and how many are left
+        if (const auto& arguments = ctx.error_report.arguments.container; ctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && !arguments.empty()) {
+            if (arguments.size() != 2) {
+                return unexpect_error("ebm2kotlin: a report of SHORT_INPUT has {} arguments, not the missing and the left bytes", arguments.size());
+            }
+            MAYBE(missing, ctx.visit(arguments[0]));
+            MAYBE(left, ctx.visit(arguments[1]));
+            error += std::format(".missing({}, {})", missing.to_string(), left.to_string());
+        }
+        return CODELINE("throw ", error);
     };
 
     // IS_PRESENT: a getter gives a null value when the property is not there
@@ -782,7 +809,8 @@ DEFINE_VISITOR(entry_before) {
         {
             auto indent = w.indent_scope();
             if (ctx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
-                w.writeln("throw BgnException(\"the union field does not hold the member that is written\")");
+                MAYBE(path, union_error_path(ctx, ctx.init_check));
+                w.writeln("throw ", kotlin_new_error(ebm::ErrorKind::VALUE, path, kotlin_text_literal(union_error_text)));
             }
             else if (ctx.init_check.init_check_type == ebm::InitCheckType::union_get) {
                 w.writeln("return null");
@@ -889,7 +917,8 @@ private fun <T> bgnCopy(v: T): T {
         if (!io) return pass;
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         auto io_ = ctx.identifier(ctx.read_data.io_ref);
-        MAYBE(value, kotlin_int_to_enum(ctx, ctx.read_data.data_type, std::format("{}.{}({}, {})", io_, io->method, io->bytes, io->little)));
+        MAYBE(path, io_error_path(ctx, from_weak(ctx.read_data.field)));
+        MAYBE(value, kotlin_int_to_enum(ctx, ctx.read_data.data_type, std::format("{}.{}({}, {}, {})", io_, io->method, io->bytes, io->little, kotlin_text_literal(path))));
         MAYBE(assign, kotlin_store(ctx, ctx.read_data.target, ctx.read_data.data_type, value));
         CodeWriter w;
         w.write(assign);
@@ -906,16 +935,24 @@ private fun <T> bgnCopy(v: T): T {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.read_data.lowered_statement()) return pass;
         CodeWriter w;
+        auto keep_place = [&] {
+            if (auto place = keep_range_source_place(ctx, from_weak(ctx.read_data.field))) {
+                w.writeln(*place, " = ", io_, ".at()");
+            }
+        };
         if (auto dyn = ctx.read_data.size.ref(); dyn && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
             MAYBE(assign, kotlin_store(ctx, ctx.read_data.target, ctx.read_data.data_type, std::format("{0}.read({0}.remaining())", io_)));
             w.write(assign);
+            keep_place();
             MAYBE(target, ctx.visit(ctx.read_data.target));
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, CODE(target.to_writer(), ".size.toLong()"));
             return w;
         }
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
-        MAYBE(assign, kotlin_store(ctx, ctx.read_data.target, ctx.read_data.data_type, std::format("{}.read({})", io_, size_str.to_string())));
+        MAYBE(path, io_error_path(ctx, from_weak(ctx.read_data.field)));
+        MAYBE(assign, kotlin_store(ctx, ctx.read_data.target, ctx.read_data.data_type, std::format("{}.read({}, {})", io_, size_str.to_string(), kotlin_text_literal(path))));
         w.write(assign);
+        keep_place();
         if (ctx.read_data.attribute.is_peek()) {
             w.writeln(io_, ".pos -= (", size_str, ").toInt()");
         }
@@ -949,8 +986,19 @@ private fun <T> bgnCopy(v: T): T {
         if (ctx.write_data.lowered_statement()) return pass;
         MAYBE(size_str, get_size_str(ctx, ctx.write_data.size));
         CodeWriter w;
-        w.writeln(io_, ".write(Bgn.head(", target.to_writer(), ", ", size_str, "))");
+        MAYBE(path, io_error_path(ctx, from_weak(ctx.write_data.field)));
+        w.writeln(io_, ".write(Bgn.head(", target.to_writer(), ", ", size_str, ", ", kotlin_text_literal(path), "))");
         ebmcodegen::util::append_runtime_offset(ctx, ctx.write_data.io_ref, w, size_str);
+        return w;
+    };
+
+    config.length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& ctx, Result target, Result expected_len, std::string) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(path, error_path(ctx, from_weak(ctx.length_check.related_field)));
+        CodeWriter w;
+        w.writeln("if (", target.to_writer(), " != ", expected_len.to_writer(), ") {");
+        w.indent_writeln("throw ", kotlin_new_error(ebm::ErrorKind::VALUE, path, std::format("\"\" + {} + \" elements, but the length is \" + {}", target.to_string(), "(" + expected_len.to_string() + ").toULong()")));
+        w.writeln("}");
         return w;
     };
 
@@ -959,7 +1007,7 @@ private fun <T> bgnCopy(v: T): T {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         const auto rs = runtime_state.to_string();
-        w.writeln(rs, ".whole_input = BgnReader(", io_, ".data, ", io_, ".pos)");
+        w.writeln(rs, ".whole_input = ", io_, ".whole()");
         return w;
     };
     config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
@@ -968,44 +1016,68 @@ private fun <T> bgnCopy(v: T): T {
         w.writeln("run {");
         {
             auto scope = w.indent_scope();
-            w.writeln("val bgn_whole = runtime_state.whole_input");
+            MAYBE(path, range_error_path(ctx, ctx.sub_byte_range));
             w.writeln("val bgn_sub_offset: Long = ", offset.to_writer());
-            w.writeln("val bgn_sub_rest: Long = bgn_whole.remaining() - bgn_sub_offset");
-            w.writeln("val bgn_sub_len: Long = ", length ? CODE(length->to_writer()) : CODE("bgn_sub_rest"));
-            w.writeln("if (bgn_sub_offset < 0 || bgn_sub_rest < 0 || bgn_sub_len < 0 || bgn_sub_len > bgn_sub_rest) {");
-            w.writeln("    throw BgnException(\"subrange out of the input: $bgn_sub_len bytes at offset $bgn_sub_offset, but the input has ${bgn_whole.remaining()}\")");
-            w.writeln("}");
-            w.writeln("val bgn_sub_start = bgn_whole.pos + bgn_sub_offset.toInt()");
-            w.writeln("val ", io_, " = BgnReader(bgn_whole.data.copyOfRange(bgn_sub_start, bgn_sub_start + bgn_sub_len.toInt()))");
+            w.writeln("val ", io_, " = runtime_state.whole_input.rangeAt(bgn_sub_offset, ", length ? length->to_writer() : CODE("null"), ", ", kotlin_text_literal(path), ")");
             w.writeln("val rs_start = runtime_state.offset");
             w.writeln("runtime_state.offset = bgn_sub_offset");
-            w.write(do_io.to_writer());
+            kotlin_write_guarded(w, do_io.to_writer(), std::format("{}({})", range_end(ctx, ctx.sub_byte_range) == RangeEnd::fixed ? "inRange" : "inWholeInput", io_));
             w.writeln("runtime_state.offset = rs_start");
         }
         w.writeln("}");
         return w;
     };
-    {
-        ebmcodegen::util::SubByteRangeSpelling sp;
-        sp.block_begin = "run {";
-        sp.block_end = "}";
-        sp.length_decl = "val sub_len: Long = ";
-        sp.local_decl = "val ";
-        sp.statement_end = "";
-        sp.reader_begin = "BgnReader(";
-        sp.read_method = ".read";
-        sp.writer_new = "BgnWriter()";
-        sp.rs_start = "rs_start";
-        sp.offset = "runtime_state.offset";
-        sp.check_begin = "if (";
-        sp.size = ".size()";
-        sp.check_end = ") {";
-        sp.mismatch = "throw BgnException(\"length mismatch\")";
-        sp.check_close = "}";
-        sp.write_method = ".write(";
-        sp.bytes = ".data()";
-        config.sub_byte_range_spelling = std::move(sp);
-    }
+    config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length, Result do_io, bool track_offset) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(path, range_error_path(ctx, ctx.sub_byte_range));
+        CodeWriter w;
+        w.writeln("run {");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("val sub_len: Long = ", length.to_writer());
+            if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                w.writeln("val ", io_, " = ", parent_io_, ".range(sub_len, ", kotlin_text_literal(path), ")");
+                if (track_offset) {
+                    w.writeln("val rs_start = runtime_state.offset");
+                }
+                kotlin_write_guarded(w, do_io.to_writer(), std::format("inRange({})", io_));
+                if (track_offset) {
+                    w.writeln("runtime_state.offset = rs_start + sub_len");
+                }
+            }
+            else {
+                w.writeln("val ", io_, " = BgnWriter()");
+                w.write(do_io.to_writer());
+                w.writeln("if (", io_, ".size() != sub_len) {");
+                w.indent_writeln("throw ", kotlin_new_error(ebm::ErrorKind::VALUE, path, std::format("\"subrange length mismatch: expected \" + sub_len + \", got \" + {}.size()", io_)));
+                w.writeln("}");
+                w.writeln(parent_io_, ".write(", io_, ".data())");
+            }
+        }
+        w.writeln("}");
+        return w;
+    };
+    config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result bytes, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("run {");
+        {
+            auto scope = w.indent_scope();
+            if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                // the place of the bytes is known if this function has read them from its input
+                const auto place = range_source_place(ctx, ctx.sub_byte_range);
+                w.writeln("val ", io_, " = BgnReader(", bytes.to_writer(), ", 0, ", place.value_or("-1"), ")");
+                kotlin_write_guarded(w, do_io.to_writer(), std::format("{}({})", range_end(ctx, ctx.sub_byte_range) == RangeEnd::fixed ? "inRange" : "inInput", io_));
+            }
+            else {
+                w.writeln("val ", io_, " = BgnWriter()");
+                w.write(do_io.to_writer());
+                w.writeln(bytes.to_writer(), " = ", io_, ".data()");
+            }
+        }
+        w.writeln("}");
+        return w;
+    };
 
     // A getter is a property (or a method, with the state variables): its value is nil when the
     // field is not there. A state variable is a parameter of the function.

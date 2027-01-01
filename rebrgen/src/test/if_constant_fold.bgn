@@ -1,0 +1,31 @@
+# Constants of the file that are an if or a match of constants: ebmgen gives them the value of
+# the chosen arm, so every language declares them as a value (HEAD is 2, TAIL and LAST are 6).
+MODE ::= 2
+BASE ::= 3
+DOUBLE ::= BASE * 2 # a constant that refers to another constant
+BIG ::= DOUBLE > 5
+HEAD ::= match MODE: # a match on a constant
+    1 => 1
+    2 => 2
+    .. => 4
+TAIL ::= if BIG: # a nested if
+    if MODE == 1:
+        1
+    else:
+        DOUBLE
+else:
+    0
+LAST ::= if HEAD == 2: # an if on a constant that is itself a match
+    TAIL
+else:
+    1
+
+format IfConstantFold:
+    head :[HEAD]u8
+    len :u8
+    len <= TAIL
+    len <= LAST
+    tail :[len]u8
+    sum := u16(0) # a := whose value is a constant stays a variable
+    sum = sum + u16(len)
+    sum <= u16(LAST)

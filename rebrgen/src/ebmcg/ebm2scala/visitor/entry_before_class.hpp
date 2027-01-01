@@ -232,28 +232,143 @@ namespace CODEGEN_NAMESPACE {
     // byte-level primitives the lowered/bytes paths actually call.
     // BgnBreak/BgnContinue are the ControlThrowable singletons thrown by the
     // BREAK/CONTINUE hooks and caught by the loop scaffold.
-    inline const char* scala_runtime_source() {
-        return R"(final class BgnError(msg: java.lang.String) extends java.lang.RuntimeException(msg)
+    inline std::string scala_runtime_source(std::string_view object_name) {
+        std::string source = R"SCALA(/** What a BgnError is */
+sealed abstract class BgnErrorKind
+object BgnErrorKind {
+  /** not known */
+  case object UNSPECIFIED extends BgnErrorKind
+  /** the input ends too early: with more bytes the decode can succeed */
+  case object SHORT_INPUT extends BgnErrorKind
+  /** the input is wrong, or ends too early inside a range of a known length */
+  case object INVALID extends BgnErrorKind
+  /** a value cannot be written */
+  case object VALUE extends BgnErrorKind
+  /** there is no room to write to (not in Scala: the output grows) */
+  case object SHORT_OUTPUT extends BgnErrorKind
+  /** the generated code cannot do it */
+  case object UNSUPPORTED extends BgnErrorKind
+}
+/** A failure of a decode or an encode. A program tells failures apart by kind; the text can change. */
+final class BgnError private[@] (private var kind_ : BgnErrorKind, path_ : java.lang.String, what: java.lang.String)
+  extends java.lang.RuntimeException(if (path_.isEmpty) what else path_ + ": " + what) {
+  def this(msg: java.lang.String) = this(BgnErrorKind.UNSPECIFIED, "", msg)
+  private var offset_ : Int = -1
+  private var needed_ : Long = 0L
+  private var left: Int = -1
+  private var placed: Boolean = false
+  private var ofWholeInput: Boolean = false
+  def kind: BgnErrorKind = kind_
+  /** The field, as "Message.body", or the format or the function. "" if it is not known. */
+  def path: java.lang.String = path_
+  /**
+   * Of a decode: where the read that failed starts, from the first byte of the input. For a check, where the
+   * last read before it starts. -1 if it is not known, and always -1 for an encode. An Int, as an input is an array.
+   */
+  def offset: Int = offset_
+  /** Of a SHORT_INPUT: with fewer bytes more than this the decode cannot get past the field. 0 if it is not known. */
+  def needed: Long = needed_
+  override def getMessage(): java.lang.String = if (offset_ < 0) super.getMessage() else super.getMessage() + " (at offset " + offset_ + ")"
+  // the input ends: missing more bytes are needed where left bytes are left
+  private[@] def missing(missing: Long, left: Long): BgnError = {
+    this.needed_ = missing
+    this.left = left.toInt
+    this
+  }
+  // in is the innermost input that the error passes: only it knows the place
+  private[@] def inInput(in: BgnInput): BgnError = {
+    if (!placed) {
+      placed = true
+      offset_ = in.place(left)
+    }
+    this
+  }
+  // the bytes of a range of a known length are there: an end inside it is wrong data
+  private[@] def inRange(in: BgnInput): BgnError = {
+    inInput(in)
+    if (kind_ == BgnErrorKind.SHORT_INPUT && !ofWholeInput) {
+      kind_ = BgnErrorKind.INVALID
+      needed_ = 0L
+    }
+    this
+  }
+  // a range that is read at an offset of the whole input ends with it, also inside of another range
+  private[@] def inWholeInput(in: BgnInput): BgnError = {
+    inInput(in)
+    ofWholeInput = true
+    this
+  }
+  // an encode has no input that could be wrong or go on
+  private[@] def inEncode(): BgnError = {
+    placed = true
+    if (kind_ == BgnErrorKind.INVALID || kind_ == BgnErrorKind.SHORT_INPUT) {
+      kind_ = BgnErrorKind.VALUE
+      needed_ = 0L
+    }
+    this
+  }
+}
 final class BgnBreakEx extends scala.util.control.ControlThrowable
 val BgnBreak = new BgnBreakEx
 final class BgnContinueEx extends scala.util.control.ControlThrowable
 val BgnContinue = new BgnContinueEx
-final class BgnInput(var buf: Array[Byte]) {
+// base: where buf(0) is in the input of the outermost decode, or -1
+final class BgnInput private[@] (var buf: Array[Byte], base: Int) {
+  def this(buf: Array[Byte]) = this(buf, 0)
   var offset: Int = 0
+  // where the last read starts in buf
+  private var last: Int = 0
   def remaining(): Long = (buf.length - offset).toLong
-  private def require_(n: Long): Unit = {
-    if (n < 0 || n > buf.length - offset) {
-      throw new BgnError("unexpected EOF: need " + n + " bytes at offset " + offset)
+  def readBytes(n: Long): Array[Byte] = take(n, "", "")
+  private[@] def readBytes(n: Long, path: java.lang.String): Array[Byte] = take(n, path, "")
+  private def take(n: Long, path: java.lang.String, who: java.lang.String): Array[Byte] = {
+    last = offset
+    val left = buf.length - offset
+    if (n < 0) {
+      throw new BgnError(BgnErrorKind.INVALID, path, "length out of range: " + java.lang.Long.toUnsignedString(n)).inInput(this)
     }
-  }
-  def readBytes(n: Long): Array[Byte] = {
-    require_(n)
-    val len = n.toInt
-    val r = java.util.Arrays.copyOfRange(buf, offset, offset + len)
-    offset += len
-    r
+    if (n > left) {
+      val bytes = n.toString + (if (n == 1) " byte" else " bytes")
+      throw new BgnError(BgnErrorKind.SHORT_INPUT, path, "input ends: " + (if (who.isEmpty) bytes + " needed, " else who + bytes + ", ") + left + " left").missing(n - left, left).inInput(this)
+    }
+    offset += n.toInt
+    java.util.Arrays.copyOfRange(buf, last, offset)
   }
   def readRemaining(): Array[Byte] = readBytes(remaining())
+  // where an error is in the input of the outermost decode, or -1; left: the bytes after it, -1 for the last read
+  private[@] def place(left: Int): Int = if (base < 0) -1 else base + (if (left < 0) last else buf.length - left)
+  // where the last read starts in the input of the outermost decode, or -1
+  private[@] def at(): Int = place(-1)
+  // the input that is the next n bytes of this one
+  private[@] def range(n: Long, path: java.lang.String): BgnInput = {
+    val bytes = take(n, path, "the range needs ")
+    new BgnInput(bytes, at())
+  }
+  // the input from here on, for ranges at an offset of it
+  private[@] def whole(): BgnInput = {
+    val r = new BgnInput(buf, base)
+    r.offset = offset
+    r
+  }
+  // the input that is n bytes at the offset start of this one, which is the whole input; toEnd: all from there
+  private[@] def rangeAt(start: Long, n: Long, toEnd: Boolean, path: java.lang.String): BgnInput = {
+    val size = remaining()
+    last = offset
+    // a u64 above the range of Long is negative here
+    if (start >= 0 && start <= size) {
+      last = offset + start.toInt
+      val length = if (toEnd) size - start else n
+      if (length >= 0 && length <= size - start) {
+        return new BgnInput(java.util.Arrays.copyOfRange(buf, last, last + length.toInt), at())
+      }
+    }
+    val end = if (toEnd) start else start + n
+    val what = "subrange out of the input: " + (if (toEnd) "all" else java.lang.Long.toUnsignedString(n)) + " bytes at offset " + java.lang.Long.toUnsignedString(start) + ", but the input has " + size
+    if (start < 0 || (!toEnd && n < 0) || end < 0) {
+      throw new BgnError(BgnErrorKind.INVALID, path, what).inInput(this)
+    }
+    throw new BgnError(BgnErrorKind.SHORT_INPUT, path, what).missing(end - size, size - (last - offset)).inWholeInput(this)
+  }
 }
 final class BgnOutput {
   var buf: Array[Byte] = new Array[Byte](64)
@@ -283,7 +398,34 @@ def append(a: Array[Float], n: Int, v: Double): Array[Float] = { val r = if (n =
 def append(a: Array[Double], n: Int, v: Double): Array[Double] = { val r = if (n == a.length) java.util.Arrays.copyOf(a, room(n)) else a; r(n) = v; r }
 def append(a: Array[Boolean], n: Int, v: Boolean): Array[Boolean] = { val r = if (n == a.length) java.util.Arrays.copyOf(a, room(n)) else a; r(n) = v; r }
 def append[T <: scala.AnyRef](a: Array[T], n: Int, v: T): Array[T] = { val r = if (n == a.length) java.util.Arrays.copyOf(a, room(n)) else a; r(n) = v; r }
-)";
+)SCALA";
+        // what is for the generated code only is private to its object
+        for (size_t i = 0; (i = source.find("private[@]", i)) != std::string::npos;) {
+            source.replace(i, 10, std::format("private[{}]", object_name));
+        }
+        return source;
+    }
+
+    inline std::string scala_string(std::string_view text) {
+        return "\"" + futils::escape::escape_str<std::string>(std::string(text)) + "\"";
+    }
+
+    // A failure (ADR 0074). what: an expression of Scala. The place comes from BgnError.inInput, where the
+    // error leaves the decode.
+    inline std::string scala_new_error(ebm::ErrorKind kind, std::string_view path, std::string_view what) {
+        return std::format("new BgnError(BgnErrorKind.{}, {}, {})", error_kind_name(kind), scala_string(path), what);
+    }
+
+    // inner, and what an error in it means for the one outside: `how` is a call of BgnError
+    inline void scala_write_guarded(CodeWriter& w, const CodeWriter& inner, std::string_view how) {
+        w.writeln("try {");
+        {
+            auto scope = w.indent_scope();
+            w.write(inner);
+        }
+        w.writeln("} catch {");
+        w.indent_writeln("case _e: BgnError => throw _e.", how, ";");
+        w.writeln("}");
     }
 
 }  // namespace CODEGEN_NAMESPACE
@@ -532,10 +674,40 @@ DEFINE_VISITOR(entry_before) {
     };
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& rctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(lit_text, error_text(rctx, rctx.error_report));  // ADR 0074: <path>: <what>
-        auto text = futils::escape::escape_str<std::string>(lit_text);
+        // ADR 0074: <path>: <what>, which the constructor puts together
+        MAYBE(text, error_text(rctx, rctx.error_report));
+        MAYBE(path, error_path(rctx, from_weak(rctx.error_report.related_field)));
+        if (!path.empty()) {
+            text = text.substr(path.size() + 2);
+        }
+        auto error = scala_new_error(rctx.error_report.kind, path, scala_string(text));
+        // a SHORT_INPUT can say how many bytes are missing and how many are left
+        if (const auto& arguments = rctx.error_report.arguments.container; rctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && !arguments.empty()) {
+            if (arguments.size() != 2) {
+                return unexpect_error("ebm2scala: a report of SHORT_INPUT has {} arguments, not the missing and the left bytes", arguments.size());
+            }
+            MAYBE(missing, rctx.visit(arguments[0]));
+            MAYBE(left, rctx.visit(arguments[1]));
+            error += std::format(".missing({}, {})", missing.to_string(), left.to_string());
+        }
+        return CODELINE("throw ", error, ";");
+    };
+    config.function_body_prologue = [](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+        fctx.config().range_source_places.variables.clear();
+        return Result{};
+    };
+    config.function_body_wrapper = [](Context_Statement_FUNCTION_DECL& fctx, Result body) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        const bool decode = fctx.func_decl.kind == ebm::FunctionKind::DECODE;
+        if ((!decode && fctx.func_decl.kind != ebm::FunctionKind::ENCODE) || fctx.func_decl.params.container.empty()) {
+            return body;
+        }
         CodeWriter w;
-        w.writeln("throw new BgnError(\"", text, "\");");
+        for (auto& place : fctx.config().range_source_places.variables) {
+            w.writeln("var ", place, " : Int = -1;");
+        }
+        fctx.config().range_source_places.variables.clear();
+        scala_write_guarded(w, body.to_writer(), decode ? std::format("inInput({})", fctx.identifier(fctx.func_decl.params.container[0])) : "inEncode()");
         return w;
     };
 
@@ -1157,10 +1329,10 @@ DEFINE_VISITOR(entry_before) {
 
     config.length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& lctx, Result target, Result expected_len, std::string layer_str) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        auto escaped = futils::escape::escape_str<std::string>(layer_str);
+        MAYBE(path, error_path(lctx, from_weak(lctx.length_check.related_field)));
         CodeWriter w;
         w.writeln("if ((", target.to_writer(), ").toLong != (", expected_len.to_writer(), ").toLong) {");
-        w.indent_writeln("throw new BgnError(\"size mismatch when writing field ", escaped, ": expected \" + (", expected_len.to_writer(), ") + \" got \" + (", target.to_writer(), "));");
+        w.indent_writeln("throw ", scala_new_error(ebm::ErrorKind::VALUE, path, std::format("(({}).toString + \" elements, but the length is \" + ({}))", target.to_string(), expected_len.to_string())), ";");
         w.writeln("}");
         return w;
     };
@@ -1173,8 +1345,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         const auto rs = runtime_state.to_string();
-        w.writeln(rs, ".whole_input = new BgnInput(", io_, ".buf);");
-        w.writeln(rs, ".whole_input.offset = ", io_, ".offset;");
+        w.writeln(rs, ".whole_input = ", io_, ".whole();");
         return w;
     };
     config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
@@ -1183,18 +1354,12 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("{");
         {
             auto scope = w.indent_scope();
-            w.writeln("val _whole : BgnInput = runtime_state.whole_input;");
+            MAYBE(path, range_error_path(ctx, ctx.sub_byte_range));
             w.writeln("val _sub_offset: Long = (", offset.to_writer(), ").toLong;");
-            w.writeln("val _sub_rest: Long = _whole.remaining() - _sub_offset;");
-            w.writeln("val _sub_len: Long = ", length ? CODE("(", length->to_writer(), ").toLong") : CODE("_sub_rest"), ";");
-            w.writeln("if (_sub_offset < 0 || _sub_rest < 0 || _sub_len < 0 || _sub_len > _sub_rest) {");
-            w.writeln("  throw new BgnError(\"subrange out of the input: \" + _sub_len + \" bytes at offset \" + _sub_offset + \", but the input has \" + _whole.remaining());");
-            w.writeln("}");
-            w.writeln("val _sub_start: Int = _whole.offset + _sub_offset.toInt;");
-            w.writeln("val ", io_, " : BgnInput = new BgnInput(java.util.Arrays.copyOfRange(_whole.buf, _sub_start, _sub_start + _sub_len.toInt));");
+            w.writeln("val ", io_, " : BgnInput = runtime_state.whole_input.rangeAt(_sub_offset, ", length ? CODE("(", length->to_writer(), ").toLong, false") : CODE("0L, true"), ", ", scala_string(path), ");");
             w.writeln("val _rs_start: Long = runtime_state.offset;");
             w.writeln("runtime_state.offset = _sub_offset;");
-            w.write(do_io.to_writer());
+            scala_write_guarded(w, do_io.to_writer(), std::format("{}({})", range_end(ctx, ctx.sub_byte_range) == RangeEnd::fixed ? "inRange" : "inWholeInput", io_));
             w.writeln("runtime_state.offset = _rs_start;");
         }
         w.writeln("}");
@@ -1208,8 +1373,10 @@ DEFINE_VISITOR(entry_before) {
         {
             auto s = w.indent_scope();
             if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-                w.writeln("val ", io_, " : BgnInput = new BgnInput(", bytes.to_writer(), ");");
-                w.write(inner.to_writer());
+                // the place of the bytes is known if this function has read them from its input
+                const auto place = range_source_place(sctx, sctx.sub_byte_range);
+                w.writeln("val ", io_, " : BgnInput = new BgnInput(", bytes.to_writer(), ", ", place.value_or("-1"), ");");
+                scala_write_guarded(w, inner.to_writer(), std::format("{}({})", range_end(sctx, sctx.sub_byte_range) == RangeEnd::fixed ? "inRange" : "inInput", io_));
             }
             else {
                 w.writeln("val ", io_, " : BgnOutput = new BgnOutput();");
@@ -1227,13 +1394,14 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("{");
         {
             auto s = w.indent_scope();
+            MAYBE(path, range_error_path(sctx, sctx.sub_byte_range));
             w.writeln("val _sub_len: Long = (", length_str.to_writer(), ").toLong;");
             if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-                w.writeln("val ", io_, " : BgnInput = new BgnInput(", parent_io_, ".readBytes(_sub_len));");
+                w.writeln("val ", io_, " : BgnInput = ", parent_io_, ".range(_sub_len, ", scala_string(path), ");");
                 if (track_offset) {
                     w.writeln("val _rs_start: Long = runtime_state.offset;");
                 }
-                w.write(inner.to_writer());
+                scala_write_guarded(w, inner.to_writer(), std::format("inRange({})", io_));
                 if (track_offset) {
                     w.writeln("runtime_state.offset = _rs_start + _sub_len;");
                 }
@@ -1245,7 +1413,7 @@ DEFINE_VISITOR(entry_before) {
                 }
                 w.write(inner.to_writer());
                 w.writeln("if (", io_, ".offset.toLong != _sub_len) {");
-                w.indent_writeln("throw new BgnError(\"sub-range size mismatch: expected \" + _sub_len + \" got \" + ", io_, ".offset);");
+                w.indent_writeln("throw ", scala_new_error(ebm::ErrorKind::VALUE, path, std::format("\"subrange length mismatch: expected \" + _sub_len + \", got \" + {}.offset", io_)), ";");
                 w.writeln("}");
                 w.writeln(parent_io_, ".writeBytes(", io_, ".buf, ", io_, ".offset.toLong);");
                 if (track_offset) {
@@ -1275,16 +1443,24 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         const bool track_offset = !rctx.read_data.attribute.is_peek();
+        MAYBE(path, io_error_path(rctx, from_weak(rctx.read_data.field)));
         CodeWriter w;
+        auto keep_place = [&] {
+            if (auto place = keep_range_source_place(rctx, from_weak(rctx.read_data.field))) {
+                w.writeln(*place, " = ", io_, ".at();");
+            }
+        };
         if (auto dyn = rctx.read_data.size.ref(); dyn && rctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
             w.writeln(target.to_writer(), " = ", io_, ".readRemaining();");
+            keep_place();
             if (track_offset) {
                 ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, CODE(target.to_writer(), ".length"));
             }
             return w;
         }
         MAYBE(size_str, get_size_str(rctx, rctx.read_data.size));
-        w.writeln(target.to_writer(), " = ", io_, ".readBytes((", size_str, ").toLong);");
+        w.writeln(target.to_writer(), " = ", io_, ".readBytes((", size_str, ").toLong, ", scala_string(path), ");");
+        keep_place();
         if (track_offset) {
             ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, CODE("(", size_str, ").toLong"));
         }
@@ -1392,7 +1568,8 @@ DEFINE_VISITOR(entry_before) {
         {
             auto scope = w.indent_scope();
             if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
-                w.writeln("throw new BgnError(\"union not initialized for encoding\");");
+                MAYBE(path, union_error_path(ictx, ictx.init_check));
+                w.writeln("throw ", scala_new_error(ebm::ErrorKind::VALUE, path, scala_string(union_error_text)), ";");
             }
             else if (ictx.init_check.init_check_type == ebm::InitCheckType::union_get) {
                 MAYBE(func_decl, ictx.get_field<"id.func_decl">(ictx.init_check.related_function));
@@ -1417,7 +1594,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("object ", pctx.flags().object_name, " {");
         {
             auto scope = w.indent_scope();
-            w.write_unformatted(scala_runtime_source());
+            w.write_unformatted(scala_runtime_source(pctx.flags().object_name));
             for (auto& stmt_ref : pctx.block.container) {
                 MAYBE(d, pctx.visit(stmt_ref));
                 for (auto& toplevel : pctx.config().decl_toplevel) {

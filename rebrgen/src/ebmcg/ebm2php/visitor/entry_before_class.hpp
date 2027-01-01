@@ -547,8 +547,23 @@ DEFINE_VISITOR(entry_before) {
 
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(literal_text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
-        return CODELINE("throw new \\RuntimeException(\"", escape_bytes_as_hex(literal_text, "$"), "\");");
+        // ADR 0074: <path>: <what>, which BgnError puts together
+        MAYBE(text, error_text(ctx, ctx.error_report));
+        MAYBE(path, error_path(ctx, from_weak(ctx.error_report.related_field)));
+        if (!path.empty()) {
+            text = text.substr(path.size() + 2);
+        }
+        auto error = php_new_error(ctx.error_report.kind, path, php_string(text));
+        // a SHORT_INPUT can say how many bytes are missing and how many are left
+        if (const auto& arguments = ctx.error_report.arguments.container; ctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && !arguments.empty()) {
+            if (arguments.size() != 2) {
+                return unexpect_error("ebm2php: a report of SHORT_INPUT has {} arguments, not the missing and the left bytes", arguments.size());
+            }
+            MAYBE(missing, ctx.visit(arguments[0]));
+            MAYBE(left, ctx.visit(arguments[1]));
+            error += std::format("->missing({}, {})", missing.to_string(), left.to_string());
+        }
+        return CODELINE("throw ", error, ";");
     };
 
     // IS_PRESENT: a getter gives a null value when the property is not there
@@ -567,7 +582,8 @@ DEFINE_VISITOR(entry_before) {
         {
             auto indent = w.indent_scope();
             if (ctx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
-                w.writeln("throw new \\RuntimeException(\"the union field does not hold the member that is written\");");
+                MAYBE(path, ebmcodegen::util::union_error_path(ctx, ctx.init_check));
+                w.writeln("throw ", php_new_error(ebm::ErrorKind::VALUE, path, php_string(ebmcodegen::util::union_error_text)), ";");
             }
             else if (ctx.init_check.init_check_type == ebm::InitCheckType::union_get) {
                 w.writeln("return null;");
@@ -666,7 +682,8 @@ DEFINE_VISITOR(entry_before) {
         if (!io) return pass;
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         auto io_ = ctx.identifier(ctx.read_data.io_ref);
-        MAYBE(value, php_to_enum(ctx, ctx.read_data.data_type, std::format("{}->{}({}, {})", io_, io->method, io->bytes, io->little)));
+        MAYBE(path, ebmcodegen::util::io_error_path(ctx, from_weak(ctx.read_data.field)));
+        MAYBE(value, php_to_enum(ctx, ctx.read_data.data_type, std::format("{}->{}({}, {}, {})", io_, io->method, io->bytes, io->little, php_string(path))));
         MAYBE(assign, php_assign(ctx, ctx.read_data.target, value));
         CodeWriter w;
         w.write(assign);
@@ -682,17 +699,29 @@ DEFINE_VISITOR(entry_before) {
     config.read_data_bytes_io_wrapper = [](Context_Statement_READ_DATA& ctx, BytesType /*cand*/, Result /*target*/, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.read_data.lowered_statement()) return pass;
+        MAYBE(path, ebmcodegen::util::io_error_path(ctx, from_weak(ctx.read_data.field)));
         CodeWriter w;
+        // another field is read from these bytes (`input = data`): where they start in the input
+        auto keep_place = [&] {
+            if (ctx.read_data.attribute.is_peek()) {
+                return;
+            }
+            if (auto place = ebmcodegen::util::keep_range_source_place(ctx, from_weak(ctx.read_data.field))) {
+                w.writeln(php_place_variable(*place), " = ", io_, "->at();");
+            }
+        };
         if (auto dyn = ctx.read_data.size.ref(); dyn && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
-            MAYBE(assign, php_assign(ctx, ctx.read_data.target, std::format("{0}->read({0}->remaining())", io_)));
+            MAYBE(assign, php_assign(ctx, ctx.read_data.target, std::format("{0}->read({0}->remaining(), {1})", io_, php_string(path))));
             w.write(assign);
+            keep_place();
             MAYBE(target, ctx.visit(ctx.read_data.target));
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, CODE("\\strlen(", target.to_writer(), ")"));
             return w;
         }
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
-        MAYBE(assign, php_assign(ctx, ctx.read_data.target, std::format("{}->read({})", io_, size_str.to_string())));
+        MAYBE(assign, php_assign(ctx, ctx.read_data.target, std::format("{}->read({}, {})", io_, size_str.to_string(), php_string(path))));
         w.write(assign);
+        keep_place();
         if (ctx.read_data.attribute.is_peek()) {
             w.writeln(io_, "->pos -= ", size_str, ";");
         }
@@ -723,7 +752,8 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(target, ctx.visit(ctx.write_data.target));
             MAYBE(lowered_code, ctx.visit(lowered->io_statement.id));
             CodeWriter w;
-            w.writeln(type.body.kind == ebm::TypeKind::UINT ? "Bgn::checkUint(" : "Bgn::checkInt(", target.to_writer(), ", ", std::to_string(bits->value()), ");");
+            MAYBE(path, ebmcodegen::util::io_error_path(ctx, from_weak(ctx.write_data.field)));
+            w.writeln(type.body.kind == ebm::TypeKind::UINT ? "Bgn::checkUint(" : "Bgn::checkInt(", target.to_writer(), ", ", std::to_string(bits->value()), ", ", php_string(path), ");");
             w.write(lowered_code.to_writer());
             return w;
         }
@@ -760,43 +790,81 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         const auto rs = runtime_state.to_string();
-        w.writeln(rs, "->whole_input = new BgnReader(", io_, "->data, ", io_, "->pos);");
+        w.writeln(rs, "->whole_input = ", io_, "->whole();");
         return w;
     };
     config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE(path, ebmcodegen::util::range_error_path(ctx, ctx.sub_byte_range));
         CodeWriter w;
-        w.writeln(io_, "_whole = $runtime_state->whole_input;");
         w.writeln(io_, "_offset = ", offset.to_writer(), ";");
-        w.writeln(io_, "_length = ", length ? CODE(length->to_writer()) : CODE(io_, "_whole->remaining() - ", io_, "_offset"), ";");
-        w.writeln("if (", io_, "_offset < 0 || ", io_, "_offset > ", io_, "_whole->remaining() || ", io_, "_length < 0 || ", io_, "_length > ", io_, "_whole->remaining() - ", io_, "_offset) {");
-        w.writeln("    throw new \\RuntimeException(\"subrange out of the input: \" . ", io_, "_length . \" bytes at offset \" . ", io_, "_offset . \", but the input has \" . ", io_, "_whole->remaining());");
-        w.writeln("}");
-        w.writeln(io_, " = new BgnReader(\\substr(", io_, "_whole->data, ", io_, "_whole->pos + ", io_, "_offset, ", io_, "_length));");
+        w.writeln(io_, " = $runtime_state->whole_input->rangeAt(", io_, "_offset, ", length ? CODE(length->to_writer()) : CODE("null"), ", ", php_string(path), ");");
         w.writeln(io_, "_start = $runtime_state->offset;");
         w.writeln("$runtime_state->offset = ", io_, "_offset;");
-        w.write(do_io.to_writer());
+        const bool fixed = ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) == ebmcodegen::util::RangeEnd::fixed;
+        php_write_guarded(w, do_io.to_writer(), std::format("{}({})", fixed ? "inRange" : "inWholeInput", io_));
         w.writeln("$runtime_state->offset = ", io_, "_start;");
         return w;
     };
-    {
-        ebmcodegen::util::SubByteRangeSpelling sp;
-        sp.statement_end = ";";
-        sp.reader_begin = "new BgnReader(";
-        sp.read_method = "->read";
-        sp.writer_new = "new BgnWriter()";
-        sp.rs_start = "$_rs_start";
-        sp.offset = "$runtime_state->offset";
-        sp.check_begin = "if (";
-        sp.size = "->size()";
-        sp.not_equal = " !== ";
-        sp.check_end = ") {";
-        sp.mismatch = "throw new \\RuntimeException(\"length mismatch\")";
-        sp.check_close = "}";
-        sp.write_method = "->write(";
-        sp.bytes = "->data";
-        config.sub_byte_range_spelling = std::move(sp);
-    }
+    // a range of the next n bytes: too few bytes inside it are wrong data (ADR 0074)
+    config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length, Result do_io, bool track_offset) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(path, ebmcodegen::util::range_error_path(ctx, ctx.sub_byte_range));
+        CodeWriter w;
+        w.writeln(io_, "_len = ", length.to_writer(), ";");
+        if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+            w.writeln(io_, " = ", parent_io_, "->range(", io_, "_len, ", php_string(path), ");");
+            if (track_offset) {
+                w.writeln(io_, "_start = $runtime_state->offset;");
+            }
+            php_write_guarded(w, do_io.to_writer(), std::format("inRange({})", io_));
+            if (track_offset) {
+                w.writeln("$runtime_state->offset = ", io_, "_start + ", io_, "_len;");
+            }
+        }
+        else {
+            w.writeln(io_, " = new BgnWriter();");
+            w.write(do_io.to_writer());
+            w.writeln("if (", io_, "->size() !== ", io_, "_len) {");
+            w.indent_writeln("throw ", php_new_error(ebm::ErrorKind::VALUE, path, std::format("\"subrange length mismatch: expected \" . {0}_len . \", got \" . {0}->size()", io_)), ";");
+            w.writeln("}");
+            w.writeln(parent_io_, "->write(", io_, "->data);");
+        }
+        return w;
+    };
+    // `x :T(input = data)` (ADR 0070): the place of the bytes is known if this function has read them
+    config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result bytes, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+            const auto place = ebmcodegen::util::range_source_place(ctx, ctx.sub_byte_range);
+            w.writeln(io_, " = new BgnReader(", bytes.to_writer(), ", 0, ", place ? php_place_variable(*place) : "-1", ");");
+            const bool fixed = ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) == ebmcodegen::util::RangeEnd::fixed;
+            php_write_guarded(w, do_io.to_writer(), std::format("{}({})", fixed ? "inRange" : "placedIn", io_));
+        }
+        else {
+            w.writeln(io_, " = new BgnWriter();");
+            w.write(do_io.to_writer());
+            w.writeln(bytes.to_writer(), " = ", io_, "->data;");
+        }
+        return w;
+    };
+    // ADR 0074: where an error leaves a decode it gets its place, and one of an encode is a value
+    // that cannot be written
+    config.function_body_wrapper = [](Context_Statement_FUNCTION_DECL& fctx, Result body) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto places = std::exchange(fctx.config().range_source_places.variables, {});
+        const bool decode = fctx.func_decl.kind == ebm::FunctionKind::DECODE;
+        if ((!decode && fctx.func_decl.kind != ebm::FunctionKind::ENCODE) || fctx.func_decl.params.container.empty()) {
+            return body;
+        }
+        CodeWriter w;
+        for (auto& place : places) {
+            w.writeln(php_place_variable(place), " = -1;");
+        }
+        php_write_guarded(w, body.to_writer(), decode ? std::format("placedIn({})", fctx.identifier(fctx.func_decl.params.container[0])) : "inEncode()");
+        return w;
+    };
 
     // A property is a method: `$obj->name()`. A state variable is a parameter of the function.
     config.member_access_custom = [](Context_Expression_MEMBER_ACCESS& mctx) -> expected<Result> {

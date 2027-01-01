@@ -12,12 +12,16 @@ namespace brgen::nast::lowering {
 
     namespace {
 
-        // 定数回なら並べ、そうでなければ回す。並べるほうを選べるのは、
+        // 並べて書く回数の上限。整数の一番長い物 (u128) が収まる。上限が無いと、
+        // `[4294967297]u8` で長さの分だけ node を作って memory を使い切る。
+        constexpr std::uint64_t max_unrolled = 16;
+
+        // 少ない定数回なら並べ、そうでなければ回す。並べるほうを選べるのは、
         // 展開したほうが位置の計算が消えて読みやすいから。
         Node<Body> repeat(Context& c, Builder b, Node<Expr> count, auto&& one) {
             auto body = b.a.make<Body>(b.loc);
             auto n = const_uint(b.a, c.tables, count);
-            if (n) {
+            if (n && *n <= max_unrolled) {
                 for (std::uint64_t i = 0; i < *n; i++) {
                     body->statements.push_back(one(b.lit(i)));
                 }

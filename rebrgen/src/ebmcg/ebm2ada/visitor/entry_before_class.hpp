@@ -19,6 +19,8 @@
 #include "../codegen.hpp"
 #include "ebmcodegen/stub/accessor_collect.hpp"
 #include "ada_declarations.hpp"
+#include "ada_requirements.hpp"
+#include "ada_results.hpp"
 #include "runtime.hpp"
 
 DEFINE_VISITOR(entry_before) {
@@ -77,12 +79,21 @@ DEFINE_VISITOR(entry_before) {
         }
         CodeWriter comments;
         MAYBE(globals, global_variables_of(ctx));
+        std::vector<ebm::StatementRef> global_refs;
         for (auto& stmt : ctx.module().module().statements) {
             if (stmt.body.kind == ebm::StatementKind::METADATA) {
                 MAYBE(comment, ctx.visit(stmt.id));
                 comments.write(comment.to_writer());
             }
             if (auto var = stmt.body.var_decl(); var && globals.contains(get_id(stmt.id))) {
+                global_refs.push_back(stmt.id);
+            }
+        }
+        // each after the constants it refers to
+        MAYBE(sorted_globals, ebmcodegen::util::sorted_constants(ctx, global_refs));
+        for (auto& global : sorted_globals) {
+            MAYBE(stmt, ctx.module().get_statement(global));
+            if (auto var = stmt.body.var_decl()) {
                 MAYBE(type, ada_type(ctx, var->var_type));
                 std::string value;
                 if (is_nil(var->initial_value)) {
@@ -829,7 +840,29 @@ DEFINE_VISITOR(entry_before) {
         auto& report = ctx.error_report;
         MAYBE(path, ebmcodegen::util::error_path(ctx, from_weak(report.related_field)));
         MAYBE(text, ebmcodegen::util::error_text(ctx, report));
-        MAYBE(fail, fail_with(ctx, report.kind, path, path.empty() ? text : text.substr(path.size() + 2)));
+        const auto message = path.empty() ? text : text.substr(path.size() + 2);
+        if (const auto& arguments = report.arguments.container; report.kind == ebm::ErrorKind::SHORT_INPUT && !arguments.empty()) {
+            // how many bytes are missing at least, and how many are left: the runtime has the second from the input,
+            // and knows if more input can come
+            const auto& cursors = ctx.config().fn.cursors;
+            if (arguments.size() != 2 || cursors.empty() || ctx.config().fn.mode != FnMode::codec) {
+                return unexpect_error("ebm2ada: a report of SHORT_INPUT with {} arguments in a function with {} inputs", arguments.size(), cursors.size());
+            }
+            const auto input = cursors.back().second;
+            CodeWriter w;
+            auto add = ctx.add_writer();
+            MAYBE(missing, ctx.visit(arguments[0]));
+            MAYBE(got, ctx.get_writer());
+            w.write(std::move(got.get()));
+            w.writeln("St := Bgn.Input_Lacks (", input, ", ", no_paren(missing.to_string()), ");");
+            if (!path.empty()) {
+                w.writeln("St.Path := ", error_constant(ctx, path), ";");
+            }
+            w.writeln("St.Message := ", error_constant(ctx, message), ";");
+            w.writeln("return;");
+            return Result(std::move(w));
+        }
+        MAYBE(fail, fail_with(ctx, report.kind, path, message));
         return Result(std::move(fail));
     };
 
@@ -1196,7 +1229,7 @@ DEFINE_VISITOR(entry_before) {
                   // the statements inside can change what the length is made of
                   const auto size = new_local(ctx, "Sub_Length");
                   MAYBE_VOID(declared2, declare_local(ctx, std::format("{} : constant Bgn.U64 := {};", size, length)));
-                  MAYBE(path, range_error_path(ctx, range));
+                  MAYBE(path, range_field_error_path(ctx, range));
                   if (input) {
                       ctx.config().fn.data[canonical_id(ctx, range.io_ref)] = data_name(ctx, from_weak(range.parent_io_ref));
                       w.writeln("Bgn.Sub_Range (", parent, ", ", size, ", ", sub, ", St);");
@@ -1250,7 +1283,7 @@ DEFINE_VISITOR(entry_before) {
                   set_ada_name(ctx, range.io_ref, sub);
                   ctx.config().fn.data[canonical_id(ctx, range.io_ref)] = data_name(ctx, from_weak(range.parent_io_ref));
                   w.writeln("Bgn.Sub_Range_At (Runtime_State.Whole_Input, ", at, length.empty() ? "" : ", " + length, ", ", sub, ", St);");
-                  MAYBE(path, range_error_path(ctx, range));
+                  MAYBE(path, range_field_error_path(ctx, range));
                   MAYBE_VOID(status, check_status(ctx, w, path));
                   w.writeln("Runtime_State.Offset := ", at, ";");
                   auto& cursors = ctx.config().fn.cursors;

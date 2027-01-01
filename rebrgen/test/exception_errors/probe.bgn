@@ -99,7 +99,7 @@ format Body:
     body :[n]u8
     middle :Middle(input = body)
 
-format List:
+format Bodies:
     n :u8
     items :[n]Body
 

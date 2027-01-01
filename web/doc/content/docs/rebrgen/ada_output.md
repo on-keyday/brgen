@@ -102,6 +102,17 @@ Packet.extra: input ends: 2 bytes needed at offset 4, 1 left
 
 名前は Ada の形 (`msg_type` は `Msg_Type`) にする。Ada の予約語や、大文字と小文字だけが違う名前とぶつかる時は `_2` のような数を付ける。
 
+`.bgn` の `fn` が、ある時だけある field を読むなら、関数の前提にその条件が付く。呼ぶ前に何を確かめるかが宣言から分かる。
+
+```ada
+function Unmask (Self : Frame; B : Bgn.U8; I : Bgn.U64) return Bgn.U8
+with Pre => (if Self.Mask = 1 then Has_MaskingKey (Self));
+```
+
+付くのは、`Self` と引数だけで言える条件に限る。関数の中の変数で決まる読み出しや、値を変えた後の読み出しの分は付かない。
+
+`Has_X` と `Set_X` に前提は無い。条件に使う field がまだ無い値では、`Has_X` は `False`、`Done` も `False` になる。
+
 `Set_X` は、その field がある条件が成り立たない時と、field の型が場合によって違う形式で値の種類が合わない時に、`Done` を `False` にする。
 
 ## 失敗: `Bgn.Status`
@@ -129,6 +140,9 @@ decode と encode は例外を使わず、`St : out Bgn.Status` で結果を返�
 
 続きを待つ program は `Short_Input` の時だけ待ち、初めから decode し直す。`Status` の見落としは普通の Ada の compiler では見つからないので、必ず `Ok` を見る。
 
+`state` の値を長さなどに使う形式は、state を渡さずに呼ぶか、その値が無い state を渡すと、
+`a value of the state that it needs is not there` の失敗になる。
+
 `Data` が範囲の決まった入力の一部なら、`Bgn.Start (Data, Fixed => True)` で始めると、足りない時に `Invalid` になる。
 
 ## 例外になる場合
@@ -136,7 +150,7 @@ decode と encode は例外を使わず、`St : out Bgn.Status` で結果を返�
 decode と encode の失敗は `Status` で返るが、次は例外になる (未定義の動作にはならない)。
 
 - `Has_X` が `False` なのに `Get_X` を呼んだ
-- 値だけを返す `.bgn` の `fn` の中の、0 での除算、配列の外の添字、無い field の読み出し
+- 値だけを返す `.bgn` の `fn` の中の、0 での除算、配列の外の添字、無い field の読み出し (前提で分かる分は、前提の違反になる)
 - memory が足りない (`Storage_Error` など。元の値は壊れない)
 
 ## 証明の範囲 (SPARK)
@@ -147,6 +161,9 @@ decode と encode の失敗は `Status` で返るが、次は例外になる (�
 Pre  => Bgn.Valid (Data, Input),
 Post => Bgn.Valid (Data, Input) and then Bgn.Goes_On (Input'Old, Input);
 ```
+
+`.bgn` の `fn` に前提が付く形式では、encode と decode の `Post` に、成功した後にある field も付く
+(`and then (if St.Ok then Has_Value (Self))`)。decode に続けて `fn` を呼ぶ program は、前提を自分で確かめなくてよい。
 
 GNATprove で全部証明できた package について言えるのは、実行時の誤り (範囲外の添字、溢れ、0 での除算、初期化前の読み出し、
 無い field の読み出し) が起きない事と、位置が入力の中にあって後ろに戻らない事である。次は含まない。

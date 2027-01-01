@@ -290,6 +290,9 @@ struct Speaker::Impl {
     }
 
     void receive(Conn& c, char* buf, std::size_t cap) {
+        // the messages that came before the end of the connection are handled first: a NOTIFICATION is
+        // often followed at once by the end (RFC 4271 6: the sender closes the connection after it)
+        bool ended = false, failed = false;
         for (;;) {
             ssize_t n = ::recv(c.fd, buf, cap, 0);
             if (n > 0) {
@@ -297,14 +300,21 @@ struct Speaker::Impl {
                 continue;
             }
             if (n == 0) {
-                note(name_of(c), "connection closed by the peer");
-                drop(c);
-                return;
+                ended = true;
+                break;
             }
             if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-            drop(c);
-            return;
+            failed = true;
+            break;
         }
+        handle_input(c);
+        if ((ended || failed) && !c.closing) {
+            if (ended) note(name_of(c), "connection closed by the peer");
+            drop(c);
+        }
+    }
+
+    void handle_input(Conn& c) {
         std::size_t used = 0;
         while (!c.closing) {
             Frame f = frame(c.in.data() + used, c.in.size() - used);

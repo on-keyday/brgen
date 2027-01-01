@@ -28,6 +28,7 @@ def kotlinc_env() -> dict[str, str]:
     return env
 
 
+# The kind of an error is not in its text: it is printed in front
 def harness(format_name: str) -> str:
     return f"""import kotlin.system.exitProcess
 
@@ -36,13 +37,13 @@ fun main(args: Array<String>) {{
     val obj = try {{
         {format_name}.decode(input).first
     }} catch (e: Throwable) {{
-        System.err.println("Decode error: $e")
+        System.err.println("Decode error: ${{(e as? BgnException)?.let {{ "${{it.kind}}: " }} ?: ""}}$e")
         exitProcess(10)
     }}
     val encoded = try {{
         obj.encode()
     }} catch (e: Throwable) {{
-        System.err.println("Encode error: $e")
+        System.err.println("Encode error: ${{(e as? BgnException)?.let {{ "${{it.kind}}: " }} ?: ""}}$e")
         exitProcess(20)
     }}
     java.io.File(args[1]).writeBytes(encoded)

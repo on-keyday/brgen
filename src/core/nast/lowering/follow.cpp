@@ -17,7 +17,7 @@ namespace brgen::nast::lowering {
             if (!is_layout_field(a, f)) {
                 return true;
             }
-            if (subrange_offset(c, f)) {
+            if (subrange_offset(c, f) || bytes_input(c, f)) {
                 return true;  // 別の所を読み、今の位置は動かない
             }
             auto args = f.ref(a)->arguments.ref(a);
@@ -45,16 +45,80 @@ namespace brgen::nast::lowering {
             return sz->bits;
         }
 
+        // field が読む幅。自前の fn decode を持つ型でも、読む範囲 (subrange) の長さが定数ならその長さ
+        // (範囲の中が残るのは error なので、型の幅が分かる時は必ず同じになる)。
+        std::optional<std::uint64_t> field_bits(Context& c, Node<Field> f) {
+            if (auto bits = fixed_bits(c, f.ref(c.a)->type)) {
+                return bits;
+            }
+            auto len = subrange_length(c, f);
+            auto n = len ? const_uint(c.a, c.tables, len) : std::nullopt;
+            return n && *n <= ~std::uint64_t(0) / 8 ? std::optional(*n * 8) : std::nullopt;
+        }
+
+        std::optional<std::uint64_t> branch_bits(Context& c, Node<ConditionalExpr> br);
+
+        // 読んでも書いても必ず同じ幅になる文の、その幅。決まらなければ空。
+        std::optional<std::uint64_t> statement_bits(Context& c, Node<Statement> s) {
+            auto& a = c.a;
+            if (auto f = s.as_any<Field>()) {
+                return ignored(c, f) ? 0 : field_bits(c, f);
+            }
+            if (auto br = s.as_any<ConditionalExpr>()) {
+                return branch_bits(c, br);
+            }
+            auto role = codec_role(s.type());
+            if (role == CodecRole::declaration || role == CodecRole::directive) {
+                return 0;
+            }
+            if (is_empty_statement(a, s)) {
+                return 0;  // `.. => ..`
+            }
+            if ((s.as_any<Assert>() || s.as_any<VariableDefinition>()) && is_side_effect_free(a, s)) {
+                return 0;
+            }
+            return std::nullopt;  // 代入、繰り返し、error、input.get を呼びうる物
+        }
+
+        // どの腕を通っても同じ幅なら、その幅。else / `..` が無ければ何も通らない事もあるので 0 だけ。
+        std::optional<std::uint64_t> branch_bits(Context& c, Node<ConditionalExpr> br) {
+            auto& a = c.a;
+            std::optional<std::uint64_t> same;
+            bool has_default = false;
+            for (auto& blk : br.ref(a)->blocks) {
+                auto cs = blk.as_any<ConditionalStatement>();
+                has_default = has_default || !cs || is_default_cond(a, cs.ref(a)->condition);
+                if (cs && cs.ref(a)->condition && !is_side_effect_free(a, cs.ref(a)->condition)) {
+                    return std::nullopt;
+                }
+                std::uint64_t bits = 0;
+                if (auto body = blk.ref(a)->body.ref(a)) {
+                    for (auto& s : body->statements) {
+                        auto n = statement_bits(c, s);
+                        if (!n) {
+                            return std::nullopt;
+                        }
+                        bits += *n;
+                    }
+                }
+                if (same && *same != bits) {
+                    return std::nullopt;
+                }
+                same = bits;
+            }
+            return same && (has_default || *same == 0) ? same : std::nullopt;
+        }
+
         FieldFollow::Kind kind_of(Context& c, Node<Statement> s) {
             auto f = s.as_any<Field>();
             if (!f) {
-                return FieldFollow::Kind::normal;  // 分岐
+                return statement_bits(c, s) ? FieldFollow::Kind::fixed : FieldFollow::Kind::normal;  // 分岐
             }
             auto t = strip_wrappers(c.a, f.ref(c.a)->type);
             if (t.as_any<StrLiteralType>()) {
                 return FieldFollow::Kind::constant;
             }
-            return fixed_bits(c, f.ref(c.a)->type) ? FieldFollow::Kind::fixed : FieldFollow::Kind::normal;
+            return field_bits(c, f) ? FieldFollow::Kind::fixed : FieldFollow::Kind::normal;
         }
     }  // namespace
 
@@ -251,7 +315,7 @@ namespace brgen::nast::lowering {
                     }
                     return std::nullopt;  // 代入や分岐
                 }
-                if (!is_layout_field(a, f)) {
+                if (!is_layout_field(a, f) || bytes_input(c, f)) {
                     continue;
                 }
                 auto args = field_args(a, f);
@@ -290,6 +354,7 @@ namespace brgen::nast::lowering {
         FieldFollow out;
         auto& stmts = body.ref(a)->statements;
         bool first = true;
+        bool only_checks = true;  // ここまでの後ろは、何も読まない分岐だけ
         std::uint64_t tail = 0;
         for (auto i = index + 1; i < stmts.size(); i++) {
             auto s = stmts[i];
@@ -305,6 +370,12 @@ namespace brgen::nast::lowering {
                 out.next = s.as_any<Field>();
                 first = false;
             }
+            else if (k == FieldFollow::Kind::constant && only_checks) {
+                // 検査だけの分岐を挟んだ文字列が終端かどうかは決めていない。ebmgen も断る
+                out.kind = FieldFollow::Kind::normal;
+                out.eventual = k;
+                return out;
+            }
             else if (k == FieldFollow::Kind::constant && fixed_bits(c, s.as_any<Field>().ref(a)->type)) {
                 k = FieldFollow::Kind::fixed;  // 終端になるのはすぐ後ろの文字列だけ。離れた所の物は長さだけを使う
             }
@@ -317,7 +388,12 @@ namespace brgen::nast::lowering {
                 }
                 return out;
             }
-            tail += *fixed_bits(c, s.as_any<Field>().ref(a)->type);
+            auto bits = *statement_bits(c, s);
+            only_checks = only_checks && s.as_any<ConditionalExpr>() && bits == 0;
+            tail += bits;
+        }
+        if (only_checks) {
+            out.kind = FieldFollow::Kind::end;
         }
         out.eventual = FieldFollow::Kind::end;
         out.tail_bits = tail;
@@ -384,7 +460,7 @@ namespace brgen::nast::lowering {
                 return std::nullopt;
             }
             auto f = stmts[i].as_any<Field>();
-            if (!f || !is_layout_field(a, f)) {
+            if (!f || !is_layout_field(a, f) || bytes_input(c, f)) {
                 continue;
             }
             auto args = field_args(a, f);

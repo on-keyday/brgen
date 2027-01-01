@@ -984,6 +984,114 @@ namespace ebmcodegen::util {
         return RangeEnd::fixed;
     }
 
+    // The name of a kind, for the languages that write it as the EBM does
+    constexpr std::string_view error_kind_name(ebm::ErrorKind kind) {
+        switch (kind) {
+            case ebm::ErrorKind::SHORT_INPUT:
+                return "SHORT_INPUT";
+            case ebm::ErrorKind::INVALID:
+                return "INVALID";
+            case ebm::ErrorKind::VALUE:
+                return "VALUE";
+            case ebm::ErrorKind::SHORT_OUTPUT:
+                return "SHORT_OUTPUT";
+            case ebm::ErrorKind::UNSUPPORTED:
+                return "UNSUPPORTED";
+            default:
+                return "UNSPECIFIED";
+        }
+    }
+
+    // The path of an error of a range: that of the first read or write in it
+    ebmgen::expected<std::string> range_error_path(auto&& ctx, const ebm::SubByteRange& range) {
+        std::vector<ebm::StatementRef> pending{range.io_statement};
+        while (!pending.empty()) {
+            const auto ref = pending.back();
+            pending.pop_back();
+            MAYBE(stmt, ctx.get(ref));
+            if (stmt.body.read_data() || stmt.body.write_data()) {
+                return io_error_path(ctx, ref);
+            }
+            if (auto block = stmt.body.block()) {
+                pending.insert(pending.end(), block->container.rbegin(), block->container.rend());
+            }
+        }
+        return std::string();
+    }
+
+    // The field whose bytes `input = data` reads, nil if they are not those of a field
+    ebm::StatementRef range_source(auto&& ctx, const ebm::SubByteRange& range) {
+        auto bytes = range.expression();
+        if (!bytes || range.stream_type != ebm::StreamType::INPUT) {
+            return {};
+        }
+        auto id = ctx.template get_field<"member.body.id">(*bytes);
+        return id ? from_weak(*id) : ebm::StatementRef{};
+    }
+
+    // For the offset of an error inside of `input = data`: a decode keeps in a variable where the bytes of
+    // data start in its input. One for a module, in the shared visitor (range_source_places).
+    struct RangeSourcePlaces {
+        // the fields that another field reads from, found at the first question
+        std::optional<std::unordered_set<std::uint64_t>> sources;
+        // the variables of the function that is generated
+        std::vector<std::string> variables;
+
+        static std::string variable_of(ebm::StatementRef field) {
+            return std::format("_at{}", get_id(field));
+        }
+    };
+
+    // The variable that gets the place of the bytes of a field that was just read, if another field is
+    // read from them
+    std::optional<std::string> keep_range_source_place(auto&& ctx, ebm::StatementRef field) {
+        RangeSourcePlaces& places = ctx.config().range_source_places;
+        if (!places.sources) {
+            places.sources.emplace();
+            for (auto& stmt : ctx.module().module().statements) {
+                if (auto range = stmt.body.sub_byte_range()) {
+                    if (auto source = range_source(ctx, *range); !is_nil(source)) {
+                        places.sources->insert(get_id(source));
+                    }
+                }
+            }
+        }
+        if (is_nil(field) || !places.sources->contains(get_id(field))) {
+            return std::nullopt;
+        }
+        auto variable = RangeSourcePlaces::variable_of(field);
+        if (std::ranges::find(places.variables, variable) == places.variables.end()) {
+            places.variables.push_back(variable);
+        }
+        return variable;
+    }
+
+    // The variable with the place of the bytes that `input = data` reads, if this function has read them
+    // from its input
+    std::optional<std::string> range_source_place(auto&& ctx, const ebm::SubByteRange& range) {
+        const auto source = range_source(ctx, range);
+        if (is_nil(source)) {
+            return std::nullopt;
+        }
+        const RangeSourcePlaces& places = ctx.config().range_source_places;
+        auto variable = RangeSourcePlaces::variable_of(source);
+        if (std::ranges::find(places.variables, variable) == places.variables.end()) {
+            return std::nullopt;
+        }
+        return variable;
+    }
+
+    // The path of the error of an encode of a union that holds another case than its condition chooses: the
+    // format, as the holder of a union has no name of the .bgn
+    ebmgen::expected<std::string> union_error_path(auto&& ctx, const ebm::InitCheck& check) {
+        if (auto holder = ctx.template get_field<"member.body.id.field_decl">(check.target_field)) {
+            return error_path(ctx, from_weak(holder->parent_struct));
+        }
+        return std::string();
+    }
+
+    constexpr std::string_view union_error_text = "the union holds another case than its condition chooses";
+
     // Whether the generated code reads a range with a fixed end somewhere
     bool reads_fixed_range(auto&& ctx) {
         for (auto& stmt : ctx.module().module().statements) {

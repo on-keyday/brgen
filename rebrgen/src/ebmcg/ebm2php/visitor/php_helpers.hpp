@@ -120,4 +120,52 @@ namespace CODEGEN_NAMESPACE {
         return std::format("Bgn::enum({}::class, {})", ctx.identifier(*backed), value);
     }
 
+    // A string of PHP with these bytes
+    inline std::string php_string(std::string_view s) {
+        return "\"" + escape_bytes_as_hex(s, "$") + "\"";
+    }
+
+    // The kind of an error (ADR 0074), a constant of BgnError
+    inline std::string_view php_error_kind(ebm::ErrorKind kind) {
+        switch (kind) {
+            case ebm::ErrorKind::SHORT_INPUT:
+                return "BgnError::SHORT_INPUT";
+            case ebm::ErrorKind::INVALID:
+                return "BgnError::INVALID";
+            case ebm::ErrorKind::VALUE:
+                return "BgnError::VALUE";
+            case ebm::ErrorKind::SHORT_OUTPUT:
+                return "BgnError::SHORT_OUTPUT";
+            case ebm::ErrorKind::UNSUPPORTED:
+                return "BgnError::UNSUPPORTED";
+            default:
+                return "BgnError::UNSPECIFIED";
+        }
+    }
+
+    // A failure (ADR 0074). what: an expression of PHP. The place comes from placedIn(), where the
+    // error leaves the decode.
+    inline std::string php_new_error(ebm::ErrorKind kind, std::string_view path, std::string_view what) {
+        return std::format("BgnError::make({}, {}, {})", php_error_kind(kind), php_string(path), what);
+    }
+
+    // The variable of PHP with the place of the bytes of a field in the input (util::RangeSourcePlaces)
+    inline std::string php_place_variable(std::string_view variable) {
+        return std::format("$bgn{}", variable);
+    }
+
+    // The place of an error (BgnError only: another exception, of a reader or a fn of the user,
+    // passes as it is) and what it means for the one outside. call: placedIn, inRange,
+    // inWholeInput or inEncode, with its arguments
+    inline void php_write_guarded(CodeWriter& w, const CodeWriter& inner, std::string_view call) {
+        w.writeln("try {");
+        {
+            auto scope = w.indent_scope();
+            w.write(inner);
+        }
+        w.writeln("} catch (BgnError $bgn_e) {");
+        w.indent_writeln("throw $bgn_e->", call, ";");
+        w.writeln("}");
+    }
+
 }  // namespace CODEGEN_NAMESPACE

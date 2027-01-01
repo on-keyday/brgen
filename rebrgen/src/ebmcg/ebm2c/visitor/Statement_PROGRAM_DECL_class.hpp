@@ -343,9 +343,14 @@ static inline EBM_MAYBE_UNUSED int ebm_scratch_grow(EncoderInput* self, size_t s
     #ifndef EBM_BYTES_LEFT
     #define EBM_BYTES_LEFT(io) ((size_t)((io)->data_end - (io)->data) - (io)->offset)
     #endif
-    /* as an unsigned integer of 64 bits a negative length is larger than any limit */
+    /* as an unsigned integer of 64 bits a negative length is larger than any limit. A function, not the
+       comparison itself: a length of 32 bits against (size_t)-1 is always true on 64 bits, and the
+       comparison in a macro would give -Wtype-limits of GCC at every place */
     #ifndef EBM_LENGTH_FITS
-    #define EBM_LENGTH_FITS(length, limit) ((unsigned long long)(length) <= (unsigned long long)(limit))
+    static inline EBM_MAYBE_UNUSED int ebm_length_fits(unsigned long long length, unsigned long long limit) {
+        return length <= limit;
+    }
+    #define EBM_LENGTH_FITS(length, limit) ebm_length_fits((unsigned long long)(length), (unsigned long long)(limit))
     #endif
     /* EncoderInput.grow makes the output larger only when EBM_C_ENCODER_GROW is defined before the
        first generated file: the places that write test it only when size_value more bytes do not
@@ -757,6 +762,9 @@ static inline EBM_MAYBE_UNUSED int ebm_scratch_grow(EncoderInput* self, size_t s
                 w.writeln(enum_.to_writer());
             }
             for (auto& e : c_ctx.enums) {
+                if (ebm2c::is_wide_enum(ctx, e.id)) {
+                    continue;  // a typedef of its base type already
+                }
                 auto ident = ctx.identifier(e.id);
                 w.writeln("typedef enum ", ident, " ", ident, ";");
             }

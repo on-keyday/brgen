@@ -56,6 +56,7 @@ https://on-keyday.github.io/brgen/unictest-results/
 | `ebm2ada`      | Ada 2022 (GNAT 16.1 で確認)。値はすべて複製される値で、失敗は `St : out Status`。SPARK の契約を出す ([使い方]({{< relref "ada_output" >}})) |
 | `ebm2ocaml`    | OCaml 4.14 以降 (5.5.2 で確認。4.14 は使う標準 library の @since から)。標準 library だけ。値は mutable な record で、decode / encode は `result` を返す (中は例外 `Bgn.Failed`)。62 bit 以下の整数は int、それより広いものは int64。u8 の配列は bytes、ほかの配列は array、union は variant |
 | `ebm2nim`      | Nim 2.4.4 で確認。標準 library だけ。値は object で、decode / encode の失敗は例外 `BgnError`。field は幅どおりの型 (u24 は uint32)、式の中の整数は int64。固定長の配列は `array[N, T]`、ほかの配列は seq、union は腕を全部持つ object、自分を含む format は ref |
+| `ebm2d`        | D (LDC 1.43.0 で確認)。生成した code は全部 `@safe`。値は struct で、decode / encode の失敗は例外 `BgnException`。field は幅どおりの型 (u24 は uint)、式の中の整数は long。固定長の配列は `T[N]`、ほかの配列は slice、union は腕を全部持つ struct、自分を含む format は pointer。`=` は slice と pointer を共有するので、写す所は `bgnCopy` ([使い方]({{< relref "d_output" >}})) |
 | `ebm2wuffs`    | Wuffs                                                                       |
 | `ebm2hike`     | Hike                                                                        |
 

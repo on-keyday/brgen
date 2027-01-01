@@ -320,6 +320,14 @@ ADR 0049 のとおり、構文は Go、IO とエラーは C の形 (呼ぶ側の
 (全言語で同じ)。入れ子、空の部分範囲、`[..]T` も同じ。余りを許す形式は、読む format の最後に
 `rest :[..]u8` と書いて受ける。試験は `testdata/values/subrange_rest`。
 
+## 前の field の byte 列から読む (`input = data`、rebrgen の ADR 0070)
+
+`x :T(input = data)` は、前に読んだ `data :[n]u8` (か `[..]u8`) の byte 列を新しい入力として x を読む。
+今の位置は動かず、余りは上と同じ失敗。encode は x から `data` と n を作り直して書き、**値の `data` と n も変わる**
+(利用者が入れた物は使われない)。x が n に入らなければ、値を変える前に失敗する。その後の検査で失敗した時は、
+`data` と n は変わった後。大きさだけを数える口は値を変えない。n が field でない長さ (`[n * 2]u8`、`[h.n]u8`) なら
+n は変えず、合わない長さは encode の失敗。作り直せない形は生成の時に断る (`lowering/from_bytes`)。
+
 ## 入力全体の先頭から数えた部分範囲 (ADR 0061)
 
 `input = input.subrange(n, offset)` は、入力全体の offset から n バイトを読む。先頭は利用者が呼んだ decode の

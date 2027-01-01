@@ -256,6 +256,22 @@
         "hex": true
     },
     {
+        "name": "if_constant_fold_valid",
+        "binary": "$WORK_DIR/test/binary_data/if_constant_fold_valid.dat",
+        "format_name": "IfConstantFold",
+        "source": "$WORK_DIR/src/test/if_constant_fold.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "if_constant_fold_over",
+        "binary": "$WORK_DIR/test/binary_data/if_constant_fold_over.dat",
+        "format_name": "IfConstantFold",
+        "source": "$WORK_DIR/src/test/if_constant_fold.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "wasm_src2json",
         "binary": "$WORK_DIR/test/binary_data/wasm_src2json.dat",
         "format_name": "WasmModule",

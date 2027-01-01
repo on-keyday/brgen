@@ -2025,10 +2025,212 @@ namespace ebmgen {
         return {};
     }
 
+    // The value of a condition made only of literals and of `::=` constants (a bool or an integer,
+    // compared as numbers, not in a type of the target). nullopt when any part is not one.
+    struct ConstantCondition {
+        bool is_bool = false;
+        bool boolean = false;
+        __int128 integer = 0;
+    };
+
+    static std::optional<ConstantCondition> constant_condition(const std::shared_ptr<ast::Expr>& e, size_t depth = 0) {
+        if (!e || depth > 64) {
+            return std::nullopt;
+        }
+        if (auto value = ast::tool::plain_constant(e)) {
+            return ConstantCondition{.integer = *value};
+        }
+        if (auto lit = ast::as<ast::BoolLiteral>(e)) {
+            return ConstantCondition{.is_bool = true, .boolean = lit->value};
+        }
+        if (ast::as<ast::If>(e) || ast::as<ast::Match>(e)) {
+            auto value = constant_arm_value(e, depth + 1);
+            return value ? constant_condition(value, depth + 1) : std::nullopt;
+        }
+        if (auto paren = ast::as<ast::Paren>(e)) {
+            return constant_condition(paren->expr, depth + 1);
+        }
+        if (auto identity = ast::as<ast::Identity>(e)) {
+            return constant_condition(identity->expr, depth + 1);
+        }
+        if (auto constant = ast::tool::imported_constant(e)) {
+            return constant_condition(constant, depth + 1);
+        }
+        if (ast::as<ast::Ident>(e)) {
+            auto found = ast::tool::lookup_base(ast::cast_to<ast::Ident>(e));
+            auto def = found ? ast::as<ast::Binary>(found->first->base.lock()) : nullptr;
+            if (!def || def->op != ast::BinaryOp::const_assign) {
+                return std::nullopt;
+            }
+            return constant_condition(def->right, depth + 1);
+        }
+        if (auto unary = ast::as<ast::Unary>(e); unary && unary->op == ast::UnaryOp::not_) {
+            auto value = constant_condition(unary->expr, depth + 1);
+            if (!value || !value->is_bool) {
+                return std::nullopt;
+            }
+            return ConstantCondition{.is_bool = true, .boolean = !value->boolean};
+        }
+        auto binary = ast::as<ast::Binary>(e);
+        if (!binary) {
+            return std::nullopt;
+        }
+        auto left = constant_condition(binary->left, depth + 1);
+        auto right = left ? constant_condition(binary->right, depth + 1) : std::nullopt;
+        if (!right || left->is_bool != right->is_bool) {
+            return std::nullopt;
+        }
+        auto result = [](bool b) { return ConstantCondition{.is_bool = true, .boolean = b}; };
+        switch (binary->op) {
+            case ast::BinaryOp::logical_and:
+                return left->is_bool ? std::optional(result(left->boolean && right->boolean)) : std::nullopt;
+            case ast::BinaryOp::logical_or:
+                return left->is_bool ? std::optional(result(left->boolean || right->boolean)) : std::nullopt;
+            case ast::BinaryOp::equal:
+                return result(left->is_bool ? left->boolean == right->boolean : left->integer == right->integer);
+            case ast::BinaryOp::not_equal:
+                return result(left->is_bool ? left->boolean != right->boolean : left->integer != right->integer);
+            case ast::BinaryOp::less:
+                return left->is_bool ? std::nullopt : std::optional(result(left->integer < right->integer));
+            case ast::BinaryOp::less_or_eq:
+                return left->is_bool ? std::nullopt : std::optional(result(left->integer <= right->integer));
+            case ast::BinaryOp::grater:
+                return left->is_bool ? std::nullopt : std::optional(result(left->integer > right->integer));
+            case ast::BinaryOp::grater_or_eq:
+                return left->is_bool ? std::nullopt : std::optional(result(left->integer >= right->integer));
+            default:
+                return std::nullopt;
+        }
+    }
+
+    // The value of a block that is only `value` (an implicit yield), else nullptr.
+    static std::shared_ptr<ast::Expr> only_yielded_value(const std::shared_ptr<ast::Node>& block) {
+        std::shared_ptr<ast::Node> only;
+        if (auto scoped = ast::as<ast::ScopedStatement>(block)) {
+            only = scoped->statement;
+        }
+        else if (auto indent = ast::as<ast::IndentBlock>(block)) {
+            for (auto& element : indent->elements) {
+                if (ast::as<ast::Comment>(element) || ast::as<ast::CommentGroup>(element)) {
+                    continue;
+                }
+                if (only) {
+                    return nullptr;
+                }
+                only = element;
+            }
+        }
+        auto yield = ast::as<ast::ImplicitYield>(only);
+        return yield ? yield->expr : nullptr;
+    }
+
+    // Whether the case `branch` of a match on `value` is taken. nullopt when it is not known.
+    static std::optional<bool> constant_match_case(const std::optional<ConstantCondition>& value, const std::shared_ptr<ast::Expr>& branch) {
+        auto case_ = branch;
+        while (auto identity = ast::as<ast::Identity>(case_)) {
+            case_ = identity->expr;
+        }
+        if (auto range = ast::as<ast::Range>(case_)) {
+            if (!value || value->is_bool) {
+                return std::nullopt;
+            }
+            std::optional<ConstantCondition> start, end;
+            if (range->start && !(start = constant_condition(range->start))) {
+                return std::nullopt;
+            }
+            if (range->end && !(end = constant_condition(range->end))) {
+                return std::nullopt;
+            }
+            if ((start && start->is_bool) || (end && end->is_bool)) {
+                return std::nullopt;
+            }
+            const bool above = !start || start->integer <= value->integer;
+            const bool below = !end || (range->op == ast::BinaryOp::range_inclusive ? value->integer <= end->integer : value->integer < end->integer);
+            return above && below;
+        }
+        auto case_value = constant_condition(case_);
+        if (!case_value) {
+            return std::nullopt;
+        }
+        if (!value) {  // `match:` without a value: each case is a condition
+            return case_value->is_bool ? std::optional(case_value->boolean) : std::nullopt;
+        }
+        if (case_value->is_bool != value->is_bool) {
+            return std::nullopt;
+        }
+        return value->is_bool ? case_value->boolean == value->boolean : case_value->integer == value->integer;
+    }
+
+    // The value an if or a match of constants takes: the one value of the arm its constant
+    // conditions choose. nullptr when a condition is not a constant, the chosen arm does more than
+    // give a value, or no arm is chosen. Only the choice is made here: the value is converted as it
+    // is written, so its arithmetic stays that of the generated code.
+    std::shared_ptr<ast::Expr> constant_arm_value(const std::shared_ptr<ast::Node>& node, size_t depth) {
+        if (depth > 64) {
+            return nullptr;
+        }
+        if (auto if_ = ast::as<ast::If>(node)) {
+            auto cond = constant_condition(if_->cond, depth + 1);
+            if (!cond || !cond->is_bool) {
+                return nullptr;
+            }
+            if (cond->boolean) {
+                return only_yielded_value(if_->then);
+            }
+            if (ast::as<ast::If>(if_->els)) {
+                return constant_arm_value(if_->els, depth + 1);
+            }
+            return if_->els ? only_yielded_value(if_->els) : nullptr;
+        }
+        auto match = ast::as<ast::Match>(node);
+        if (!match || match->trial_match) {
+            return nullptr;
+        }
+        std::optional<ConstantCondition> value;
+        if (match->cond) {
+            if (!(value = constant_condition(match->cond, depth + 1))) {
+                return nullptr;
+            }
+        }
+        for (auto& branch : match->branch) {
+            auto taken = constant_match_case(value, branch->cond);
+            if (!taken) {
+                return nullptr;
+            }
+            if (*taken) {
+                return only_yielded_value(branch->then);
+            }
+        }
+        return nullptr;
+    }
+
+    // An if or a match of constants is the value of its chosen arm (in the type of the if or match),
+    // so a constant of the file that is one is an expression, not statements.
+    static expected<bool> convert_constant_arm(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node, ebm::ExpressionBody& body) {
+        auto value = constant_arm_value(node);
+        if (!value) {
+            return false;
+        }
+        EBMA_CONVERT_EXPRESSION(value_ref, value);
+        MAYBE(value_expr, ctx.repository().get_expression(value_ref));
+        EBM_CAST(casted, body.type, value_expr.body.type, value_ref);
+        MAYBE(casted_expr, ctx.repository().get_expression(casted));
+        body = casted_expr.body;
+        return true;
+    }
+
     expected<void> ExpressionConverter::convert_expr_impl(const std::shared_ptr<ast::If>& node, ebm::ExpressionBody& body) {
+        MAYBE(folded, convert_constant_arm(ctx, node, body));
+        if (folded) {
+            return {};
+        }
         return convert_conditional_statement(ctx, node, body);
     }
     expected<void> ExpressionConverter::convert_expr_impl(const std::shared_ptr<ast::Match>& node, ebm::ExpressionBody& body) {
+        MAYBE(folded, convert_constant_arm(ctx, node, body));
+        if (folded) {
+            return {};
+        }
         return convert_conditional_statement(ctx, node, body);
     }
 

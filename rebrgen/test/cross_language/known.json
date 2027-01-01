@@ -82,14 +82,7 @@
             "variants": ["python", "lua", "php", "ruby"]
         }
     ],
-    "problems": [
-        {
-            "reason": "a constant whose value is an if is not written by ebm2cpp",
-            "source": "if_constant.bgn",
-            "language": "cpp",
-            "message": "use of undeclared identifier 'LIMIT'"
-        }
-    ],
+    "problems": [],
     "padded_fields": [
         {
             "comment": "an array of up to 3 bytes: Go and C++ give the 3 bytes, without the number that was read",

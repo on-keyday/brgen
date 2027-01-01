@@ -1,0 +1,68 @@
+# Functions that read a field which is there only in a branch: run.py has the precondition of each.
+format Inner:
+    kind :u8
+    if kind == 1:
+        x :u8
+
+    fn read_x() -> u8:
+        return x
+
+format Needs:
+    flag :u8
+    if flag == 1:
+        v :u8
+        len :u8
+        list :[len]u8
+    inner :Inner
+
+    fn always() -> u8:
+        return v
+
+    fn in_branch() -> u8:
+        if flag == 1:
+            return v
+        return 0
+
+    fn after_return() -> u8:
+        if flag != 1:
+            return 0
+        return v
+
+    fn in_match() -> u8:
+        match flag:
+            1 => return v
+            .. => return 7
+        return 0
+
+    fn right_of_and() -> bool:
+        return flag == 1 && u8(v) == 5
+
+    fn in_choice() -> u8:
+        return flag == 1 ? u8(v) : u8(9)
+
+    fn sum() -> u8:
+        bytes := <[]u8>(list)
+        n := u8(0)
+        for i in bytes.length:
+            n = (n + bytes[i]) & 127
+        return n
+
+    fn by_parameter(read :bool) -> u8:
+        if read:
+            return v
+        return 0
+
+    fn by_variable(a :u8) -> u8:
+        b := a & 1
+        if b == 1:
+            return v
+        return 0
+
+    fn calls() -> u8:
+        return in_branch() & always()
+
+    fn of_inner() -> u8:
+        return inner.read_x()
+
+    fn nothing() -> u8:
+        return flag

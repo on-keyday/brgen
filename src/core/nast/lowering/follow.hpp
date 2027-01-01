@@ -26,8 +26,9 @@
 // 元実装の middle (type_attribute.cpp の Follow / eventual_follow /
 // fixed_tail_size) と、この文字列の扱いのほかは同じ規則。ebmgen の convert/decode.cpp はこれを見て
 // 配列の読み方を変えている。違いは単位で、元実装は struct ごと (分岐の腕は
-// 別の struct)、ここは Body ごと。分岐 (If / Match) は幅の決まらないもの
-// として数える。
+// 別の struct)、ここは Body ごと。分岐 (If / Match) は、どの腕を通っても同じ幅なら
+// (検査だけの腕は 0) 幅の決まった field と同じに数え、そうでなければ幅の決まらないもの
+// として数える。検査だけの分岐を挟んだ文字列の期待値は断る (終端かどうかを決めていない)。
 //
 // 解析の段の表にせず、呼ばれたときに Body を見て答える。答えは
 // Body の並びと TypeSize だけから決まる。

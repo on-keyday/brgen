@@ -1287,6 +1287,9 @@ namespace {
             if (auto lit = e.as_any<BoolLiteral>()) {
                 return truth(lit.ref(a)->value ? "true" : "false", prec_atom);
             }
+            if (auto* v = decided_arm(tables, e); v && v->kind == EvalKind::boolean) {
+                return truth(v->boolean ? "true" : "false", prec_atom);
+            }
             if (auto lit = e.as_any<StrLiteral>()) {
                 std::string s;
                 if (!futils::base64::decode(lit.ref(a)->binary_value, s)) {

@@ -456,6 +456,9 @@ namespace {
         std::map<std::string, Repr> locals;
         // 文の前に出した式 (input.get()) の代わりに読む名前。
         std::map<std::uint32_t, Val> replaced;
+        // 大きさを数える間だけ: `x :T(input = data)` の data と、その長さの field の id から、
+        // encode が入れる長さの綴り (number)。値は変えない。
+        std::map<std::uint32_t, std::string> made_data, made_length;
         // WithReceiver が積むレシーバの綴り。空なら v。
         std::vector<std::string> receivers;
         Mode mode = Mode::read;
@@ -1045,6 +1048,17 @@ namespace {
         if (auto it = replaced.find(strip_paren(a, e).id()); it != replaced.end()) {
             return it->second;
         }
+        if (receivers.empty() && !made_data.empty()) {
+            if (auto f = lowering::own_field(lc, e)) {
+                if (auto it = made_length.find(f.id()); it != made_length.end()) {
+                    auto r = repr_of_field(f);
+                    return Val{r.k == Repr::K::big ? "BigInt(" + it->second + ")" : it->second, r};
+                }
+                if (made_data.contains(f.id())) {
+                    return unexpect_loc_error(e, "the bytes of {} are made by an encode, and only their length is known when its size is counted", name_of(a, f));
+                }
+            }
+        }
         if (auto conv = implicit_int(e)) {
             // format 型の値を整数として読む所 (lowering/implicit_int)。呼び出しの
             // レシーバは e 自身なので、綴っている間は表を引かない。
@@ -1093,6 +1107,11 @@ namespace {
             Repr r;
             r.k = Repr::K::bool_;
             return Val{lit.ref(a)->value ? "true" : "false", r};
+        }
+        if (auto* v = decided_arm(tables, e); v && v->kind == EvalKind::boolean) {
+            Repr r;
+            r.k = Repr::K::bool_;
+            return Val{v->boolean ? "true" : "false", r};
         }
         if (e.as_any<Self>()) {
             return Val{receivers.empty() ? std::string("v") : receivers.back(), {}};
@@ -1179,6 +1198,12 @@ namespace {
             }
             if (auto lowered = lowering::lower_enum_is_defined(lc, m)) {
                 return expr(lowered);
+            }
+            if (auto f = member == "length" && receivers.empty() && !made_data.empty() ? lowering::own_field(lc, mr->base) : Node<Field>{}) {
+                if (auto it = made_data.find(f.id()); it != made_data.end()) {
+                    auto r = int_repr(64, false);
+                    return Val{r.k == Repr::K::big ? "BigInt(" + it->second + ")" : it->second, r};
+                }
             }
             MAYBE(b, expr(mr->base));
             auto bt = strip_wrappers(a, mr->base.ref(a)->type);
@@ -2538,6 +2563,99 @@ namespace {
             }
             ind.leave();
             w.writeln("}");
+            return {};
+        }
+
+        // `input = data`: data のバイト列の上に新しい Reader を作る。今の位置は動かない。
+        template <class Inner>
+        expected<void> bytes_range(Node<Field> f, Node<Expr> data, Inner&& inner) {
+            MAYBE(bytes, p.expr(data));
+            auto sub = p.names.of(derived_name("sub", f));
+            w.writeln("{");
+            ind.enter();
+            w.writeln("const ", sub, " = reader(", bytes.text, ", 0);");
+            auto saved = rd;
+            rd = sub;
+            auto r = inner();
+            rd = saved;
+            if (!r) {
+                return r;
+            }
+            block(std::format("if ({}.off !== {}.end)", sub, sub), p.fail("data is left after the field in its subrange"));
+            ind.leave();
+            w.writeln("}");
+            return {};
+        }
+
+        void set_mode(Mode m) {
+            mode = p.mode = m;
+            counting = m == Mode::count;
+        }
+
+        // encode: x を別のバイト列に書き、長さの検査が全部済んでから data とその長さに入れる。
+        // 数える口では x の長さだけを求め、値は変えない。
+        template <class Inner>
+        expected<void> make_bytes(const lowering::FromBytes& plan, Inner&& inner) {
+            const auto outer = mode;
+            auto counter = p.names.of(derived_name("size", plan.field));
+            auto made = p.names.of(derived_name("made", plan.field));
+            w.writeln("const ", counter, ": Counter = { n: 0 };");
+            w.writeln("{");
+            {
+                auto s = w.indent_scope();
+                w.writeln("const c = ", counter, ";");
+                set_mode(Mode::count);
+                auto r = inner();
+                set_mode(outer);
+                if (!r) {
+                    return r;
+                }
+            }
+            w.writeln("}");
+            auto size = counter + ".n";
+            auto data_name = std::string(name_of(a, plan.data));
+            auto refuse = [&](std::string cond, std::string why) { block("if (" + cond + ")", p.fail(why)); };
+            if (plan.fixed) {
+                refuse(std::format("{} !== {}", size, *plan.fixed), "the bytes it is written to do not fit the length of " + data_name);
+            }
+            if (plan.length_expr) {
+                MAYBE(n, p.int_expr(plan.length_expr));
+                refuse(std::format("{} !== {}", size, p.to_num(n)), std::format("the bytes it is written to do not fit the length of {} ({}), which an encode does not set", data_name, p.names.in_text(unparse_node(a, plan.length_expr))));
+            }
+            if (plan.length) {
+                auto type = strip_wrappers(a, plan.length.ref(a)->type).as_any<IntType>().ref(a);
+                auto bits = type->bit_size - (type->is_signed ? 1 : 0);
+                if (bits < 53) {
+                    refuse(std::format("{} > {}", size, (std::uint64_t(1) << bits) - 1), std::format("the bytes it is written to are longer than {} can hold", name_of(a, plan.length)));
+                }
+            }
+            if (outer == Mode::count) {
+                p.made_data[plan.data.id()] = size;
+                if (plan.length) {
+                    p.made_length[plan.length.id()] = size;
+                }
+                return {};
+            }
+            w.writeln("const ", made, " = new Uint8Array(", size, ");");
+            w.writeln("{");
+            {
+                auto s = w.indent_scope();
+                w.writeln("const w = writer(", made, ", 0);");
+                MAYBE_VOID(r, inner());
+            }
+            w.writeln("}");
+            if (plan.length) {
+                MAYBE(n, p.expr(lowering::field_ref(lc, plan.length)));
+                auto r = p.repr_of_field(plan.length);
+                w.writeln(n.text, " = ", r.k == Repr::K::big ? "BigInt(" + size + ")" : size, ";");
+            }
+            MAYBE(d, p.expr(lowering::field_ref(lc, plan.data)));
+            w.writeln(d.text, " = ", made, ";");
+            return {};
+        }
+
+        expected<void> count_made(Node<Field> data) {
+            w.writeln("c.n += ", p.made_data.at(data.id()), ";");
             return {};
         }
 
@@ -4269,6 +4387,8 @@ namespace {
             }
             p.locals.clear();
             p.replaced.clear();
+            p.made_data.clear();
+            p.made_length.clear();
             p.mode = mode;
             TsCodec g{p, w, mode};
             p.stream_position = [&g] { return g.position(); };

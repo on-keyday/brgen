@@ -20,13 +20,16 @@ foreach (array_diff(get_declared_classes(), $before) as $c) {
     $classes[end($parts)] = $c;
 }
 
-// A \RuntimeException is a check that the generated code makes (an error report, an assertion, the
-// end of the input). Its subclasses and the other errors are not: an index out of range
-// (\OutOfRangeException), a value that the writer cannot write in its bytes (\RangeException), a
-// TypeError, a division by zero are what a panic or an IndexError is in the other languages.
+// A BgnError (a \RuntimeException of the runtime of the file, ADR 0074) or a \RuntimeException is a
+// check that the generated code makes (an error report, an assertion, the end of the input). The
+// other errors are not: an index out of range (\OutOfRangeException), a value that the writer cannot
+// write in its bytes (\RangeException), a TypeError, a division by zero are what a panic or an
+// IndexError is in the other languages.
 function crash(\Throwable $e): bool
 {
-    return get_class($e) !== \RuntimeException::class;
+    $class = get_class($e);
+    $parts = explode('\\', $class);
+    return $class !== \RuntimeException::class && !($e instanceof \RuntimeException && end($parts) === 'BgnError');
 }
 
 // Hidden names of the generated code (ADR 0044): _tmpN, _StructN, _encode, _decode

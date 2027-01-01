@@ -315,7 +315,7 @@ def do_setup(lang_name: str, mode: str, file_extension: str):
                 "test",
                 PROGRAM_NAME,
             ],
-            "options": [
+            "option_sets": [
                 {
                     "name": "default",
                     "setup_options": [],

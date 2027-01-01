@@ -1,0 +1,27 @@
+{
+    "name": "ebm2d",
+    "source_setup_command": [
+        "python",
+        "$WORK_DIR/script/unictest_setup.py",
+        "setup",
+        "ebm2d"
+    ],
+    "run_command": [
+        "python",
+        "$WORK_DIR/script/unictest_setup.py",
+        "test",
+        "ebm2d"
+    ],
+    "option_sets": [
+        {
+            "name": "default",
+            "setup_options": [],
+            "run_options": []
+        },
+        {
+            "name": "release",
+            "setup_options": [],
+            "run_options": []
+        }
+    ]
+}

@@ -424,6 +424,9 @@ namespace {
         std::map<std::string, std::string> locals;
         // 文の前に出した式 (input.get()) の代わりに読む名前。
         std::map<std::uint32_t, std::string> replaced;
+        // 大きさを数える間だけ: `x :T(input = data)` の data と、その長さの field の id から、
+        // encode が入れる長さの綴り (int)。値は変えない。
+        std::map<std::uint32_t, std::string> made_data, made_length;
         // WithReceiver が積むレシーバの綴り。空なら self (t)。
         std::vector<std::string> receivers;
         Mode mode = Mode::slice;
@@ -882,6 +885,17 @@ namespace {
                 return out + "}";
             }
         }
+        if (receivers.empty() && !made_data.empty()) {
+            if (auto f = lowering::own_field(lc, e)) {
+                if (auto it = made_length.find(f.id()); it != made_length.end()) {
+                    MAYBE(t, type_name(f.ref(a)->type));
+                    return std::format("{}({})", t, it->second);
+                }
+                if (made_data.contains(f.id())) {
+                    return unexpect_loc_error(e, "the bytes of {} are made by an encode, and only their length is known when its size is counted", name_of(a, f));
+                }
+            }
+        }
         if (auto conv = implicit_int(e)) {
             // format 型の値を整数として読む所 (lowering/implicit_int)。呼び出しの
             // レシーバは e 自身なので、綴っている間は表を引かない。
@@ -914,6 +928,14 @@ namespace {
         }
         if (auto lit = e.as_any<BoolLiteral>()) {
             return std::string(lit.ref(a)->value ? "true" : "false");
+        }
+        if (auto* v = decided_arm(tables, e); v && v->kind == EvalKind::boolean) {
+            return std::string(v->boolean ? "true" : "false");
+        }
+        if (decided_arm(tables, e)) {
+            if (auto n = const_int(a, tables, e)) {
+                return n->text();
+            }
         }
         if (auto lit = e.as_any<CharLiteral>()) {
             return std::format("{}", lit.ref(a)->code);
@@ -992,6 +1014,11 @@ namespace {
             if (auto lowered = lowering::lower_enum_is_defined(lc, m)) {
                 need_here = need;  // 差し替えた木を、元の式の置き場所に綴る
                 return expr(lowered);
+            }
+            if (auto f = member == "length" && receivers.empty() && !made_data.empty() ? lowering::own_field(lc, mr->base) : Node<Field>{}) {
+                if (auto it = made_data.find(f.id()); it != made_data.end()) {
+                    return std::format("uint64({})", it->second);
+                }
             }
             MAYBE(b, sub(mr->base, precedence::postfix_base<GoPrec>()));
             if (member == "length" && type_of(mr->base).starts_with("[")) {
@@ -2577,6 +2604,92 @@ namespace {
             }
             ind.leave();
             w.writeln("}");
+            return {};
+        }
+
+        // `input = data`: data のバイト列を、新しい入力としてスライスの口で読む。今の位置は動かない。
+        template <class Inner>
+        expected<void> bytes_range(Node<Field> f, Node<Expr> data, Inner&& inner) {
+            MAYBE(bytes, p.as_type(data, "[]uint8"));
+            auto sub_off = p.names.of(derived_name("subOff", f));
+            w.writeln("{");
+            ind.enter();
+            w.writeln("buf := ", bytes);
+            w.writeln(sub_off, " := 0");
+            w.writeln("off := &", sub_off);
+            w.writeln("_, _ = buf, off");
+            auto saved = mode;
+            mode = Mode::slice;
+            auto r = inner();
+            mode = saved;
+            if (!r) {
+                return r;
+            }
+            check_rest();
+            ind.leave();
+            w.writeln("}");
+            return {};
+        }
+
+        // encode: x を別のスライスに書き、長さの検査が全部済んでから data とその長さに入れる。
+        // count の口では x の長さだけを求め、値は変えない。
+        template <class Inner>
+        expected<void> make_bytes(const lowering::FromBytes& plan, Inner&& inner) {
+            const bool count = mode == Mode::count;
+            auto made = p.names.of(derived_name(count ? "size" : "bytes", plan.field));
+            w.writeln("var ", made, count ? " int" : " []byte");
+            w.writeln("{");
+            {
+                auto s = w.indent_scope();
+                w.writeln("out := ", count ? "0" : "[]byte{}");
+                MAYBE_VOID(r, inner());
+                w.writeln(made, " = out");
+            }
+            w.writeln("}");
+            auto size = count ? made : "len(" + made + ")";
+            auto data_name = std::string(name_of(a, plan.data));
+            auto refuse = [&](std::string cond, std::string why) {
+                block("if " + cond, p.fail(std::format("errors.New({})", go_string(std::format("field \"{}\": {}", where(), why)))));
+            };
+            if (plan.fixed) {
+                refuse(std::format("{} != {}", size, *plan.fixed), "the bytes it is written to do not fit the length of " + data_name);
+            }
+            if (plan.length_expr) {
+                MAYBE(n, p.expr(plan.length_expr));
+                refuse(std::format("{} != int({})", size, n), std::format("the bytes it is written to do not fit the length of {} ({}), which an encode does not set", data_name, p.names.in_text(unparse_node(a, plan.length_expr))));
+            }
+            if (plan.length) {
+                auto type = strip_wrappers(a, plan.length.ref(a)->type).as_any<IntType>().ref(a);
+                auto bits = type->bit_size - (type->is_signed ? 1 : 0);
+                if (bits < 63) {
+                    refuse(std::format("uint64({}) > {}", size, (std::uint64_t(1) << bits) - 1), std::format("the bytes it is written to are longer than {} can hold", name_of(a, plan.length)));
+                }
+            }
+            if (count) {
+                p.made_data[plan.data.id()] = size;
+                if (plan.length) {
+                    p.made_length[plan.length.id()] = size;
+                }
+                return {};
+            }
+            if (plan.length) {
+                MAYBE(n, p.expr(lowering::field_ref(lc, plan.length)));
+                MAYBE(t, p.type_name(plan.length.ref(a)->type));
+                w.writeln(n, " = ", t, "(", size, ")");
+            }
+            auto data = lowering::field_ref(lc, plan.data);
+            MAYBE(d, p.expr(data));
+            if (plan.fixed) {
+                w.writeln("copy(", d, "[:], ", made, ")");
+            }
+            else {
+                w.writeln(d, " = ", made);
+            }
+            return {};
+        }
+
+        expected<void> count_made(Node<Field> data) {
+            w.writeln("out += ", p.made_data.at(data.id()));
             return {};
         }
 
@@ -4714,6 +4827,8 @@ namespace {
             p.locals.clear();
             p.mode = mode;
             p.replaced.clear();
+            p.made_data.clear();
+            p.made_length.clear();
             p.arm_vars.clear();
             GoCodec g{p, w, mode};
             g.no_range_check = no_range_check;

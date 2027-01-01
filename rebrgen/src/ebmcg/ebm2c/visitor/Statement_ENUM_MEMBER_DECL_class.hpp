@@ -34,6 +34,10 @@ DEFINE_VISITOR(Statement_ENUM_MEMBER_DECL) {
     });
     MAYBE(val, ctx.visit(ctx.enum_member_decl.value));
 
+    if (ebm2c::is_wide_enum(ctx, from_weak(ctx.enum_member_decl.enum_decl))) {
+        w.writeln("#define ", parent_ident, "_", name, " ((", parent_ident, ")(", val.to_writer(), "))");
+        return w;
+    }
     w.writeln(parent_ident, "_", name, " = ", val.to_writer(), ctx.config().enum_member_separator);
     return w;
 }

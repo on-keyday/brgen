@@ -52,9 +52,10 @@ DEFINE_VISITOR(Statement_READ_DATA_after) {
         MAYBE(wide, find_unsigned_length(ctx, *length, 64));
         if (wide) {
             MAYBE(length_str, ctx.visit(*wide));
+            MAYBE(path, ebmcodegen::util::io_error_path(ctx, from_weak(ctx.read_data.field)));
             CodeWriter w;
             w.writeln("if ((", length_str.to_writer(), ").toLong < 0L) {");
-            w.indent_writeln("throw new BgnError(\"length out of range: \" + java.lang.Long.toUnsignedString((", length_str.to_writer(), ").toLong))");
+            w.indent_writeln("throw new BgnError(BgnErrorKind.INVALID, \"", futils::escape::escape_str<std::string>(path), "\", \"length out of range: \" + java.lang.Long.toUnsignedString((", length_str.to_writer(), ").toLong))");
             w.writeln("}");
             w.write(ctx.result->to_writer());
             return w;

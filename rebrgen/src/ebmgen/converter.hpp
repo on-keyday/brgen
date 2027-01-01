@@ -1502,4 +1502,8 @@ namespace ebmgen {
             (futils::wrap::cerr_wrap() << ... << args);
         }
     }
+
+    // The value an if or a match of constants takes (the one value of the arm its constant
+    // conditions choose), else nullptr. convert/expression.cpp.
+    std::shared_ptr<ast::Expr> constant_arm_value(const std::shared_ptr<ast::Node>& node, size_t depth = 0);
 }  // namespace ebmgen

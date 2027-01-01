@@ -2,12 +2,27 @@
 """4 GiB を超える固定長が、生成した code に切られずに出ること。
 
 使い方: large_lengths_test.py <nast2go か nast2ts> <large_lengths.bgn>
+        large_lengths_test.py ir <nast2ir> <large_lengths.bgn>
 
 size_t が 32 bit の生成器 (wasm32) で、個数や bit 数が桁落ちすると、短い長さの code が黙って出る。
+nast2ir --mode lower は読み書きを文に並べて見せるので、長さの分だけ並べないこと (memory を使い切る)。
 """
 import re
 import subprocess
 import sys
+
+
+def limit_memory():
+    import resource  # Windows には無い
+    resource.setrlimit(resource.RLIMIT_AS, (2 << 30, 2 << 30))
+
+
+def check_ir(tool, source):
+    r = subprocess.run([tool, "--mode", "lower", "-i", source], capture_output=True, timeout=60,
+                       preexec_fn=limit_memory if sys.platform == "linux" else None)
+    text = r.stdout.decode("utf-8", errors="replace")
+    if r.returncode or "4294967297" not in text:
+        sys.exit(f"exit code {r.returncode}: {text[:2000]} {r.stderr.decode('utf-8', errors='replace')[:2000]}")
 
 
 def main():
@@ -26,4 +41,7 @@ def main():
         sys.exit("\n".join(problems))
 
 
-main()
+if sys.argv[1] == "ir":
+    check_ir(*sys.argv[2:])
+else:
+    main()

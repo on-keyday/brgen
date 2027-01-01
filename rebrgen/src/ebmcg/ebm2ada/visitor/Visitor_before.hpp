@@ -21,6 +21,10 @@ std::unordered_set<std::string> global_names;  // what a type, a constant or a f
 std::unordered_set<std::string> method_names;  // of the functions of the formats, in lower case
 std::unordered_map<std::uint64_t, std::vector<ebm::StatementRef>> alias_refs;  // statement -> the aliases of it
 std::unordered_map<std::uint64_t, std::string> has_names;                      // getter -> its Has_
+std::unordered_map<std::uint64_t, std::vector<Requirement>> requirements;       // function -> what it needs
+std::unordered_map<std::uint64_t, std::vector<std::string>> results;           // encode, decode -> what is there after it
+std::optional<std::unordered_set<std::uint64_t>> looked_into;                  // the fields that something reads a part of,
+                                                                               // and the getters that it reads them with
 std::vector<ebm::StatementRef> structs;                                        // each after those it is made of
 std::unordered_set<std::uint64_t> recursive_structs;                           // held in memory of their own
 std::unordered_map<std::string, std::string> made_types;                       // a key of the type -> its name

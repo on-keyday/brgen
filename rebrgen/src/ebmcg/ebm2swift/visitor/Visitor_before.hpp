@@ -15,3 +15,4 @@ std::unordered_map<std::string, std::uint64_t> declared_names;
 bool as_place = false;
 // a format of the file has a decode: the head of the file says what its arguments are
 bool has_decode = false;
+

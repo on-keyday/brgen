@@ -122,28 +122,140 @@ namespace CODEGEN_NAMESPACE {
     // (ReadBytes + shift composition), so the runtime only provides the
     // byte-level primitives the lowered/bytes paths actually call.
     inline const char* csharp_runtime_source() {
-        return R"(public class BgnError : System.Exception {
-    public BgnError(string msg) : base(msg) {}
+        return R"CSHARP(/// <summary>What a BgnError is.</summary>
+public enum BgnErrorKind {
+    /// <summary>not known</summary>
+    UNSPECIFIED,
+    /// <summary>the input ends too early: with more bytes the decode can succeed</summary>
+    SHORT_INPUT,
+    /// <summary>the input is wrong, or ends too early inside a range of a known length</summary>
+    INVALID,
+    /// <summary>a value cannot be written</summary>
+    VALUE,
+    /// <summary>there is no room to write to (not in C#: the output grows)</summary>
+    SHORT_OUTPUT,
+    /// <summary>the generated code cannot do it</summary>
+    UNSUPPORTED
+}
+/// <summary>A failure of a decode or an encode. A program tells failures apart by Kind; the text can change.</summary>
+public class BgnError : System.Exception {
+    private int left = -1;
+    private bool placed = false;
+    private bool ofWholeInput = false;
+    public BgnError(string msg) : this(BgnErrorKind.UNSPECIFIED, "", msg) {}
+    internal BgnError(BgnErrorKind kind, string path, string what) : base(path.Length == 0 ? what : path + ": " + what) {
+        Kind = kind;
+        Path = path;
+    }
+    public BgnErrorKind Kind { get; private set; }
+    /// <summary>The field, as "Message.body", or the format or the function. "" if it is not known.</summary>
+    public string Path { get; }
+    /// <summary>
+    /// Of a decode: where the read that failed starts, from the first byte of the input. For a check, where the
+    /// last read before it starts. -1 if it is not known, and always -1 for an encode. An int, as an input is an array.
+    /// </summary>
+    public int Offset { get; private set; } = -1;
+    /// <summary>Of a SHORT_INPUT: with fewer bytes more than this the decode cannot get past the field. 0 if it is not known.</summary>
+    public long Needed { get; private set; }
+    public override string Message { get { return Offset < 0 ? base.Message : base.Message + " (at offset " + Offset + ")"; } }
+    // the input ends: missing more bytes are needed where left bytes are left
+    internal BgnError Missing(ulong missing, ulong left) {
+        Needed = (long) missing;
+        this.left = (int) left;
+        return this;
+    }
+    // input is the innermost one that the error passes: only it knows the place
+    internal BgnError InInput(BgnInput input) {
+        if (!placed) {
+            placed = true;
+            Offset = input.Place(left);
+        }
+        return this;
+    }
+    // the bytes of a range of a known length are there: an end inside it is wrong data
+    internal BgnError InRange(BgnInput input) {
+        InInput(input);
+        if (Kind == BgnErrorKind.SHORT_INPUT && !ofWholeInput) {
+            Kind = BgnErrorKind.INVALID;
+            Needed = 0;
+        }
+        return this;
+    }
+    // a range that is read at an offset of the whole input ends with it, also inside of another range
+    internal BgnError InWholeInput(BgnInput input) {
+        InInput(input);
+        ofWholeInput = true;
+        return this;
+    }
+    // an encode has no input that could be wrong or go on
+    internal BgnError InEncode() {
+        placed = true;
+        if (Kind == BgnErrorKind.INVALID || Kind == BgnErrorKind.SHORT_INPUT) {
+            Kind = BgnErrorKind.VALUE;
+            Needed = 0;
+        }
+        return this;
+    }
 }
 public sealed class BgnInput {
     public byte[] buf;
     public int offset;
-    public BgnInput(byte[] buf) { this.buf = buf; }
+    // where buf[0] is in the input of the outermost decode, or -1, and where the last read starts in buf
+    private readonly int origin;
+    private int last;
+    public BgnInput(byte[] buf) : this(buf, 0) {}
+    internal BgnInput(byte[] buf, int origin) { this.buf = buf; this.origin = origin; }
     public int Remaining() { return buf.Length - offset; }
-    private void Require(ulong n) {
-        if (n > (ulong) (buf.Length - offset)) {
-            throw new BgnError("unexpected EOF: need " + n + " bytes at offset " + offset);
+    public byte[] ReadBytes(ulong n) { return Take(n, "", ""); }
+    internal byte[] ReadBytes(ulong n, string path) { return Take(n, path, ""); }
+    private byte[] Take(ulong n, string path, string who) {
+        last = offset;
+        ulong left = (ulong) (buf.Length - offset);
+        if (n > long.MaxValue) {
+            throw new BgnError(BgnErrorKind.INVALID, path, "length out of range: " + n).InInput(this);
         }
+        if (n > left) {
+            string bytes = n + (n == 1 ? " byte" : " bytes");
+            throw new BgnError(BgnErrorKind.SHORT_INPUT, path, "input ends: " + (who.Length == 0 ? bytes + " needed, " : who + bytes + ", ") + left + " left").Missing(n - left, left).InInput(this);
+        }
+        offset += (int) n;
+        return Slice(last, (int) n);
     }
-    public byte[] ReadBytes(ulong n) {
-        Require(n);
-        int len = (int) n;
-        byte[] r = new byte[len];
-        System.Array.Copy(buf, offset, r, 0, len);
-        offset += len;
+    private byte[] Slice(int start, int n) {
+        byte[] r = new byte[n];
+        System.Array.Copy(buf, start, r, 0, n);
         return r;
     }
     public byte[] ReadRemaining() { return ReadBytes((ulong) Remaining()); }
+    // where an error is in the input of the outermost decode, or -1; left: the bytes after it, -1 for the last read
+    internal int Place(int left) { return origin < 0 ? -1 : origin + (left < 0 ? last : buf.Length - left); }
+    // where the last read starts in the input of the outermost decode, or -1
+    internal int At() { return Place(-1); }
+    // the input that is the next n bytes of this one
+    internal BgnInput Range(ulong n, string path) {
+        byte[] bytes = Take(n, path, "the range needs ");
+        return new BgnInput(bytes, At());
+    }
+    // the input from here on, for ranges at an offset of it
+    internal BgnInput Whole() { return new BgnInput(buf, origin) { offset = offset }; }
+    // the input that is n bytes at the offset start of this one, which is the whole input; null: all from there
+    internal BgnInput RangeAt(ulong start, ulong? n, string path) {
+        ulong size = (ulong) Remaining();
+        last = offset;
+        if (start <= size) {
+            last = offset + (int) start;
+            ulong length = n ?? size - start;
+            if (length <= size - start) {
+                return new BgnInput(Slice(last, (int) length), At());
+            }
+        }
+        ulong end = unchecked(start + (n ?? 0));
+        string what = "subrange out of the input: " + (n == null ? "all" : n.ToString()) + " bytes at offset " + start + ", but the input has " + size;
+        if (start > long.MaxValue || n > long.MaxValue || end > long.MaxValue) {
+            throw new BgnError(BgnErrorKind.INVALID, path, what).InInput(this);
+        }
+        throw new BgnError(BgnErrorKind.SHORT_INPUT, path, what).Missing(end - size, size - (ulong) (last - offset)).InWholeInput(this);
+    }
 }
 public sealed class BgnOutput {
     public byte[] buf = new byte[64];
@@ -169,7 +281,30 @@ static T[] FillArray<T>(T[] a, System.Func<T> f) { for (int i = 0; i < a.Length;
 // a[n] = v, in a larger array if a is full
 static T[] Append<T>(T[] a, int n, T v) { if (n == a.Length) { System.Array.Resize(ref a, (int) System.Math.Min(System.Array.MaxLength, System.Math.Max(16L, 2L * n))); } a[n] = v; return a; }
 static T[] Resized<T>(T[] a, int n) { System.Array.Resize(ref a, n); return a; }
-)";
+)CSHARP";
+    }
+
+    inline std::string csharp_string(std::string_view text) {
+        return "\"" + futils::escape::escape_str<std::string>(std::string(text)) + "\"";
+    }
+
+    // A failure (ADR 0074). what: an expression of C#. The place comes from BgnError.InInput, where the
+    // error leaves the decode.
+    inline std::string csharp_new_error(ebm::ErrorKind kind, std::string_view path, std::string_view what) {
+        return std::format("new BgnError(BgnErrorKind.{}, {}, {})", error_kind_name(kind), csharp_string(path), what);
+    }
+
+    // inner, and what an error in it means for the one outside: `how` is a call of BgnError
+    inline void csharp_write_guarded(CodeWriter& w, const CodeWriter& inner, std::string_view how) {
+        w.writeln("try {");
+        {
+            auto scope = w.indent_scope();
+            w.write(inner);
+        }
+        w.writeln("} catch (BgnError _e) {");
+        w.indent_writeln("_e.", how, ";");
+        w.indent_writeln("throw;");
+        w.writeln("}");
     }
 
     // System.IO.Stream convenience overloads. The core codec stays on
@@ -600,10 +735,40 @@ DEFINE_VISITOR(entry_before) {
     };
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& rctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(lit_text, error_text(rctx, rctx.error_report));  // ADR 0074: <path>: <what>
-        auto text = futils::escape::escape_str<std::string>(lit_text);
+        // ADR 0074: <path>: <what>, which the constructor puts together
+        MAYBE(text, error_text(rctx, rctx.error_report));
+        MAYBE(path, error_path(rctx, from_weak(rctx.error_report.related_field)));
+        if (!path.empty()) {
+            text = text.substr(path.size() + 2);
+        }
+        auto error = csharp_new_error(rctx.error_report.kind, path, csharp_string(text));
+        // a SHORT_INPUT can say how many bytes are missing and how many are left
+        if (const auto& arguments = rctx.error_report.arguments.container; rctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && !arguments.empty()) {
+            if (arguments.size() != 2) {
+                return unexpect_error("ebm2csharp: a report of SHORT_INPUT has {} arguments, not the missing and the left bytes", arguments.size());
+            }
+            MAYBE(missing, rctx.visit(arguments[0]));
+            MAYBE(left, rctx.visit(arguments[1]));
+            error += std::format(".Missing((ulong) ({}), (ulong) ({}))", missing.to_string(), left.to_string());
+        }
+        return CODELINE("throw ", error, ";");
+    };
+    config.function_body_prologue = [](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+        fctx.config().range_source_places.variables.clear();
+        return Result{};
+    };
+    config.function_body_wrapper = [](Context_Statement_FUNCTION_DECL& fctx, Result body) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        const bool decode = fctx.func_decl.kind == ebm::FunctionKind::DECODE;
+        if ((!decode && fctx.func_decl.kind != ebm::FunctionKind::ENCODE) || fctx.func_decl.params.container.empty()) {
+            return body;
+        }
         CodeWriter w;
-        w.writeln("throw new BgnError(\"", text, "\");");
+        for (auto& place : fctx.config().range_source_places.variables) {
+            w.writeln("int ", place, " = -1;");
+        }
+        fctx.config().range_source_places.variables.clear();
+        csharp_write_guarded(w, body.to_writer(), decode ? std::format("InInput({})", fctx.identifier(fctx.func_decl.params.container[0])) : "InEncode()");
         return w;
     };
 
@@ -1062,10 +1227,10 @@ DEFINE_VISITOR(entry_before) {
 
     config.length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& lctx, Result target, Result expected_len, std::string layer_str) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        auto escaped = futils::escape::escape_str<std::string>(layer_str);
+        MAYBE(path, error_path(lctx, from_weak(lctx.length_check.related_field)));
         CodeWriter w;
         w.writeln("if ((ulong) (", target.to_writer(), ") != (ulong) (", expected_len.to_writer(), ")) {");
-        w.indent_writeln("throw new BgnError(\"size mismatch when writing field ", escaped, ": expected \" + (", expected_len.to_writer(), ") + \" got \" + (", target.to_writer(), "));");
+        w.indent_writeln("throw ", csharp_new_error(ebm::ErrorKind::VALUE, path, std::format("({}) + \" elements, but the length is \" + ({})", target.to_string(), expected_len.to_string())), ";");
         w.writeln("}");
         return w;
     };
@@ -1077,7 +1242,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         const auto rs = runtime_state.to_string();
-        w.writeln(rs, ".whole_input = new BgnInput(", io_, ".buf) { offset = ", io_, ".offset };");
+        w.writeln(rs, ".whole_input = ", io_, ".Whole();");
         return w;
     };
     config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
@@ -1086,19 +1251,12 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("{");
         {
             auto scope = w.indent_scope();
-            w.writeln("BgnInput _whole = runtime_state.whole_input;");
-            w.writeln("ulong _whole_len = (ulong) _whole.Remaining();");
+            MAYBE(path, range_error_path(ctx, ctx.sub_byte_range));
             w.writeln("ulong _sub_offset = (ulong) (", offset.to_writer(), ");");
-            w.writeln("ulong _sub_len = ", length ? CODE("(ulong) (", length->to_writer(), ")") : CODE("_sub_offset <= _whole_len ? _whole_len - _sub_offset : 0"), ";");
-            w.writeln("if (_sub_offset > _whole_len || _sub_len > _whole_len - _sub_offset) {");
-            w.writeln("    throw new BgnError(\"subrange out of the input: \" + _sub_len + \" bytes at offset \" + _sub_offset + \", but the input has \" + _whole_len);");
-            w.writeln("}");
-            w.writeln("byte[] _sub_buf = new byte[(int) _sub_len];");
-            w.writeln("System.Array.Copy(_whole.buf, _whole.offset + (int) _sub_offset, _sub_buf, 0, (int) _sub_len);");
-            w.writeln("BgnInput ", io_, " = new BgnInput(_sub_buf);");
+            w.writeln("BgnInput ", io_, " = runtime_state.whole_input.RangeAt(_sub_offset, ", length ? CODE("(ulong) (", length->to_writer(), ")") : CODE("null"), ", ", csharp_string(path), ");");
             w.writeln("ulong _rs_start = runtime_state.offset;");
             w.writeln("runtime_state.offset = _sub_offset;");
-            w.write(do_io.to_writer());
+            csharp_write_guarded(w, do_io.to_writer(), std::format("{}({})", range_end(ctx, ctx.sub_byte_range) == RangeEnd::fixed ? "InRange" : "InWholeInput", io_));
             w.writeln("runtime_state.offset = _rs_start;");
         }
         w.writeln("}");
@@ -1112,8 +1270,10 @@ DEFINE_VISITOR(entry_before) {
         {
             auto s = w.indent_scope();
             if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-                w.writeln("BgnInput ", io_, " = new BgnInput(", bytes.to_writer(), ");");
-                w.write(inner.to_writer());
+                // the place of the bytes is known if this function has read them from its input
+                const auto place = range_source_place(sctx, sctx.sub_byte_range);
+                w.writeln("BgnInput ", io_, " = new BgnInput(", bytes.to_writer(), ", ", place.value_or("-1"), ");");
+                csharp_write_guarded(w, inner.to_writer(), std::format("{}({})", range_end(sctx, sctx.sub_byte_range) == RangeEnd::fixed ? "InRange" : "InInput", io_));
             }
             else {
                 w.writeln("BgnOutput ", io_, " = new BgnOutput();");
@@ -1133,13 +1293,14 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("{");
         {
             auto s = w.indent_scope();
+            MAYBE(path, range_error_path(sctx, sctx.sub_byte_range));
             w.writeln("ulong _sub_len = (ulong) (", length_str.to_writer(), ");");
             if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-                w.writeln("BgnInput ", io_, " = new BgnInput(", parent_io_, ".ReadBytes(_sub_len));");
+                w.writeln("BgnInput ", io_, " = ", parent_io_, ".Range(_sub_len, ", csharp_string(path), ");");
                 if (track_offset) {
                     w.writeln("ulong _rs_start = runtime_state.offset;");
                 }
-                w.write(inner.to_writer());
+                csharp_write_guarded(w, inner.to_writer(), std::format("InRange({})", io_));
                 if (track_offset) {
                     w.writeln("runtime_state.offset = _rs_start + _sub_len;");
                 }
@@ -1151,7 +1312,7 @@ DEFINE_VISITOR(entry_before) {
                 }
                 w.write(inner.to_writer());
                 w.writeln("if ((ulong) ", io_, ".offset != _sub_len) {");
-                w.indent_writeln("throw new BgnError(\"sub-range size mismatch: expected \" + _sub_len + \" got \" + ", io_, ".offset);");
+                w.indent_writeln("throw ", csharp_new_error(ebm::ErrorKind::VALUE, path, std::format("\"subrange length mismatch: expected \" + _sub_len + \", got \" + {}.offset", io_)), ";");
                 w.writeln("}");
                 w.writeln(parent_io_, ".WriteBytes(", io_, ".buf, (ulong) ", io_, ".offset);");
                 if (track_offset) {
@@ -1181,16 +1342,24 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         const bool track_offset = !rctx.read_data.attribute.is_peek();
+        MAYBE(path, io_error_path(rctx, from_weak(rctx.read_data.field)));
         CodeWriter w;
+        auto keep_place = [&] {
+            if (auto place = keep_range_source_place(rctx, from_weak(rctx.read_data.field))) {
+                w.writeln(*place, " = ", io_, ".At();");
+            }
+        };
         if (auto dyn = rctx.read_data.size.ref(); dyn && rctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
             w.writeln(target.to_writer(), " = ", io_, ".ReadRemaining();");
+            keep_place();
             if (track_offset) {
                 ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, CODE("(ulong) (", target.to_writer(), ").Length"));
             }
             return w;
         }
         MAYBE(size_str, get_size_str(rctx, rctx.read_data.size));
-        w.writeln(target.to_writer(), " = ", io_, ".ReadBytes((ulong) (", size_str, "));");
+        w.writeln(target.to_writer(), " = ", io_, ".ReadBytes((ulong) (", size_str, "), ", csharp_string(path), ");");
+        keep_place();
         if (track_offset) {
             ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, CODE("(ulong) (", size_str, ")"));
         }
@@ -1313,7 +1482,8 @@ DEFINE_VISITOR(entry_before) {
         {
             auto scope = w.indent_scope();
             if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
-                w.writeln("throw new BgnError(\"union not initialized for encoding\");");
+                MAYBE(path, union_error_path(ictx, ictx.init_check));
+                w.writeln("throw ", csharp_new_error(ebm::ErrorKind::VALUE, path, csharp_string(union_error_text)), ";");
             }
             else if (ictx.init_check.init_check_type == ebm::InitCheckType::union_get) {
                 MAYBE(func_decl, ictx.get_field<"id.func_decl">(ictx.init_check.related_function));

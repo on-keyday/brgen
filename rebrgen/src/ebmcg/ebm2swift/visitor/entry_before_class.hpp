@@ -601,8 +601,21 @@ DEFINE_VISITOR(entry_before) {
                 }
                 inner.writeln(is_stored ? "var " : "let ", pname, " = ", v);
             }
+            auto outer_places = std::exchange(ctx.config().range_source_places.variables, {});
             MAYBE(body, ctx.visit(ctx.func_decl.body));
-            inner.write(body.to_writer());
+            auto places = std::exchange(ctx.config().range_source_places.variables, std::move(outer_places));
+            // ADR 0074: where an error leaves a decode it gets its place, and one of an encode is a value
+            // that cannot be written
+            const bool decode = ctx.func_decl.kind == ebm::FunctionKind::DECODE;
+            if ((decode || ctx.func_decl.kind == ebm::FunctionKind::ENCODE) && !ctx.func_decl.params.container.empty()) {
+                for (auto& place : places) {
+                    inner.writeln("var ", swift_place_variable(place), " = -1");
+                }
+                swift_write_guarded(inner, body.to_writer(), decode ? std::format("placed(in: {})", ctx.identifier(ctx.func_decl.params.container[0])) : "inEncode()");
+            }
+            else {
+                inner.write(body.to_writer());
+            }
         }
         {
             auto scope = w.indent_scope();
@@ -696,8 +709,23 @@ DEFINE_VISITOR(entry_before) {
 
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(literal_text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
-        return CODELINE("throw BgnError(", swift_string_literal(literal_text), ")");
+        // ADR 0074: <path>: <what>, which BgnError puts together
+        MAYBE(text, error_text(ctx, ctx.error_report));
+        MAYBE(path, error_path(ctx, from_weak(ctx.error_report.related_field)));
+        if (!path.empty()) {
+            text = text.substr(path.size() + 2);
+        }
+        auto error = swift_new_error(ctx.error_report.kind, path, swift_string_literal(text));
+        // a SHORT_INPUT can say how many bytes are missing and how many are left
+        if (const auto& arguments = ctx.error_report.arguments.container; ctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && !arguments.empty()) {
+            if (arguments.size() != 2) {
+                return unexpect_error("ebm2swift: a report of SHORT_INPUT has {} arguments, not the missing and the left bytes", arguments.size());
+            }
+            MAYBE(missing, ctx.visit(arguments[0]));
+            MAYBE(left, ctx.visit(arguments[1]));
+            error += std::format(".missing({}, {})", missing.to_string(), left.to_string());
+        }
+        return CODELINE("throw ", error);
     };
 
     // IS_PRESENT: a getter gives a null value when the property is not there
@@ -716,7 +744,8 @@ DEFINE_VISITOR(entry_before) {
         {
             auto indent = w.indent_scope();
             if (ctx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
-                w.writeln("throw BgnError(\"the union field does not hold the member that is written\")");
+                MAYBE(path, ebmcodegen::util::union_error_path(ctx, ctx.init_check));
+                w.writeln("throw ", swift_new_error(ebm::ErrorKind::VALUE, path, swift_string_literal(ebmcodegen::util::union_error_text)));
             }
             else if (ctx.init_check.init_check_type == ebm::InitCheckType::union_get) {
                 w.writeln("return nil");
@@ -812,7 +841,8 @@ fileprivate func bgnCopy<T>(_ v: T) -> T {
         if (!io) return pass;
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         auto io_ = ctx.identifier(ctx.read_data.io_ref);
-        MAYBE(value, swift_int_to_enum(ctx, ctx.read_data.data_type, swift_try(std::format("{}.{}({}, {})", io_, io->method, io->bytes, io->little))));
+        MAYBE(path, ebmcodegen::util::io_error_path(ctx, from_weak(ctx.read_data.field)));
+        MAYBE(value, swift_int_to_enum(ctx, ctx.read_data.data_type, swift_try(std::format("{}.{}({}, {}, {})", io_, io->method, io->bytes, io->little, swift_string_literal(path)))));
         MAYBE(assign, swift_store(ctx, ctx.read_data.target, ctx.read_data.data_type, value));
         CodeWriter w;
         w.write(assign);
@@ -828,17 +858,29 @@ fileprivate func bgnCopy<T>(_ v: T) -> T {
     config.read_data_bytes_io_wrapper = [](Context_Statement_READ_DATA& ctx, BytesType /*cand*/, Result /*target*/, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.read_data.lowered_statement()) return pass;
+        MAYBE(path, ebmcodegen::util::io_error_path(ctx, from_weak(ctx.read_data.field)));
         CodeWriter w;
+        // another field is read from these bytes (`input = data`): where they start in the input
+        auto keep_place = [&] {
+            if (ctx.read_data.attribute.is_peek()) {
+                return;
+            }
+            if (auto place = ebmcodegen::util::keep_range_source_place(ctx, from_weak(ctx.read_data.field))) {
+                w.writeln(swift_place_variable(*place), " = ", io_, ".at()");
+            }
+        };
         if (auto dyn = ctx.read_data.size.ref(); dyn && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
-            MAYBE(assign, swift_store(ctx, ctx.read_data.target, ctx.read_data.data_type, swift_try(std::format("{0}.read({0}.remaining())", io_))));
+            MAYBE(assign, swift_store(ctx, ctx.read_data.target, ctx.read_data.data_type, swift_try(std::format("{0}.read({0}.remaining(), {1})", io_, swift_string_literal(path)))));
             w.write(assign);
+            keep_place();
             MAYBE(target, ctx.visit(ctx.read_data.target));
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, CODE(target.to_writer(), ".count"));
             return w;
         }
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
-        MAYBE(assign, swift_store(ctx, ctx.read_data.target, ctx.read_data.data_type, swift_try(std::format("{}.read({})", io_, size_str.to_string()))));
+        MAYBE(assign, swift_store(ctx, ctx.read_data.target, ctx.read_data.data_type, swift_try(std::format("{}.read({}, {})", io_, size_str.to_string(), swift_string_literal(path)))));
         w.write(assign);
+        keep_place();
         if (ctx.read_data.attribute.is_peek()) {
             w.writeln(io_, ".pos -= ", size_str);
         }
@@ -882,54 +924,79 @@ fileprivate func bgnCopy<T>(_ v: T) -> T {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         const auto rs = runtime_state.to_string();
-        w.writeln(rs, ".whole_input = try BgnReader(", io_, ".data, ", io_, ".pos)");
+        w.writeln(rs, ".whole_input = ", io_, ".whole()");
         return w;
     };
     config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE(path, ebmcodegen::util::range_error_path(ctx, ctx.sub_byte_range));
         CodeWriter w;
         w.writeln("do {");
         {
             auto scope = w.indent_scope();
-            w.writeln("let bgn_whole = runtime_state.whole_input");
             w.writeln("let bgn_sub_offset: Int = ", offset.to_writer());
-            w.writeln("let bgn_sub_rest: Int = bgn_whole.remaining() &- bgn_sub_offset");
-            w.writeln("let bgn_sub_len: Int = ", length ? CODE(length->to_writer()) : CODE("bgn_sub_rest"));
-            w.writeln("if bgn_sub_offset < 0 || bgn_sub_rest < 0 || bgn_sub_len < 0 || bgn_sub_len > bgn_sub_rest {");
-            w.writeln("    throw BgnError(\"subrange out of the input: \\(bgn_sub_len) bytes at offset \\(bgn_sub_offset), but the input has \\(bgn_whole.remaining())\")");
-            w.writeln("}");
-            w.writeln("let bgn_sub_start = bgn_whole.pos + bgn_sub_offset");
-            w.writeln("let ", io_, " = try BgnReader(Array(bgn_whole.data[bgn_sub_start..<(bgn_sub_start + bgn_sub_len)]))");
+            w.writeln("let ", io_, " = try runtime_state.whole_input.rangeAt(bgn_sub_offset, ", length ? CODE(length->to_writer()) : CODE("nil"), ", ", swift_string_literal(path), ")");
             w.writeln("let rs_start = runtime_state.offset");
             w.writeln("runtime_state.offset = bgn_sub_offset");
-            w.write(do_io.to_writer());
+            swift_write_guarded(w, do_io.to_writer(), std::format("{}({})", ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) == ebmcodegen::util::RangeEnd::fixed ? "inRange" : "inWholeInput", io_));
             w.writeln("runtime_state.offset = rs_start");
         }
         w.writeln("}");
         return w;
     };
-    {
-        ebmcodegen::util::SubByteRangeSpelling sp;
-        sp.block_begin = "do {";
-        sp.block_end = "}";
-        sp.length_decl = "let sub_len: Int = ";
-        sp.local_decl = "let ";
-        sp.statement_end = "";
-        sp.reader_begin = "try BgnReader(";
-        sp.read_method = ".read";
-        sp.writer_new = "BgnWriter()";
-        sp.rs_start = "rs_start";
-        sp.offset = "runtime_state.offset";
-        sp.add = " &+ ";
-        sp.check_begin = "if ";
-        sp.size = ".size()";
-        sp.check_end = " {";
-        sp.mismatch = "throw BgnError(\"length mismatch\")";
-        sp.check_close = "}";
-        sp.write_method = ".write(";
-        sp.bytes = ".data";
-        config.sub_byte_range_spelling = std::move(sp);
-    }
+    // a range of the next n bytes: too few bytes inside it are wrong data (ADR 0074)
+    config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length, Result do_io, bool track_offset) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(path, ebmcodegen::util::range_error_path(ctx, ctx.sub_byte_range));
+        CodeWriter w;
+        w.writeln("do {");
+        {
+            auto scope = w.indent_scope();
+            w.writeln("let sub_len: Int = ", length.to_writer());
+            if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                w.writeln("let ", io_, " = try ", parent_io_, ".range(sub_len, ", swift_string_literal(path), ")");
+                if (track_offset) {
+                    w.writeln("let rs_start = runtime_state.offset");
+                }
+                swift_write_guarded(w, do_io.to_writer(), std::format("inRange({})", io_));
+                if (track_offset) {
+                    w.writeln("runtime_state.offset = rs_start &+ sub_len");
+                }
+            }
+            else {
+                w.writeln("let ", io_, " = BgnWriter()");
+                w.write(do_io.to_writer());
+                w.writeln("if ", io_, ".size() != sub_len {");
+                w.indent_writeln("throw ", swift_new_error(ebm::ErrorKind::VALUE, path, std::format("\"subrange length mismatch: expected \\(sub_len), got \\({}.size())\"", io_)));
+                w.writeln("}");
+                w.writeln(parent_io_, ".write(", io_, ".data)");
+            }
+        }
+        w.writeln("}");
+        return w;
+    };
+    // `x :T(input = data)` (ADR 0070): the place of the bytes is known if this function has read them
+    config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result bytes, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("do {");
+        {
+            auto scope = w.indent_scope();
+            if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                const auto place = ebmcodegen::util::range_source_place(ctx, ctx.sub_byte_range);
+                w.writeln("let ", io_, " = BgnReader(", bytes.to_writer(), ", base: ", place ? swift_place_variable(*place) : "-1", ")");
+                const bool fixed = ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) == ebmcodegen::util::RangeEnd::fixed;
+                swift_write_guarded(w, do_io.to_writer(), fixed ? std::format("inRange({})", io_) : std::format("placed(in: {})", io_));
+            }
+            else {
+                w.writeln("let ", io_, " = BgnWriter()");
+                w.write(do_io.to_writer());
+                w.writeln(bytes.to_writer(), " = ", io_, ".data");
+            }
+        }
+        w.writeln("}");
+        return w;
+    };
 
     // A getter is a property (or a method, with the state variables): its value is nil when the
     // field is not there. A state variable is a parameter of the function.

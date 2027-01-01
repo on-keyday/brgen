@@ -2,6 +2,7 @@
 #include "evaluator.hpp"
 
 #include "../node/traverse.h"
+#include "../node/util.h"
 
 #include <number/prefix.h>
 #include <optional>
@@ -200,6 +201,95 @@ namespace brgen::nast::bind {
         }
     }
 
+    std::optional<bool> Evaluator::takes_arm(const std::optional<ConstantValue>& subject, Node<Expr> pattern) {
+        if (auto orc = pattern.as_any<OrCond>()) {
+            bool taken = false;
+            for (auto& leaf : orc.ref(a)->conds) {
+                auto one = takes_arm(subject, leaf);
+                if (!one) {
+                    return std::nullopt;
+                }
+                taken = taken || *one;
+            }
+            return taken;
+        }
+        if (!subject) {
+            return as_bool(value_of(pattern));
+        }
+        if (auto range = pattern.as_any<Range>()) {
+            auto d = range.ref(a);
+            auto x = as_int(subject);
+            if (!x.ok) {
+                return std::nullopt;
+            }
+            bool taken = true;
+            if (d->start) {
+                auto start = as_int(value_of(d->start));
+                if (!start.ok) {
+                    return std::nullopt;
+                }
+                taken = start.v <= x.v;
+            }
+            if (d->end) {
+                auto end = as_int(value_of(d->end));
+                if (!end.ok) {
+                    return std::nullopt;
+                }
+                taken = taken && (d->op == BinaryOp::range_inclusive ? x.v <= end.v : x.v < end.v);
+            }
+            return taken;
+        }
+        auto value = value_of(pattern);
+        if (!value || value->kind != subject->kind) {
+            return std::nullopt;
+        }
+        switch (value->kind) {
+            case EvalKind::integer:
+                return as_int(value).v == as_int(subject).v;
+            case EvalKind::boolean:
+                return value->boolean == subject->boolean;
+            case EvalKind::string:
+                return value->string == subject->string;
+            default:
+                return std::nullopt;
+        }
+    }
+
+    std::optional<ConstantValue> Evaluator::compute_conditional(Node<ConditionalExpr> c) {
+        // 腕の型が揃わない if / match は文であって値ではない
+        auto type = c.ref(a)->type;
+        if (!type || type.as_any<VoidType>()) {
+            return std::nullopt;
+        }
+        std::optional<ConstantValue> subject;
+        if (auto m = c.as_any<Match>()) {
+            if (auto cond = m.ref(a)->condition) {
+                subject = value_of(cond);
+                if (!subject) {
+                    return std::nullopt;
+                }
+            }
+        }
+        auto blocks = c.ref(a)->blocks;
+        for (auto& block : blocks) {
+            if (auto cs = block.as_any<ConditionalStatement>(); cs && !is_default_cond(a, cs.ref(a)->condition)) {
+                auto taken = takes_arm(subject, cs.ref(a)->condition);
+                if (!taken) {
+                    return std::nullopt;
+                }
+                if (!*taken) {
+                    continue;
+                }
+            }
+            auto body = block.ref(a)->body.ref(a);
+            if (!body || body->statements.size() != 1) {
+                return std::nullopt;  // 値の前に文が在る
+            }
+            return value_of(body->statements.back().as_any<Expr>());
+        }
+        return std::nullopt;
+    }
+
     std::optional<ConstantValue> Evaluator::compute(Node<Expr> e) {
         if (auto lit = e.as_any<IntLiteral>()) {
             std::uint64_t value = 0;
@@ -251,6 +341,9 @@ namespace brgen::nast::bind {
                 return std::nullopt;
             }
             return value_of(*c ? d->then : d->els);
+        }
+        if (auto c = e.as_any<ConditionalExpr>()) {
+            return compute_conditional(c);
         }
         if (auto ref = e.as_any<Reference>()) {
             if (auto* r = tables.table<Resolution>().get(ref.ref(a)->name)) {

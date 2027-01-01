@@ -26,8 +26,7 @@ ebm2c -i frame.ebm --output-mode=source --include-header=frame.h -o frame.c
 unictest は `-Werror` で compile する)。この format で使わない helper・写しの関数・定数には `EBM_MAYBE_UNUSED`
 (GCC と clang では `__attribute__((unused))`)が付き、使わない引数と値を置くだけの変数には `(void)` が付く。
 `.bgn` が書いた式そのものへの warning(`n == n` の `-Wtautological-compare` など)は残る。
-GCC の `-Wextra` では `-Wtype-limits` がまだ出る: `EBM_LENGTH_FITS` は size_t が 32 bit の環境のための比較で 64 bit では常に真になり、
-enum の値の範囲の確かめにも型の幅で常に偽になるものがある。
+GCC の `-Wextra` では、`.bgn` の範囲の端が型の端と同じ時 (`u8` の `0..127` の `0 <=`) だけ `-Wtype-limits` が出る。
 
 ## decode
 
@@ -349,6 +348,11 @@ static uint8_t* take_payload(Frame* frame, FreeFunctionInput* free_input, size_t
   条件に合わなければ setter は `false` を返し、何も変えない。
 - setter の型は field の型の中で一番大きい物(`ExtendedPayloadLength` は `uint64_t`)。選ばれた arm の型に入らない値
   (`PayloadLength` が 126 の時の 70000)では setter は `false` を返し、何も変えない(arm も選ばない)。
+- enum の field は member でない値も持つ(decode した値をそのまま encode する)。基底型が 32 bit より広い enum
+  (`enum Flags: :u64`)は C の enum ではなく `typedef uint64_t Flags;`(`i64` なら `int64_t`)で、member は
+  `#define Flags_read ((Flags)(0x1))` の macro(`case` に書ける)。`enum Flags` とは書けない。
+  32 bit 以下の enum は C の enum のままで、その大きさが基底型の幅以上であることを `_Static_assert` で確かめる
+  (C の enum の型は compiler が決める。`-fshort-enums` では合わないことがある)。
 
 ## 配列と format の写し (`a = b`)
 

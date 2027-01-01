@@ -32,8 +32,8 @@ namespace CODEGEN_NAMESPACE {
                 r += '\\';
                 r += char(c);
             }
-            else if (c >= 0x20 && c < 0x7f) {
-                r += char(c);
+            else if ((c >= 0x20 && c < 0x7f) || c >= 0x80) {
+                r += char(c);  // a byte of UTF-8 as it is: the source is UTF-8 (a path of the .bgn may not be ASCII)
             }
             else {
                 r += std::format("\\u{{{:x}}}", c);
@@ -328,6 +328,48 @@ namespace CODEGEN_NAMESPACE {
             return std::nullopt;
         }
         return std::optional<SwiftScalarIO>(SwiftScalarIO{std::string(io->method()), io->bytes, io->order("true", "false", "Bgn.le()")});
+    }
+
+    // The kind of an error (ADR 0074), a case of BgnError.Kind
+    inline std::string_view swift_error_kind(ebm::ErrorKind kind) {
+        switch (kind) {
+            case ebm::ErrorKind::SHORT_INPUT:
+                return ".shortInput";
+            case ebm::ErrorKind::INVALID:
+                return ".invalid";
+            case ebm::ErrorKind::VALUE:
+                return ".value";
+            case ebm::ErrorKind::SHORT_OUTPUT:
+                return ".shortOutput";
+            case ebm::ErrorKind::UNSUPPORTED:
+                return ".unsupported";
+            default:
+                return ".unspecified";
+        }
+    }
+
+    // A failure (ADR 0074). what: an expression of Swift. The place comes from BgnError.placed(in:),
+    // where the error leaves the decode.
+    inline std::string swift_new_error(ebm::ErrorKind kind, std::string_view path, std::string_view what) {
+        return std::format("BgnError({}, {}, {})", swift_error_kind(kind), swift_string_literal(path), what);
+    }
+
+    // The variable of Swift with the place of the bytes of a field in the input (util::RangeSourcePlaces)
+    inline std::string swift_place_variable(std::string_view variable) {
+        return std::format("bgn{}", variable);
+    }
+
+    // The place of an error (BgnError only: an error of a reader or a fn of the user keeps its type)
+    // and what it means for the one outside. method: placed(in:), inRange, inWholeInput or inEncode
+    inline void swift_write_guarded(CodeWriter& w, const CodeWriter& inner, std::string_view call) {
+        w.writeln("do {");
+        {
+            auto scope = w.indent_scope();
+            w.write(inner);
+        }
+        w.writeln("} catch let bgn_e as BgnError {");
+        w.indent_writeln("throw bgn_e.", call);
+        w.writeln("}");
     }
 
 }  // namespace CODEGEN_NAMESPACE
