@@ -29,7 +29,7 @@ spec.loader.exec_module(array_copy)
 INPUTS = {
     "Operands": [1, 23], "TwoCalls": [1, 23], "ShortCircuit": [1, 0, 35], "OneOfTwo": [1, 0, 221],
     "Index": [1, 5, 6, 7, 8, 69], "IndexInIndex": [1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 6], "Arguments": [1, 45],
-    "Compared": [1, 3], "Repeated": [1, 35], "Elif": [1, 0, 9], "OtherFormat": [1, 23],
+    "Compared": [1, 3], "Repeated": [1, 35], "Elif": [1, 0, 9], "Matched": [1, 22], "MatchedInBranch": [1, 0, 32], "OtherFormat": [1, 23],
     "ObjectOfCall": [1, 3, 4, 5, 42],
 }
 
@@ -44,6 +44,7 @@ def main():
     os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(args.tool_dir), str(WORK_DIR.parent / "tool"), os.environ.get("LD_LIBRARY_PATH")]))
     array_copy.INPUTS = INPUTS
     array_copy.FAILING_LANGUAGES = ()
+    array_copy.c_errors = lambda dir, work: ""  # of the formats of array_copy
     array_copy.large_array.FORMATS = list(INPUTS)
     work = pl.Path(tempfile.mkdtemp(prefix="eval_order_"))
     failed = []

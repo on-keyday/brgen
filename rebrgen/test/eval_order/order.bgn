@@ -173,6 +173,49 @@ format Elif:
     a :u8
     a == f()
 
+# the value is evaluated once, and not for each branch
+format Matched:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        n := u8(0)
+        match bump():
+            1 => n = 10
+            2 => n = 20
+            .. => n = 30
+        r := n + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+# the same in a branch, and the call is a part of the value
+format MatchedInBranch:
+    c :u8
+    z :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        n := u8(0)
+        if z == 1:
+            n = 100
+        else:
+            match bump() * 2 + c:
+                3 => n = 10
+                5 => n = 20
+                6 => n = 30
+                .. => n = 40
+        r := n + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
 format Counter:
     c :u8
     fn bump() -> u8:

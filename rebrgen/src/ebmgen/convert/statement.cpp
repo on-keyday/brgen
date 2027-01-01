@@ -630,6 +630,29 @@ namespace ebmgen {
         return {};
     }
 
+    // Whether the evaluation of the expression calls a function
+    static bool has_call(ConverterContext& ctx, ebm::ExpressionRef ref) {
+        auto expr = is_nil(ref) ? nullptr : ctx.repository().get_expression(ref);
+        if (!expr) {
+            return false;
+        }
+        if (expr->body.kind == ebm::ExpressionKind::CALL) {
+            return true;
+        }
+        bool found = false;
+        expr->body.visit([&](auto&& visitor, std::string_view name, auto&& value) -> void {
+            using T = std::decay_t<decltype(value)>;
+            if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
+                found = found || has_call(ctx, value);
+            }
+            else {
+                VISITOR_RECURSE(visitor, name, value)
+                else VISITOR_RECURSE_ARRAY(visitor, name, value)
+            }
+        });
+        return found;
+    }
+
     expected<void> StatementConverter::derive_match_lowered_if(ebm::MatchStatement& match_stmt, bool trial_match) {
         std::vector<std::pair<ebm::StatementRef, ebm::IfStatement>> lowered_if;
         for (auto& b : match_stmt.branches.container) {
@@ -684,6 +707,15 @@ namespace ebmgen {
         ebm::MatchStatement match_stmt;
         if (node->cond) {
             EBMA_CONVERT_EXPRESSION(target_ref, node->cond->expr);
+            // the condition of each branch reads the target: a function is called once, in front of the match.
+            // The match that says how a format is made has no statement in front of it.
+            if (ctx.state().can_hoist() && has_call(ctx, target_ref)) {
+                MAYBE(target, ctx.repository().get_expression(target_ref));
+                const auto type = target.body.type;
+                EBM_DEFINE_ANONYMOUS_VARIABLE(once, type, target_ref);
+                ctx.state().hoist(once_def, {});
+                target_ref = once;
+            }
             match_stmt.target = target_ref;
         }
         match_stmt.is_exhaustive(node->struct_union_type->exhaustive);
