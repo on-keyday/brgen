@@ -31,6 +31,47 @@ namespace CODEGEN_NAMESPACE {
         return r;
     }
 
+    // The same for a text of people, in UTF-8: kotlin_string_literal has a character for each byte
+    inline std::string kotlin_text_literal(std::string_view s) {
+        std::string r = "\"";
+        for (unsigned char c : s) {
+            if (c == '\\' || c == '"' || c == '$') {
+                r += '\\';
+            }
+            if (c < 0x20) {
+                r += std::format("\\u{:04x}", c);
+            }
+            else {
+                r += char(c);
+            }
+        }
+        return r + "\"";
+    }
+
+    // A failure (ADR 0074). what: an expression of Kotlin. The place comes from BgnException.inInput, where
+    // the error leaves the decode.
+    inline std::string kotlin_new_error(ebm::ErrorKind kind, std::string_view path, std::string_view what) {
+        const char* name = kind == ebm::ErrorKind::SHORT_INPUT    ? "SHORT_INPUT"
+                           : kind == ebm::ErrorKind::INVALID      ? "INVALID"
+                           : kind == ebm::ErrorKind::VALUE        ? "VALUE"
+                           : kind == ebm::ErrorKind::SHORT_OUTPUT ? "SHORT_OUTPUT"
+                           : kind == ebm::ErrorKind::UNSUPPORTED  ? "UNSUPPORTED"
+                                                                  : "UNSPECIFIED";
+        return std::format("BgnException(BgnException.Kind.{}, {}, {})", name, kotlin_text_literal(path), what);
+    }
+
+    // inner, and what an error in it means for the one outside: `how` is a call of BgnException
+    inline void kotlin_write_guarded(CodeWriter& w, const CodeWriter& inner, std::string_view how) {
+        w.writeln("try {");
+        {
+            auto scope = w.indent_scope();
+            w.write(inner);
+        }
+        w.writeln("} catch (bgn_e: BgnException) {");
+        w.indent_writeln("throw bgn_e.", how);
+        w.writeln("}");
+    }
+
     // An integer, a float or an optional of one is kept in a field, a parameter or an element of
     // an array as the type of its width, and is a Long or a Double in an expression
     enum class KotlinValue {

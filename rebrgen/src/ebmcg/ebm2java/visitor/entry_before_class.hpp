@@ -383,54 +383,6 @@ static <T> T[] append(T[] a, int n, T v) { if (n == a.length) { a = java.util.Ar
         return std::format("new BgnError({}, {}, {})", java_error_kind(kind), java_string(path), what);
     }
 
-    // The path of the error of a range: that of the first read or write in it
-    expected<std::string> java_range_path(auto&& ctx, const ebm::SubByteRange& range) {
-        std::vector<ebm::StatementRef> pending{range.io_statement};
-        while (!pending.empty()) {
-            const auto ref = pending.back();
-            pending.pop_back();
-            MAYBE(stmt, ctx.get(ref));
-            if (stmt.body.read_data() || stmt.body.write_data()) {
-                return io_error_path(ctx, ref);
-            }
-            if (auto block = stmt.body.block()) {
-                pending.insert(pending.end(), block->container.rbegin(), block->container.rend());
-            }
-        }
-        return std::string();
-    }
-
-    // The field whose bytes `input = data` reads, nil if they are not those of a field
-    ebm::StatementRef java_range_source(auto&& ctx, const ebm::SubByteRange& range) {
-        auto bytes = range.expression();
-        if (!bytes || range.stream_type != ebm::StreamType::INPUT) {
-            return {};
-        }
-        auto id = ctx.template get_field<"member.body.id">(*bytes);
-        return id ? from_weak(*id) : ebm::StatementRef{};
-    }
-
-    // The variable with the place of the bytes of a field in the input
-    inline std::string java_place_name(ebm::StatementRef field) {
-        return std::format("_at{}", get_id(field));
-    }
-
-    // Whether another field is read from the bytes of this one
-    bool java_is_range_source(auto&& ctx, ebm::StatementRef field) {
-        auto& sources = ctx.config().range_sources;
-        if (!sources) {
-            sources.emplace();
-            for (auto& stmt : ctx.module().module().statements) {
-                if (auto range = stmt.body.sub_byte_range()) {
-                    if (auto source = java_range_source(ctx, *range); !is_nil(source)) {
-                        sources->insert(get_id(source));
-                    }
-                }
-            }
-        }
-        return !is_nil(field) && sources->contains(get_id(field));
-    }
-
     // The place of the error and what it means for the one outside
     inline void java_write_guarded(CodeWriter& w, const CodeWriter& inner, std::string_view io, std::string_view method) {
         w.writeln("try {");
@@ -744,7 +696,7 @@ DEFINE_VISITOR(entry_before) {
         return CODELINE("throw ", error, ";");
     };
     config.function_body_prologue = [](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
-        fctx.config().known_places.clear();
+        fctx.config().range_source_places.variables.clear();
         return Result{};
     };
     config.function_body_wrapper = [](Context_Statement_FUNCTION_DECL& fctx, Result body) -> expected<Result> {
@@ -754,10 +706,10 @@ DEFINE_VISITOR(entry_before) {
             return body;
         }
         CodeWriter w;
-        for (auto& place : fctx.config().known_places) {
+        for (auto& place : fctx.config().range_source_places.variables) {
             w.writeln("int ", place, " = -1;");
         }
-        fctx.config().known_places.clear();
+        fctx.config().range_source_places.variables.clear();
         java_write_guarded(w, body.to_writer(), decode ? std::string(fctx.identifier(fctx.func_decl.params.container[0])) : "", decode ? "in" : "inEncode");
         return w;
     };
@@ -1276,7 +1228,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("{");
         {
             auto s = w.indent_scope();
-            MAYBE(path, java_range_path(sctx, sctx.sub_byte_range));
+            MAYBE(path, range_error_path(sctx, sctx.sub_byte_range));
             w.writeln("long _sub_offset = (long) (", offset.to_writer(), ");");
             w.writeln("BgnInput ", io_, " = runtime_state.whole_input.rangeAt(_sub_offset, ", length ? CODE("(long) (", length->to_writer(), "), false") : CODE("0, true"), ", ", java_string(path), ");");
             w.writeln("long _rs_start = runtime_state.offset;");
@@ -1293,7 +1245,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("{");
         {
             auto s = w.indent_scope();
-            MAYBE(path, java_range_path(sctx, sctx.sub_byte_range));
+            MAYBE(path, range_error_path(sctx, sctx.sub_byte_range));
             w.writeln("long _sub_len = (long) (", length_str.to_writer(), ");");
             if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
                 w.writeln("BgnInput ", io_, " = ", parent_io_, ".range(_sub_len, ", java_string(path), ");");
@@ -1333,10 +1285,8 @@ DEFINE_VISITOR(entry_before) {
             auto s = w.indent_scope();
             if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
                 // the place of the bytes is known if this function has read them from its input
-                const auto source = java_range_source(sctx, sctx.sub_byte_range);
-                const auto place = java_place_name(source);
-                const bool known = !is_nil(source) && std::ranges::count(sctx.config().known_places, place) != 0;
-                w.writeln("BgnInput ", io_, " = new BgnInput(", bytes.to_writer(), ", ", known ? place : "-1", ");");
+                const auto place = range_source_place(sctx, sctx.sub_byte_range);
+                w.writeln("BgnInput ", io_, " = new BgnInput(", bytes.to_writer(), ", ", place.value_or("-1"), ");");
                 java_write_guarded(w, inner.to_writer(), io_, range_end(sctx, sctx.sub_byte_range) == RangeEnd::fixed ? "inRange" : "in");
             }
             else {
@@ -1370,13 +1320,8 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(path, io_error_path(rctx, from_weak(rctx.read_data.field)));
         CodeWriter w;
         auto keep_place = [&] {
-            const auto field = from_weak(rctx.read_data.field);
-            if (java_is_range_source(rctx, field)) {
-                auto place = java_place_name(field);
-                w.writeln(place, " = ", io_, ".at();");
-                if (auto& places = rctx.config().known_places; std::ranges::count(places, place) == 0) {
-                    places.push_back(std::move(place));
-                }
+            if (auto place = keep_range_source_place(rctx, from_weak(rctx.read_data.field))) {
+                w.writeln(*place, " = ", io_, ".at();");
             }
         };
         if (auto dyn = rctx.read_data.size.ref(); dyn && rctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
@@ -1497,13 +1442,8 @@ DEFINE_VISITOR(entry_before) {
         {
             auto scope = w.indent_scope();
             if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
-                // the path is the format: the holder of a union has no name of the .bgn
-                std::string path;
-                if (auto holder = ictx.template get_field<"member.body.id.field_decl">(ictx.init_check.target_field)) {
-                    MAYBE(format_path, error_path(ictx, from_weak(holder->parent_struct)));
-                    path = std::move(format_path);
-                }
-                w.writeln("throw ", java_new_error(ebm::ErrorKind::VALUE, path, java_string("the union holds another case than its condition chooses")), ";");
+                MAYBE(path, union_error_path(ictx, ictx.init_check));
+                w.writeln("throw ", java_new_error(ebm::ErrorKind::VALUE, path, java_string(union_error_text)), ";");
             }
             else if (ictx.init_check.init_check_type == ebm::InitCheckType::union_get) {
                 MAYBE(func_decl, ictx.get_field<"id.func_decl">(ictx.init_check.related_function));

@@ -148,6 +148,8 @@ std::function<expected<Result>(Context_Statement_FUNCTION_DECL& ctx)> function_d
 std::function<expected<Result>(Context_Statement_FUNCTION_DECL& ctx)> function_body_prologue;
 // Gets the statements of a function (without the prologue) and gives what is written in their place.
 std::function<expected<Result>(Context_Statement_FUNCTION_DECL& ctx, Result body)> function_body_wrapper;
+// For a language that gives the offset of an error inside of `input = data`; cleared for each function by it.
+ebmcodegen::util::RangeSourcePlaces range_source_places;
 std::string encoder_return_type = "EncoderReturn";
 std::string decoder_return_type = "DecoderReturn";
 std::string encoder_input_type = "EncoderInput";
