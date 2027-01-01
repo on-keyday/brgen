@@ -150,6 +150,31 @@ namespace CODEGEN_NAMESPACE {
         return convert_num(num, Num::int_, atom(v));
     }
 
+    // The path of the error of a range: that of the first read or write in it
+    template <typename Ctx>
+    expected<std::string> range_path(Ctx& ctx, const ebm::SubByteRange& range) {
+        std::vector<ebm::StatementRef> pending{range.io_statement};
+        while (!pending.empty()) {
+            const auto ref = pending.back();
+            pending.pop_back();
+            MAYBE(stmt, ctx.get(ref));
+            if (stmt.body.read_data() || stmt.body.write_data()) {
+                return io_error_path(ctx, ref);
+            }
+            if (auto block = stmt.body.block()) {
+                pending.insert(pending.end(), block->container.rbegin(), block->container.rend());
+            }
+        }
+        // (a read in a loop or a branch) the read or the write of the range
+        for (auto& stmt : ctx.module().module().statements) {
+            const ebm::IOData* io = stmt.body.read_data() ? stmt.body.read_data() : stmt.body.write_data();
+            if (io && get_id(io->io_ref) == get_id(range.io_ref)) {
+                return io_error_path(ctx, stmt.id);
+            }
+        }
+        return subrange_field_name(ctx, range);
+    }
+
     // The path of an error of a union field (ADR 0074)
     template <typename Ctx>
     expected<std::string> union_path(Ctx& ctx, ebm::TypeRef union_ref) {
@@ -197,6 +222,14 @@ namespace CODEGEN_NAMESPACE {
             c.tail_return = 0;
             c.return_raised = false;
             c.return_type = ret;
+            // the input that the function reads: a report of a short input gives its offset by it
+            std::string input_name;
+            for (const auto& param_ref : ctx.func_decl.params.container) {
+                if (auto param = ctx.template get_field<"param_decl">(param_ref); param && ctx.is(ebm::TypeKind::DECODER_INPUT, param->param_type)) {
+                    input_name = ctx.identifier(param_ref);
+                }
+            }
+            auto outer_input = std::exchange(c.function_input, input_name);
             CodeWriter inner;
             // a parameter that the function changes is a copy of the one given (ebmcodegen/stub/value_copy.hpp);
             // it is a ref, as a parameter cannot be stored into
@@ -231,6 +264,7 @@ namespace CODEGEN_NAMESPACE {
                 MAYBE(body, ctx.visit(ctx.func_decl.body));
                 inner.write(body.to_writer());
             }
+            c.function_input = std::move(outer_input);
             const bool unit = ret == "unit";
             if (unit) {
                 inner.writeln("()");
@@ -338,6 +372,10 @@ namespace CODEGEN_NAMESPACE {
             MAYBE(type_code, ctx.visit(ctx.var_decl.var_type));
             const bool mutable_ = ctx.var_decl.decl_kind() == ebm::VariableDeclKind::MUTABLE;
             if (c.global_variables.contains(get_id(ctx.item_id))) {
+                // the statements that make the value (a value of an if) are in the value
+                if (auto before = w.to_string(); !before.empty()) {
+                    init = std::format("(\n{}{})", before, init);
+                }
                 if (mutable_) {
                     c.ref_variables.insert(get_id(ctx.item_id));
                     c.global_decls.push_back(std::format("let {} : ({}) ref = ref {}\n", name, type_code.to_string(), init));
@@ -467,7 +505,8 @@ namespace CODEGEN_NAMESPACE {
             using namespace CODEGEN_NAMESPACE;
             MAYBE(length_ref, ctx.sub_byte_range.length());
             MAYBE(length, size_of_expr(ctx, length_ref, length_str.to_string()));
-            auto path = ocaml_string_literal(subrange_field_name(ctx, ctx.sub_byte_range));
+            MAYBE(range_path_, range_path(ctx, ctx.sub_byte_range));
+            auto path = ocaml_string_literal(range_path_);
             const auto offset = "runtime_state.Bgn_t.RuntimeState.offset";
             CodeWriter w;
             const auto len_name = io_ + "_len";
@@ -518,7 +557,8 @@ namespace CODEGEN_NAMESPACE {
                 MAYBE(l, size_of_expr(ctx, length_ref, length->to_string()));
                 len = "(Some " + l + ")";
             }
-            auto path = ocaml_string_literal(subrange_field_name(ctx, ctx.sub_byte_range));
+            MAYBE(range_path_, range_path(ctx, ctx.sub_byte_range));
+            auto path = ocaml_string_literal(range_path_);
             const auto rs = "runtime_state.Bgn_t.RuntimeState";
             CodeWriter w;
             w.writeln("let ", io_, "_off : int = ", off, " in");
@@ -643,8 +683,14 @@ namespace CODEGEN_NAMESPACE {
                     return unexpect_error("ebm2ocaml: a report of SHORT_INPUT has {} arguments, not the missing and the left bytes", arguments.size());
                 }
                 MAYBE(missing, ctx.visit(arguments[0]));
-                MAYBE(missing_num, num_of_expr(ctx, arguments[0]));
-                needed = "~needed:" + atom(convert_num(missing_num, Num::int_, atom(missing.to_string()))) + " ";
+                MAYBE(missing_int, size_of_expr(ctx, arguments[0], missing.to_string()));
+                needed = "~needed:" + atom(missing_int) + " ";
+                // the offset is where the bytes that are left start (from the end of the input)
+                if (auto& input = ctx.config().function_input; !input.empty()) {
+                    MAYBE(left, ctx.visit(arguments[1]));
+                    MAYBE(left_int, size_of_expr(ctx, arguments[1], left.to_string()));
+                    needed += std::format("~offset:({}.Bgn.limit - {}) ", input, atom(left_int));
+                }
             }
             return CODELINE("Bgn.throw ", needed, kind_of_error(ctx.error_report.kind), " ", ocaml_string_literal(path), " ", ocaml_string_literal(what), ";");
         };

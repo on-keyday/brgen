@@ -58,7 +58,11 @@ namespace CODEGEN_NAMESPACE {
 
   (* the next n bytes of the input, as an input of their own; the input goes past them *)
   let sub_input (i : input) (n : int) (path : string) : input =
-    need i n path;
+    if n < 0 then fail ~offset:i.pos `Invalid path (Stdlib.Printf.sprintf "a length is negative: %d" n);
+    let left = i.limit - i.pos in
+    if n > left then
+      fail ~offset:i.pos ~needed:(n - left) `Short_input path
+        (Stdlib.Printf.sprintf "input ends: the range needs %s, %d left" (count_bytes n) left);
     let sub = { buf = i.buf; pos = i.pos; limit = i.pos + n } in
     i.pos <- i.pos + n;
     sub
@@ -72,6 +76,11 @@ namespace CODEGEN_NAMESPACE {
   let input_at (whole : input) (off : int) (n : int option) (path : string) : input =
     if off < 0 then fail `Invalid path (Stdlib.Printf.sprintf "an offset is negative: %d" off);
     let left = whole.limit - whole.pos in
+    (match n with
+     | Some n when n >= 0 && n > left - off ->
+       fail ~offset:(whole.pos + off) ~needed:(n - (left - off)) `Short_input path
+         (Stdlib.Printf.sprintf "subrange out of the input: %d bytes at offset %d, but the input has %d" n off left)
+     | _ -> ());
     if off > left then
       fail ~offset:whole.limit ~needed:(off - left) `Short_input path
         (Stdlib.Printf.sprintf "the offset %d is after the end of the input (%s)" off (count_bytes left));

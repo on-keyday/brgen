@@ -10,7 +10,7 @@
 
 ## 判断
 
-ebm2ocaml は OCaml 5 の 1 つの `.ml` を出す。標準 library だけを使う (`ocamlfind ocamlopt` で、package 無しで compile できる)。
+ebm2ocaml は 1 つの `.ml` を出す (OCaml 4.14 以降。下の「版」)。標準 library だけを使う (`ocamlfind ocamlopt` で、package 無しで compile できる)。
 OCaml は書き換えのできる値 (`mutable` field、`ref`) を持つので、Elixir ([[0076-elixir-rebinds-and-threads-the-state]]) のように
 EBM の代入を束ね直しに変えない。EBM の文の形をそのまま書き、公開の口だけを OCaml らしい型にする。
 
@@ -18,20 +18,25 @@ EBM の代入を束ね直しに変えない。EBM の文の形をそのまま書
    - format は `mutable` field の record。decode は record を作ってから field を埋める (EBM の代入の順のまま)。
      公開の `create ()` が既定値の record を作る。作り終えた後に不変の record へ写す事はしない (下の「試作」)。
    - union は variant。各 arm は別の record 型 (`Arm_x of arm_x`) にする。inline record (`Arm_x of { ... }`) は
-     値として取り出せず getter が返せないので使わない。どの arm も無い状態は `None_` のような定数 constructor。
+     値として取り出せず getter が返せないので使わない。どの arm も無い状態は定数 constructor `Unset`。
    - 無い事は `option`。getter は `t -> x option`、setter は値が入らない時に `false` を返す (他の言語と同じ、ADR 0072)。
    - 局所変数は、書き換わる物だけ `ref` (`let x = ref v in`)。一度しか書かない物は `let` (`ebmcodegen/stub/state_flow.hpp` で決める)。
      ocamlopt は外に漏れない `ref` を普通の変数にするので、`ref` の費用は小さい。
    - 配列: 読み終えた値は `'a array` (添字が O(1) で、利用者が `[| ... |]` で作りやすい)。byte の配列は `bytes`
      (record と同じく書き換えができ、EBM が要素に書く所 (`tmp[0] = ...`) が O(1) で済む。`string` だと 1 byte ごとに作り直しになる)。
-     読む時に 1 つずつ足す loop は、`Dynarray` (OCaml 5.2 からの標準) と `Buffer` に積み、loop の後で 1 度だけ
-     array / string にする (共有の `append_buffer_spelling`)。足すたびに作り直して 2 乗にならないため。
+     読む時に 1 つずつ足す loop は、runtime の `Bgn.grow` (倍々に伸ばす array。`Dynarray` は 5.2 からなので使わない) と
+     `Buffer` に積み、loop の後で 1 度だけ array / bytes にする (共有の `append_buffer_spelling`)。足すたびに作り直して 2 乗にならないため。
    - 代入 `r := d` は写し (user の決定)。record と array は mutable なので、そのままでは共有になる。
-     「後でどちらかが変わりうる時だけ写す」判定は別の作業 (b1bd9bb0) が作っているので、それを使うまでは
-     写しの要る所に印を付けるだけにする。
+     「後でどちらかが変わりうる時だけ写す」判定 (`ebmcodegen/stub/value_copy.hpp`) を使い、写す所だけ
+     `Bgn.copy_bytes` / `copy_array` / `copy_deep` を呼ぶ。format と、format を含む配列は `Marshal` で深く写す
+     (標準 library だけで、型ごとの copy 関数を書かずに済む。閉包を持たない値なので `Marshal` で写せる)。
+     引数は関数の中で書き換わる時だけ、入口で写して `ref` にする。
    - float: OCaml の `float` は 64 bit だけ。f32 の field は `float` で持ち、読み書きで signaling NaN が quiet NaN に変わる
      (試した: `0x7f800001` → `0x7fc00001`)。ADR 0058 が Python などで許した事と同じ。`f32.from_bits` / `to_bits` は
      `Int32.float_of_bits` / `bits_of_float` (数の変換で丸める `f32(x)` とは別)。
+     f16 は OCaml に無いので runtime が bit から作る (`Bgn.f16_of_bits` / `bits_of_f16`。偶数への丸め、NaN の payload と符号を保つ)。
+     `f32(x)` / `f16(x)` は一番近い値に丸め、範囲の外の有限の値は失敗 (ADR 0058)。u64 / i64 から f32 / f16 へは、53 bit より下を
+     1 つの sticky bit にしてから丸めるので、丸めは 1 度だけ (`Bgn.narrow_of_i64`)。
 2. **整数**: 幅 62 bit 以下の符号無し、63 bit 以下の符号付きは `int`。u63 / u64 / i64 は `Int64.t`。
    - u64 の比較と除算と剰余は `Int64.unsigned_compare` / `unsigned_div` / `unsigned_rem`。
    - `int` の `+ - * << ~` は型の幅で切る (u32 なら `land 0xFFFF_FFFF`、符号付きは符号を延ばす)。
@@ -67,8 +72,21 @@ EBM の代入を束ね直しに変えない。EBM の文の形をそのまま書
      標準の module (`List`、`String`、`Buffer`、`Bytes`、`Int64`、`Dynarray` …) と同じ名前の format も避ける:
      生成 code は標準の module を常に `Stdlib.String` のように `Stdlib.` から書き、file の中の module で隠されないようにする。
    - `.mli` はまだ出さない。公開の module が型を再び書く形が interface の役をする。
-   - 生成 file の頭で、使わない物の warning だけを切る (`[@@@warning "-26-27-32..39-69"]`)。dune の dev profile でも通すため。
+   - 生成 file の頭で、使わない物の warning だけを切る (`[@@@warning "-26-27-32-33-35-37-39-69"]`)。dune の dev profile でも通すため。
      partial-match (8) などの誤りの手掛かりになる warning は切らない。
+
+## 実装で決まった事 (2027-01-01)
+
+- **版**: 使う標準 library の関数で一番新しいのは 4.13 の物 (`@since` を調べた)。4.14 以降とする。手元は 5.5.2、CI は Ubuntu の `ocaml` package (5.4)。
+- **値の union** (共通の型の無い値を持つ EBM の union 型): variant `Bgn_t.<Format><Field>` (Rust と同じ名前の付け方。field の無い時は
+  `Variant<id>`)。constructor は OCaml で同じに書ける型をまとめた `V0`、`V1` …。
+- **無い事**: 自分を含む format (`RECURSIVE_STRUCT`)、`*T`、`OPTIONAL` は `option`。値の要る所で `Bgn.unwrap` が外し、`None` は `` `Invalid ``。
+  decode する先が自分を含む format の field の時は、先に `Some (<fmt>__new ())` を入れてから読む。
+- **公開の口**: 公開の module に getter、setter、.bgn の `fn` も .bgn の名前で入れる (中の失敗は例外のまま)。
+- **関数の名前**: `<format>__<fn>`。同じ名前になる物には `_2` … を足す。
+- **長さ**: `int64` の長さや位置 (u64 の subrange など) は `Bgn.size_of_u64` / `size_of_i64` で `int` にする。`int` に入らない値は
+  `max_int` になり、入力が足りない失敗になる (切り捨てて 0 にしない)。
+- **試験**: `test/ocaml_errors/run.py` (失敗の種類と文、乱数の入力で `Error` 以外が出ない事)、`test/ocaml_doc/run.py` (利用者向けの頁の例)。
 
 ## 試作 (OCaml 5.5.2、ocamlopt、-O 無し)
 

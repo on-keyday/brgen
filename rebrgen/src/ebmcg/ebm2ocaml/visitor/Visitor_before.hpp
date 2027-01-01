@@ -37,6 +37,8 @@ std::unordered_set<std::uint64_t> loops_with_continue;
 std::unordered_map<std::uint64_t, std::string> ocaml_function_names;
 std::unordered_set<std::string> used_ocaml_function_names;
 std::unordered_set<std::uint64_t> written_functions;
+// the input that the function being written reads (its DECODER_INPUT parameter), or empty
+std::string function_input;
 // the variants of values that have no common type (a property of fields of different types), by
 // the id of the VARIANT type: the name in Bgn_t and the written type of each constructor V<i>
 struct OcamlVariant {

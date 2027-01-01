@@ -37,4 +37,5 @@ EBM (Extended Binary Module) はグラフベースの中間表現 (IR) で、ス
 | [ebmcodegen 内部アーキテクチャ]({{< relref "ebmcodegen_internals" >}}) | ebmcodegen のソースコード構造と生成メカニズム |
 | [C の出力を使う]({{< relref "c_output" >}}) | ebm2c が書く code の使い方 |
 | [Elixir の出力を使う]({{< relref "elixir_output" >}}) | ebm2elixir が書く code の使い方 |
+| [OCaml の出力を使う]({{< relref "ocaml_output" >}}) | ebm2ocaml が書く code の使い方 |
 | [Current Status]({{< relref "status" >}}) | 開発状況・各言語ジェネレーターの成熟度 |

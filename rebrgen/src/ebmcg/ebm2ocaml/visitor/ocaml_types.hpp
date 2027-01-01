@@ -137,6 +137,49 @@ namespace CODEGEN_NAMESPACE {
         return unexpect_error("ebm2ocaml: the union {} has no member of the type {}", v->name, text);
     }
 
+    // the getters, the setters and the fns of the format, by their names in the .bgn
+    // (written after the codec: they can be named as one of it only when one is renamed)
+    template <typename Ctx>
+    expected<void> public_methods(Ctx& ctx, CodeWriter& w) {
+        using namespace CODEGEN_NAMESPACE;
+        auto& c = ctx.config();
+        const auto prefix = format_value_name(ctx, ctx.item_id) + "__";
+        static const std::set<std::string> taken = {"create", "decode", "decode_exn", "encode", "encode_to", "encode_exn"};
+        bool first = true;
+        for (const auto& stmt : ctx.module().module().statements) {
+            auto decl = stmt.body.func_decl();
+            if (!decl || get_id(decl->parent_format) != get_id(ctx.item_id) || !c.written_functions.contains(get_id(stmt.id))) {
+                continue;
+            }
+            switch (decl->kind) {
+                case ebm::FunctionKind::NORMAL:
+                case ebm::FunctionKind::METHOD:
+                case ebm::FunctionKind::PROPERTY_GETTER:
+                case ebm::FunctionKind::PROPERTY_SETTER:
+                case ebm::FunctionKind::COMPOSITE_GETTER:
+                case ebm::FunctionKind::COMPOSITE_SETTER:
+                    break;
+                default:
+                    continue;
+            }
+            auto fn = function_value_name(ctx, stmt.id);
+            if (!fn.starts_with(prefix)) {
+                continue;
+            }
+            auto name = fn.substr(prefix.size());
+            if (taken.contains(name)) {
+                name += "_";
+            }
+            if (first) {
+                w.writeln();
+                w.writeln("(* the getters, the setters and the fns; a failure in them raises Bgn.Failed *)");
+                first = false;
+            }
+            w.writeln("let ", name, " = ", fn);
+        }
+        return {};
+    }
+
     template <class Config>
     void set_types(Config& config) {
         config.make_int_type = [](size_t bits) -> expected<Result> { return Result(bits <= 62 ? "int" : "int64"); };
@@ -389,6 +432,7 @@ namespace CODEGEN_NAMESPACE {
                     w.writeln("let encode_exn (v : t) : string =");
                     w.indent_writeln("match encode v with Ok s -> s | Error e -> raise (Bgn.Failed e)");
                 }
+                MAYBE_VOID(methods_, public_methods(ctx, w));
             }
             w.writeln("end");
             ctx.config().public_modules.push_back(w.to_string());
