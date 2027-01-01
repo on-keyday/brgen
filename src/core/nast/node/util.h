@@ -372,6 +372,11 @@ namespace brgen::nast {
         return std::nullopt;
     }
 
+    // 定数の条件で腕の決まる if / match の値 (bind/evaluator.cpp)。決まらなければ nullptr。
+    inline const ConstantValue* decided_arm(SideTables& tables, Node<Expr> e) {
+        return e.as_any<ConditionalExpr>() ? tables.table<ConstantValue>().get(e) : nullptr;
+    }
+
     inline ConstInt wrap_const(ConstInt v, std::size_t bits, bool is_signed) {
         auto mask = bits >= 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << bits) - 1;
         auto raw = (v.negative ? ~v.magnitude + 1 : v.magnitude) & mask;

@@ -915,6 +915,14 @@ namespace {
         if (auto lit = e.as_any<BoolLiteral>()) {
             return std::string(lit.ref(a)->value ? "true" : "false");
         }
+        if (auto* v = decided_arm(tables, e); v && v->kind == EvalKind::boolean) {
+            return std::string(v->boolean ? "true" : "false");
+        }
+        if (decided_arm(tables, e)) {
+            if (auto n = const_int(a, tables, e)) {
+                return n->text();
+            }
+        }
         if (auto lit = e.as_any<CharLiteral>()) {
             return std::format("{}", lit.ref(a)->code);
         }

@@ -8,6 +8,7 @@
   受け入れ  配列の期待値は全部の要素が満たす。`K ::= -2` は符号付き。`u8(-2)` は 254。
             半端な幅の cast / `!` / `-` はその幅で折り返す。文字列の定数。大きすぎる長さは error
             値の分かっている定数どうしの比較は値で比べる
+            条件が定数の if / match の定数は、選ばれた腕の値。どの腕も選ばれなければ error
   断る      符号なしの値と負の値の比較、符号なしの変数・引数・戻り値に入れる負の定数、戻り値の型の無い fn の `return 値` は生成時の error。
             bool でない値を返す fn の中の、式だけの文
 """
@@ -49,6 +50,7 @@ CASES = [
     ("SameBytes", ["0201020102", "00"], ["0201020103", "02010201"]),
     ("HexEscape", ["346162006162"], ["346162ab6162", "34ab00006162"]),
     ("ConstCompare", ["01"], []),
+    ("ConstArms", ["140510fe"], ["0a0510fe", "1e0510fe", "140910fe", "140510fc", "140508fe", "140501fe"]),
     ("LoopStep", ["04000500"], ["05000500", "04090109"]),
     ("StoreCast", ["fefe"], ["fdfd"]),
     ("LongU32", ["0000000100ff"], ["ffffffff00ff", "8000000100ff"]),
@@ -77,6 +79,7 @@ REJECTED = [(f"format A:\n    x :u8\n    {line}\n", 3 + extra, NEGATIVE + value)
     ("f(K) == 254", 0, "-2", "argument p of fn f (u8)"),
     ("fn m(q :u16) -> u16:\n        return q\n    m(-3) == 1", 2, "-3", "argument q of fn m (u16); write u16(-3) to store 65533"),
 ]] + [
+    ("K ::= 3\nN ::= if K == 3:\n    -2\nelse:\n    -4\nformat A:\n    x :u8\n    x == N\n", 8, NEGATIVE + "-2"),
     ("fn f() -> u8:\n    return -2\nformat A:\n    x :u8\n    x == f()\n", 2,
      STORED.format("-2", "the return value of fn f (u8); write u8(-2) to store 254")),
     ("fn f(x :u8):\n    return x\nformat A:\n    x :u8\n", 2,
@@ -117,6 +120,12 @@ CanFail ::= nonzero(1)
 format UsesCanFail:
     x :u8
     x == CanFail
+NoArm ::= match Fine:
+    1 => 1
+    2 => 2
+format UsesNoArm:
+    x :u8
+    x == NoArm
 """
 
 
@@ -127,7 +136,7 @@ def check_skipped_consts(tool):
         source.write_text(SKIPPED_CONSTS)
         r = subprocess.run([str(tool), "-i", str(source)], capture_output=True, text=True)
     got = {l.split("skipped ")[1].split(":")[0] for l in r.stderr.splitlines() if "skipped " in l}
-    problems = [] if got == {"constant A", "constant B", "constant C", "UsesSkipped", "constant CanFail", "UsesCanFail"} else [f"skipped {sorted(got)}"]
+    problems = [] if got == {"constant A", "constant B", "constant C", "UsesSkipped", "constant CanFail", "UsesCanFail", "constant NoArm", "UsesNoArm"} else [f"skipped {sorted(got)}"]
     if "UsesFine" not in r.stdout:
         problems.append("UsesFine is missing")
     return problems

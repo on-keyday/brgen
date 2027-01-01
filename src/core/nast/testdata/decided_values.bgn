@@ -184,3 +184,48 @@ fn sum_even(data :[]u8) -> u8:
 format LoopStep:
     data :[4]u8
     sum_even(data) == 9
+
+# 条件が定数の if / match の定数は、選ばれた腕の値
+Wide ::= true
+Three ::= 3
+ArmIf ::= if Wide:
+    8
+else:
+    u16(1)
+ArmBool ::= if Three == 3:
+    false
+else:
+    true
+ArmNegative ::= if Wide:
+    -2
+else:
+    -4
+ArmRange ::= match Three:
+    1..3 => 10
+    3..=4 => 20
+    .. => 30
+ArmNoSubject ::= match:
+    Three == 1 => 1
+    Three == 2, Three == 3 => 5
+    .. => 9
+ArmOfArm ::= if ArmRange == 20:
+    if ArmBool:
+        1
+    else:
+        ArmIf * 2
+else:
+    0
+format ConstArms:
+    a :u8
+    a == ArmRange
+    b :u8
+    b == ArmNoSubject
+    c :u8
+    c == ArmOfArm
+    d :i8
+    d == ArmNegative
+    x := ArmIf # u16
+    x = x + 300
+    x == 308
+    if ArmBool:
+        e :u8

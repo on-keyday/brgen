@@ -18,6 +18,7 @@
 //   二項          算術・シフト・ビット・比較・論理。比較は bool になる。
 //                 シフトとビット演算は両辺が非負のときだけ
 //   Paren / Identity / Cond (条件が畳めれば選ばれた側だけ見る)
+//   If / Match    条件が全部畳めて、選ばれた腕が値 1 つだけのとき、その値
 //   Reference     ::= の定義と enum メンバ。:= は後から代入され得るので畳まない
 //   MemberAccess  enum メンバ (Color.red)。import 先の ::= も Resolution 経由で同じ
 //
@@ -49,6 +50,9 @@ namespace brgen::nast::bind {
         std::optional<ConstantValue> value_of_decl(Node<Statement> decl);
         std::optional<ConstantValue> compute(Node<Expr> e);
         std::optional<ConstantValue> compute_binary(Node<Binary> bin);
+        std::optional<ConstantValue> compute_conditional(Node<ConditionalExpr> c);
+        // pattern の腕が選ばれるか。決まらなければ nullopt。subject が無ければ pattern が条件そのもの。
+        std::optional<bool> takes_arm(const std::optional<ConstantValue>& subject, Node<Expr> pattern);
     };
 
 }  // namespace brgen::nast::bind

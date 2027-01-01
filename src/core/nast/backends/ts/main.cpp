@@ -1094,6 +1094,11 @@ namespace {
             r.k = Repr::K::bool_;
             return Val{lit.ref(a)->value ? "true" : "false", r};
         }
+        if (auto* v = decided_arm(tables, e); v && v->kind == EvalKind::boolean) {
+            Repr r;
+            r.k = Repr::K::bool_;
+            return Val{v->boolean ? "true" : "false", r};
+        }
         if (e.as_any<Self>()) {
             return Val{receivers.empty() ? std::string("v") : receivers.back(), {}};
         }
