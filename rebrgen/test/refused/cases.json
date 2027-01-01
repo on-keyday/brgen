@@ -546,6 +546,13 @@
         "line": 7
     },
     {
+        "name": "input_from_bytes_position",
+        "source": "cases/input_from_bytes_position.bgn",
+        "tool": "ebmgen",
+        "message": "field A.x: `input = data` is not supported with input.offset in the field itself: it is not decided which input it counts in",
+        "line": 5
+    },
+    {
         "name": "input_from_bytes_generator",
         "source": "cases/input_from_bytes_generator.bgn",
         "tool": [

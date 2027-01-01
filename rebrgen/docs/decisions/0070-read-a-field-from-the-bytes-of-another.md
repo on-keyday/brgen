@@ -57,6 +57,8 @@ EBM に新しい形は足さない。`SUB_BYTE_RANGE` の `SubByteRangeType.expr
   ebmgen の `lower_runtime_state` が、範囲の前後に「位置を局所変数に置く、0 にする、戻す」を置く。生成器は何もしなくてよい。
   出力の buffer を倍にして書き直す go の bit stream と ts は、書き直す前に位置も戻す。rmw は自分で位置を数えるので、この文を飛ばす。
   試験は `src/test/input_from_bytes_offset.bgn`。
+  x の型や引数に直に書いた位置 (`x :[input.offset]u8(input = data)`) は、外と byte 列のどちらで数えるかが決まって
+  いないので、ebmgen と nast は断る (試験は `test/refused` の `input_from_bytes_position`)。
 - 生成器が書くのは 2 か所だけ: 「byte 列の上の読み口」と「書き口の中身を局所変数へ」。
   既定の visitor に hook (`sub_byte_range_bytes_wrapper`) を 1 つ足し、hook の無い生成器は生成時の error
   (`field <name>: \`input = <bytes>\` ... is not supported yet`) にする。黙って今の入力から読む事は無い。

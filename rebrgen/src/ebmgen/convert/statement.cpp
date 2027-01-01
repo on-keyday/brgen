@@ -2585,6 +2585,29 @@ namespace ebmgen {
         return found;
     }
 
+    // input.offset or input.bit_offset written in the type or the arguments of the field (not in a
+    // format it reads, where the position is that of the bytes), or nullptr
+    const char* direct_input_position(const ast::Field& field) {
+        const char* found = nullptr;
+        std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& node) {
+            if (found || !node || ast::as<ast::Format>(node) || ast::as<ast::StructType>(node)) {
+                return;
+            }
+            if (auto io = ast::as<ast::IOOperation>(node)) {
+                if (io->method == ast::IOMethod::input_offset) {
+                    found = "input.offset";
+                }
+                else if (io->method == ast::IOMethod::input_bit_offset) {
+                    found = "input.bit_offset";
+                }
+            }
+            ast::traverse(node, walk);
+        };
+        walk(field.field_type);
+        walk(field.arguments);
+        return found;
+    }
+
     expected<std::vector<FromBytesPlan>> plan_from_bytes(ConverterContext& ctx, const ast::IndentBlock& block) {
         std::vector<FromBytesPlan> plans;
         std::map<const ast::Field*, const ast::Field*> taken;  // data -> the field read from it
@@ -2613,6 +2636,10 @@ namespace ebmgen {
             if (!data_at || *data_at > i) {
                 return unexpect_error("{}: field {}: `input = {}` is not supported: {} is not before the field in the same statements",
                                       at_text, name, ast::tool::source_text(expr), data_name);
+            }
+            if (auto position = direct_input_position(*field)) {
+                return unexpect_error("{}: field {}: `input = {}` is not supported with {} in the field itself: it is not decided which input it counts in",
+                                      at_text, name, ast::tool::source_text(expr), position);
             }
             size_t at = *data_at;
             if (source->length) {
