@@ -594,11 +594,12 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("const std::uint64_t _sub_len = ", length->to_writer(), ";");
             }
             w.writeln("if (_sub_offset > runtime_state.whole_input.size()", length ? " || _sub_len > _sub_rest" : "", ") {");
-            // the bytes of the range are outside of the whole input: more of it can have them
+            // the bytes of the range are outside of the whole input: more of it can have them, also where
+            // a range of a known length is around this one (keep_short)
             MAYBE(range_path, range_error_path(ctx, ctx.sub_byte_range));
-            w.indent_writeln("return ", cpp_error(ebm::ErrorKind::SHORT_INPUT, range_path, "input ends: the range is outside of the input", "static_cast<std::int64_t>(_sub_offset)",
+            w.indent_writeln("return ::brgen::rt::keep_short(", cpp_error(ebm::ErrorKind::SHORT_INPUT, range_path, "input ends: the range is outside of the input", "static_cast<std::int64_t>(_sub_offset)",
                                                   length ? "(_sub_offset > runtime_state.whole_input.size() ? _sub_offset - runtime_state.whole_input.size() : 0) + (_sub_len > _sub_rest ? _sub_len - _sub_rest : 0)" : "_sub_offset - runtime_state.whole_input.size()"),
-                             ";");
+                             ");");
             w.writeln("}");
             w.writeln("::futils::binary::reader ", io_, "{runtime_state.whole_input.substr(static_cast<size_t>(_sub_offset), static_cast<size_t>(", length ? "_sub_len" : "_sub_rest", "))};");
             w.writeln("const auto _rs_start = runtime_state.offset;");
