@@ -263,6 +263,32 @@ const BrgenRangeWriter = struct {
 
 )");
     }
+    if (ctx.config().use_read_rest_helper) {
+        w.write_unformatted(R"(// Reads up to the end of the input. A reader that can read more than a byte at a time is asked for
+// large pieces.
+fn brgen_read_rest(reader: anytype, list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator) !void {
+    list.clearRetainingCapacity();
+    const Reader = @TypeOf(reader);
+    if (comptime @typeInfo(Reader) == .@"struct" and @hasDecl(Reader, "read")) {
+        // the list grows by what was read, not by the size of a piece
+        var piece: [4096]u8 = undefined;
+        while (true) {
+            const n = try reader.read(&piece);
+            if (n == 0) return;
+            try list.appendSlice(allocator, piece[0..n]);
+        }
+    }
+    while (true) {
+        const byte = reader.readByte() catch |err| switch (err) {
+            error.EndOfStream => return,
+            else => return err,
+        };
+        try list.append(allocator, byte);
+    }
+}
+
+)");
+    }
     if (ctx.config().use_read_list_helper) {
         // Grows with what was really read: a length far beyond the input ends in
         // error.EndOfStream, not in an allocation of that size.

@@ -1519,25 +1519,8 @@ DEFINE_VISITOR(entry_before) {
             auto size_ref = rctx.read_data.size.ref();
             if (size_ref && rctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *size_ref)) {
                 // Read all remaining bytes from the stream into ArrayListUnmanaged
-                w.writeln("{");
-                {
-                    auto scope = w.indent_scope();
-                    w.writeln(target.to_writer(), ".clearRetainingCapacity();");
-                    w.writeln("while (true) {");
-                    {
-                        auto inner = w.indent_scope();
-                        w.writeln("const byte = ", io_, ".readByte() catch |err| switch (err) {");
-                        {
-                            auto sw = w.indent_scope();
-                            w.writeln("error.EndOfStream => break,");
-                            w.writeln("else => return err,");
-                        }
-                        w.writeln("};");
-                        w.writeln("try ", target.to_writer(), ".append(allocator, byte);");
-                    }
-                    w.writeln("}");
-                }
-                w.writeln("}");
+                rctx.config().use_read_rest_helper = true;
+                w.writeln("try brgen_read_rest(", io_, ", &", target.to_writer(), ", allocator);");
                 // For GET_REMAINING_BYTES, offset += items.len after the loop
                 ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, target.to_string() + ".items.len");
             }
