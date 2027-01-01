@@ -12,7 +12,7 @@
         "test",
         "ebm2ada"
     ],
-    "options": [
+    "option_sets": [
         {
             "name": "default",
             "setup_options": [],
