@@ -8,3 +8,21 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 #include <escape/escape.h>
 #include "ebmcodegen/stub/remaining_length.hpp"
+
+namespace ebm2python {
+    // The class of the stream of a subrange that is read
+    std::string range_reader(auto&& ctx) {
+        switch (ebmcodegen::util::range_end(ctx, ctx.sub_byte_range)) {
+            case ebmcodegen::util::RangeEnd::fixed:
+                return "_BgnRange";
+            case ebmcodegen::util::RangeEnd::end_of_parent:
+                if (ctx.config().has_fixed_range) {
+                    return std::format("(_BgnRange if isinstance({}, _BgnRange) else io.BytesIO)", ctx.identifier(ctx.sub_byte_range.parent_io_ref));
+                }
+                break;
+            case ebmcodegen::util::RangeEnd::end_of_input:
+                break;
+        }
+        return "io.BytesIO";
+    }
+}  // namespace ebm2python

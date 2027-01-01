@@ -47,6 +47,12 @@ CASES = [
     ("Probe.Ranges.decode(<<5, 2, 9, 9, 1, 2, 0, 0, 0, 9, 7, 7>>)", "short_input", "Ranges.far: subrange out of the input: 2 bytes at offset 11, but the input has 12", 11, 1),
     ("Probe.Ranges.decode(<<5, 2, 9, 9, 1, 2, 0, 0, 0, 3, 7, 7>>)", "ok", ""),
     ("Probe.Ranges.encode(%{Probe.Ranges.new() | n: 300})", "value", "Ranges.n: does not fit in 8 bits"),
+    # an end of the whole input stays a short input inside of a range of a known length, also in front of the offset
+    ("Probe.Far.decode(<<1, 2, 0>>)", "short_input", "Inner.x: input ends: 2 bytes needed, 1 left", 2, 1),
+    ("Probe.Far.decode(<<1, 4, 0>>)", "short_input", "FarIn.x: subrange out of the input: 0 bytes at offset 4, but the input has 3", 4, 1),
+    # bytes taken up to the end go on with the input, in a range with the range
+    ("Probe.Rest.decode(<<0>>)", "short_input", "Inner.x: input ends: 2 bytes needed, 1 left", None, 1),
+    ("Probe.RestIn.decode(<<1, 0>>)", "invalid", "Inner.x: input ends: 2 bytes needed, 1 left", None, None),
     # the fields after an array up to the end; of a count, the elements are the least that is missing
     ("Probe.Tail.decode(<<1>>)", "short_input", "Tail.body: Input is too short for the fields after the array", 0, 1),
     ("Probe.Tail.decode(<<1, 2>>)", "ok", ""),

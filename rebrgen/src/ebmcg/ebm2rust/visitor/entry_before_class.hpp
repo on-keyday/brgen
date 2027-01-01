@@ -1636,6 +1636,54 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("}");
         }
         w.writeln("}");
+        const bool at_offset = reads_at_offset(ctx);
+        if (at_offset) {
+            w.write_unformatted(R"(/// The end of the whole input: more input can help, also inside of a range.
+#[derive(Debug)]
+struct BrgenWholeInputEnd(std::io::Error);
+impl std::fmt::Display for BrgenWholeInputEnd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+impl std::error::Error for BrgenWholeInputEnd {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}
+/// An error of kind UnexpectedEof is marked, so that brgen_range_error leaves it.
+fn brgen_mark_whole_input(e: std::io::Error) -> std::io::Error {
+    match e.kind() {
+        std::io::ErrorKind::UnexpectedEof => std::io::Error::new(e.kind(), BrgenWholeInputEnd(e)),
+        _ => e,
+    }
+}
+)");
+        }
+        if (reads_fixed_range(ctx)) {
+            if (at_offset) {
+                w.write_unformatted(R"(#[allow(dead_code)]
+fn brgen_whole_input_error(e: Error) -> Error {
+    match e {
+        Error::DecodeError(field, e) => Error::DecodeError(field, brgen_mark_whole_input(e)),
+        e => e,
+    }
+}
+)");
+            }
+            w.write_unformatted(R"(/// An error from inside of a range whose end is known. Too few bytes there is wrong data
+/// (InvalidData): more input does not help, as it can after UnexpectedEof.
+fn brgen_range_error(e: Error) -> Error {
+    match e {
+)");
+            w.writeln("        Error::DecodeError(field, e) if e.kind() == std::io::ErrorKind::UnexpectedEof", at_offset ? " && !e.get_ref().is_some_and(|e| e.is::<BrgenWholeInputEnd>())" : "", " => {");
+            w.write_unformatted(R"(            Error::DecodeError(field, std::io::Error::new(std::io::ErrorKind::InvalidData, format!("the range ends early: {}", e)))
+        }
+        e => e,
+    }
+}
+)");
+        }
         w.writeln();
         return w;
     };

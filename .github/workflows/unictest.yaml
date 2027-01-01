@@ -141,7 +141,7 @@ jobs:
           path: rebrgen/test_results.json
 
   # The checks of rebrgen/test/ that unictest does not do: what the generators refuse,
-  # comments, two formats in one program, values out of range, subranges, what an encode
+  # the same EBM from the JSON AST as from the .bgn, comments, two formats in one program, values out of range, subranges, what an encode
   # of `input = data` does to data, and the results of different languages for the same
   # bytes. Each test exits with 1 only
   # for a result that is not known (its known.json, or every case passed). Times on
@@ -159,6 +159,7 @@ jobs:
             deps: ebm2go ebm2cpp ebm2c ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2rust ebm2zig ebm2llvm ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir ebm2ada ebm2ocaml
             tests: |
               refused/run.py
+              json_ast/run.py
               ada_runtime/run.py
               generated_comments/run.py
               two_formats/run.py
@@ -176,6 +177,7 @@ jobs:
               generate_time/run.py
               go_errors/run.py
               elixir_errors/run.py
+              java_errors/run.py
               go_safe_len/run.py
               elixir_doc/run.py
               c_error_info/run.py
@@ -206,6 +208,27 @@ jobs:
             deps: ebm2go ebm2hike ebm2csharp ebm2scala ebm2kotlin ebm2rust
             tests: |
               subrange_offset/run.py -l ebm2hike,ebm2csharp,ebm2scala,ebm2kotlin,ebm2rust:async-zero-copy
+          # about 1 minute for each part
+          - name: range_short-1
+            deps: ebm2zig ebm2python ebm2ruby
+            tests: |
+              range_short/run.py -j 4 -l ebm2zig,ebm2python,ebm2ruby
+              range_short/failing_reader.py -l zig,python,ruby
+          - name: range_short-2
+            deps: ebm2elixir ebm2rust ebm2rattle
+            tests: |
+              range_short/run.py -j 4 -l ebm2elixir,ebm2rattle,ebm2rust:std-io,ebm2rust:zero-copy,ebm2rust:async,ebm2rust:async-zero-copy
+              range_short/failing_reader.py -l rust
+          - name: range_short-3
+            deps: ebm2java
+            tests: |
+              range_short/run.py -j 4 -l ebm2java
+          - name: range_short-4
+            # ebm2wuffs builds its compiler with go
+            deps: ebm2wuffs ebm2go
+            tests: |
+              range_short/run.py -j 4 -l ebm2wuffs:default,ebm2wuffs:chunked,ebm2go:std-io,ebm2go:slice-io,ebm2go:append-io,ebm2go:bit-stream
+              range_short/failing_reader.py -l go
     steps:
       - name: Checkout repository
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -309,23 +332,26 @@ jobs:
       - name: Install python and ruby
         working-directory: rebrgen
         run: python script/setup_check_deps.py ebm2python ebm2ruby
-      # the same files as script/sandbox/Containerfile; ksc runs on the Java of the image
+      # the same files as script/sandbox/Containerfile; ksc, javac and the decoders run on the Java of the image
       - name: Install Kaitai Struct
         run: |
           mkdir kaitai && cd kaitai
           curl -fsSL -o ksc.zip https://github.com/kaitai-io/kaitai_struct_compiler/releases/download/0.11/kaitai-struct-compiler-0.11.zip
           curl -fsSL -o kaitaistruct-0.11-py2.py3-none-any.whl https://files.pythonhosted.org/packages/4a/4a/cf14bf3b1f5ffb13c69cf5f0ea78031247790558ee88984a8bdd22fae60d/kaitaistruct-0.11-py2.py3-none-any.whl
           curl -fsSL -o kaitai-struct-0.11.gem https://rubygems.org/gems/kaitai-struct-0.11.gem
+          curl -fsSL -o kaitai-struct-runtime.jar https://repo1.maven.org/maven2/io/kaitai/kaitai-struct-runtime/0.11/kaitai-struct-runtime-0.11.jar
           sha256sum -c - <<'EOF'
           ff89389d9dc9e770d78a24af328763cb1f8e7b31ce7766c9edf10669a060f2a2  ksc.zip
           5c6ce79177b4e193a577ecd359e26516d1d6d000a0bffd6e1010f2a46a62a561  kaitaistruct-0.11-py2.py3-none-any.whl
           edadb501c03ad69e6fe5e8e9eb354cc4e80735a94c9bf8f9636b8ddbba9d50c7  kaitai-struct-0.11.gem
+          d5644ffff9395584af18872fa8b094adad7312fcc8ecff05478b7da5c6794a55  kaitai-struct-runtime.jar
           EOF
           unzip -q ksc.zip
           echo "$PWD/kaitai-struct-compiler-0.11/bin" >> "$GITHUB_PATH"
           mkdir runtime
           unzip -q kaitaistruct-0.11-py2.py3-none-any.whl -d runtime
           echo "PYTHONPATH=$PWD/runtime" >> "$GITHUB_ENV"
+          echo "KAITAI_JAVA_RUNTIME=$PWD/kaitai-struct-runtime.jar" >> "$GITHUB_ENV"
           mise exec -- gem install --local --no-document kaitai-struct-0.11.gem
       - name: Test
         run: |
@@ -348,6 +374,13 @@ jobs:
         app:
           - name: respd
             deps: ebm2elixir
+          - name: certview
+            deps: ebm2java
+            java: 21
+          - name: bgp-speaker
+            deps: ebm2cpp
+          - name: wschat
+            deps: ebm2c
     steps:
       - name: Checkout repository
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -372,6 +405,15 @@ jobs:
         env:
           DEPS: ${{ matrix.app.deps }}
         run: python script/setup_check_deps.py $DEPS
+      # the image has several JDKs; the one on PATH may be older than the app needs
+      - name: Use a JDK of the image
+        if: matrix.app.java
+        env:
+          JDK: JAVA_HOME_${{ matrix.app.java }}_X64
+        run: |
+          [ -n "${!JDK}" ] || { echo "::error::the image has no $JDK"; exit 1; }
+          echo "${!JDK}/bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=${!JDK}" >> "$GITHUB_ENV"
       - name: Test
         env:
           APP: ${{ matrix.app.name }}

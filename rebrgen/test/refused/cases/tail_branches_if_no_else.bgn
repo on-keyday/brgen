@@ -1,0 +1,6 @@
+# The branches after `[..]` read no byte or one: where it ends is not known.
+format A:
+    k :u8
+    data :[..]u8
+    if k == 1:
+        v :u8

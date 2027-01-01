@@ -16,7 +16,7 @@ std::unordered_map<std::uint64_t, std::string> taken_out;
 std::string not_spark;
 
 std::string package_name;
-std::unordered_set<std::string> recursive_packages;  // those of write_recursive_vectors
+std::unordered_map<std::string, std::string> recursive_packages;  // those of write_recursive_vectors -> the type of the elements
 std::unordered_set<std::string> global_names;  // what a type, a constant or a function of the package has, in lower case
 std::unordered_set<std::string> method_names;  // of the functions of the formats, in lower case
 std::unordered_map<std::uint64_t, std::vector<ebm::StatementRef>> alias_refs;  // statement -> the aliases of it

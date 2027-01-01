@@ -90,6 +90,20 @@ namespace brgen::nast::backend {
     template <class T>
     concept HasFileExtension = requires { T::file_extension; };
 
+    // Monaco (Web Playground の editor) の言語 ID。lang_name と違う時だけ置く。
+    template <class T>
+    concept HasLspName = requires { T::lsp_name; };
+
+    template <class T>
+    constexpr std::string_view lsp_name_of() {
+        if constexpr (HasLspName<T>) {
+            return T::lsp_name;
+        }
+        else {
+            return {};
+        }
+    }
+
     template <class T>
     concept HasExtraFlags = requires(T& t, futils::cmdline::option::Context& c) { t.bind(c); };
 
@@ -473,6 +487,7 @@ namespace brgen::nast::backend {
 //
 // 任意で置けるもの:
 //   static constexpr auto file_extension = ".go";  出力の既定の拡張子
+//   static constexpr auto lsp_name = "yaml";       Monaco の言語 ID (既定は lang_name)
 //   void bind(futils::cmdline::option::Context&)   言語ごとの追加フラグ
 //                                                  (どちらも --show-flags に出る)
 //   using result_type = X;                         木を辿るときの戻り値 (既定 CodeWriter)
@@ -526,7 +541,8 @@ namespace brgen::nast::backend {
                 if (flags.show_flags) {                                                               \
                     futils::wrap::cout_wrap()                                                         \
                         << nast_entry::flag_description_json(                                         \
-                               opt_ctx, flags.lang_name, flags.file_extension)                        \
+                               opt_ctx, flags.lang_name, flags.file_extension,                        \
+                               lsp_name_of<LangConfig>())                                             \
                         << '\n';                                                                      \
                     return 0;                                                                         \
                 }                                                                                     \

@@ -1,0 +1,40 @@
+# A format with functions of its own around `[..]`: with fn decode / encode its length is not known, other functions do not matter.
+config.export("BehindMethod", "BeforeArray", "InsideKnownLength")
+
+format Method:
+    a :u8
+    b :u8
+
+    fn sum() -> u16:
+        return u16(a) + u16(b)
+
+format Own:
+    n :u8
+    m :u8
+
+    fn decode():
+        n = input.get(u8)
+        if n == 1:
+            m = input.get(u8)
+
+    fn encode():
+        output.put(n)
+        if n == 1:
+            output.put(m)
+
+format BehindMethod:
+    k :u8
+    data :[..]u8
+    tail :Method
+    tail.sum() == u16(k)
+
+format BeforeArray:
+    own :Own
+    data :[..]u8
+    last :u8
+
+format InsideKnownLength:
+    len :u8
+    own :Own(input = input.subrange(len))
+    data :[..]u8
+    last :u8

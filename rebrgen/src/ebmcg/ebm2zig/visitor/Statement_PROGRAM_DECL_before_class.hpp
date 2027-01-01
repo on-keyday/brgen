@@ -158,6 +158,25 @@ const BrgenWholeInput = struct {
 
 )");
     }
+    if (ctx.config().use_range_reader) {
+        w.write_unformatted(R"(// The reader of a range whose end is known. A read past it is error.ValidationFailed: more
+// input does not help, as it can after error.EndOfStream. readByte is only for reads up to the end.
+const BrgenRangeReader = struct {
+    context: *std.io.FixedBufferStream([]const u8),
+    pub fn readNoEof(self: BrgenRangeReader, buf: []u8) error{ValidationFailed}!void {
+        self.context.reader().readNoEof(buf) catch return error.ValidationFailed;
+    }
+    pub fn readByte(self: BrgenRangeReader) error{EndOfStream}!u8 {
+        return self.context.reader().readByte();
+    }
+};
+// The reader of bytes that end where the bytes of `parent` end.
+fn brgen_reader_as(parent: anytype, stream: *std.io.FixedBufferStream([]const u8)) if (@TypeOf(parent) == BrgenRangeReader) BrgenRangeReader else std.io.FixedBufferStream([]const u8).Reader {
+    return .{ .context = stream };
+}
+
+)");
+    }
     if (ctx.config().use_read_list_helper) {
         // Grows with what was really read: a length far beyond the input ends in
         // error.EndOfStream, not in an allocation of that size.

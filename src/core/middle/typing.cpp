@@ -2249,13 +2249,13 @@ namespace brgen::middle {
                             error(map_callee->member->loc, "input.map(...).", map_callee->member->ident, "(...) is not supported yet; the subrange is written before the map: input.subrange(...).map(...)").report();
                         }
                     }
-                    auto conf2 = ast::tool::extract_config(conf->arguments[0], ast::tool::ExtractMode::call);
                     // input = expr
-                    if (!conf2) {
-                        typing_expr(conf->arguments[0]);
-                        args->sub_byte_expr = std::move(conf->arguments[0]);
+                    if (auto source = ast::tool::extract_input_source(arg)) {
+                        typing_expr(source);
+                        args->sub_byte_expr = std::move(source);
                         continue;
                     }
+                    auto conf2 = ast::tool::extract_config(conf->arguments[0], ast::tool::ExtractMode::call);
                     // input.subrange(length_in_bytes,[offset_in_bytes_of_full_input = input.offset])
                     if (conf2->name == "input.subrange") {
                         ast::tool::marking_builtin(ast::as<ast::Call>(conf->arguments[0])->callee);

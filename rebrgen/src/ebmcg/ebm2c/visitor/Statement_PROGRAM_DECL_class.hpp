@@ -864,6 +864,7 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
             // their text, so that files from another version of ebm2c, or with other options,
             // stop with an error instead of using another layout.
             CodeWriter h;
+            std::vector<std::string> module_comments;
             h.writeln("#ifndef EBM_EMIT_ERROR");
             h.write_unformatted(&R"(
         #define EBM_EMIT_ERROR(msg) \
@@ -933,6 +934,17 @@ static inline int ebm_scratch_grow(EncoderInput* self, size_t size) {
                 h.writeln("int (*grow)(struct EncoderInput* self, size_t size);");
                 h.writeln("/* An encode that makes a field again from another field (`input = <bytes>`) needs reserve and free_input: reserve makes the room of the new value");
                 h.writeln("   (as DecoderInput.reserve: at least `size` elements of `elem_size` bytes, the elements before kept), and free_input->free releases the old one. */");
+                // comments for this module only: they are not in the hash (EBM_C_HELPERS), the types are the same
+                if (ebm2c::needs_copy_helpers(ctx)) {
+                    module_comments.push_back("/* A copy (`a = b` of the .bgn) or an append in an encode uses them too, and a function of the .bgn that copies and is called by the encode. */");
+                }
+                MAYBE(nodes, ebm2c::copies_nodes(ctx));
+                if (nodes) {
+                    module_comments.push_back("/* A copy in an encode of a format that holds itself makes each node with reserve (1 element of the size of the struct): free_input->deallocate frees it. */");
+                }
+                for (auto& comment : module_comments) {
+                    h.writeln(comment);
+                }
                 h.writeln("int (*reserve)(struct EncoderInput* self, VECTOR_OF(void)* vector, size_t size, size_t elem_size);");
                 h.writeln("struct FreeFunctionInput* free_input;");
             }
@@ -979,6 +991,14 @@ static bool ebm_encoder_grow(EncoderInput* io, unsigned long long size) {
             h.writeln("} FreeFunctionInput;");
             {
                 auto text = h.to_string();
+                for (auto& comment : module_comments) {
+                    if (auto at = text.find(comment); at != std::string::npos) {
+                        auto begin = text.rfind('\n', at);  // the whole line, with its indent
+                        begin = begin == std::string::npos ? 0 : begin + 1;
+                        auto end = text.find('\n', at);
+                        text.erase(begin, end == std::string::npos ? std::string::npos : end + 1 - begin);
+                    }
+                }
                 std::uint32_t hash = 2166136261u;  // FNV-1a
                 for (unsigned char c : text) {
                     hash = (hash ^ c) * 16777619u;
@@ -1016,6 +1036,119 @@ static inline int ebm_is_zero(const void* p, size_t size) {
         }
     }
     return 1;
+}
+#endif
+)"[1]);
+            }
+            if (ebm2c::needs_copy_helpers(ctx)) {
+                // a copy (`a = b`, ebmcodegen/stub/value_copy.hpp) and an append outside a decode
+                w.write_unformatted(&R"(
+#ifndef EBM_COPY_HELPERS
+#define EBM_COPY_HELPERS
+/* Where a copy or an append outside a decode gets its memory: the DecoderInput if it is given (its
+   append, or its reserve for a copy), else the EncoderInput (its reserve). free_input->free of the same
+   input frees it. Without the handler nothing is allocated, and the function fails. */
+static inline void ebm_allocation_failed(DecoderInput* dinput, EncoderInput* einput, const char* text) {
+    if (dinput) {
+        DecoderInput* input = dinput;
+        EBM_DECODE_ERROR(EBM_ERROR_UNSPECIFIED, text, input->offset, 0);
+    }
+    else if (einput) {
+        EncoderInput* input = einput;
+        EBM_ENCODE_ERROR(EBM_ERROR_UNSPECIFIED, text, input->offset, 0);
+    }
+}
+static inline void ebm_vector_free(DecoderInput* dinput, EncoderInput* einput, VECTOR_OF(void)* vector, size_t elem_size) {
+    FreeFunctionInput* free_input = dinput ? dinput->free_input : einput ? einput->free_input : NULL;
+    if (free_input && free_input->free) {
+        free_input->free(free_input, vector, elem_size);
+    }
+    vector->data = NULL;
+    vector->size = 0;
+    vector->capacity = 0;
+}
+/* the vector gets room for `size` elements in a new block: the elements are copied into it, and the old block is freed (a view, capacity 0, is not) */
+static inline int ebm_vector_grow(DecoderInput* dinput, EncoderInput* einput, VECTOR_OF(void)* vector, size_t size, size_t elem_size) {
+    VECTOR_OF(void) grown = {0};
+    int result = -1;
+    if (dinput) {
+        result = dinput->reserve ? dinput->reserve(dinput, &grown, size, elem_size) : -1;
+    }
+    else if (einput) {
+        result = einput->reserve ? einput->reserve(einput, &grown, size, elem_size) : -1;
+    }
+    if (result != 0 || grown.capacity < size) {
+        ebm_vector_free(dinput, einput, &grown, elem_size);
+        return -1;
+    }
+    if (vector->size) {
+        MEMCPY(grown.data, vector->data, vector->size * elem_size);
+    }
+    grown.size = vector->size;
+    ebm_vector_free(dinput, einput, vector, elem_size);
+    *vector = grown;
+    return 0;
+}
+/* *dst gets a copy of the elements of *src (their bytes: an element that owns memory is copied by the caller) */
+static inline int ebm_vector_copy(DecoderInput* dinput, EncoderInput* einput, VECTOR_OF(void)* dst, const VECTOR_OF(void)* src, size_t elem_size) {
+    VECTOR_OF(void) copy = {0};
+    if (src->size) {
+        if (ebm_vector_grow(dinput, einput, &copy, src->size, elem_size) != 0) {
+            return -1;
+        }
+        MEMCPY(copy.data, src->data, src->size * elem_size);
+        copy.size = src->size;
+    }
+    *dst = copy;
+    return 0;
+}
+/* a node of a format that holds itself: DecoderInput.allocate, or in an encode one element of EncoderInput.reserve.
+   free_input->deallocate frees both: without it an encode makes no node (-2, reported) */
+static inline int ebm_allocate_node(DecoderInput* dinput, EncoderInput* einput, void** node, size_t size) {
+    *node = NULL;
+    if (dinput) {
+        *node = dinput->allocate ? dinput->allocate(dinput, size) : NULL;
+        return *node ? 0 : -1;
+    }
+    if (!einput) {
+        return -1;
+    }
+    if (!einput->free_input || !einput->free_input->deallocate) {
+        EncoderInput* input = einput;
+        EBM_ENCODE_ERROR(EBM_ERROR_UNSPECIFIED, "EncoderInput.free_input has no deallocate to free a node that a copy makes", input->offset, 0);
+        return -2;
+    }
+    VECTOR_OF(void) block = {0};
+    if (!einput->reserve || einput->reserve(einput, &block, 1, size) != 0 || block.capacity < 1) {
+        ebm_vector_free(NULL, einput, &block, size);
+        return -1;
+    }
+    *node = block.data;
+    return 0;
+}
+static inline void ebm_deallocate_node(DecoderInput* dinput, EncoderInput* einput, void* node) {
+    FreeFunctionInput* free_input = dinput ? dinput->free_input : einput ? einput->free_input : NULL;
+    if (free_input && free_input->deallocate) {
+        free_input->deallocate(free_input, node);
+    }
+}
+static inline int ebm_vector_append(DecoderInput* dinput, EncoderInput* einput, VECTOR_OF(void)* vector, const void* elem, size_t elem_size, const char* type) {
+    if (dinput) {
+        /* a view (capacity 0) is not grown by append: it gets a block of its own first */
+        if (vector->capacity == 0 && vector->data && ebm_vector_grow(dinput, einput, vector, vector->size, elem_size) != 0) {
+            return -1;
+        }
+        return dinput->append ? dinput->append(dinput, vector, elem, elem_size, type) : -1;
+    }
+    if (vector->size >= vector->capacity || (vector->capacity == 0 && vector->data)) {
+        size_t size = vector->size < 2 ? 4 : vector->size * 2;
+        if (size <= vector->size || ebm_vector_grow(dinput, einput, vector, size, elem_size) != 0) {
+            return -1;
+        }
+    }
+    MEMCPY((char*)vector->data + vector->size * elem_size, elem, elem_size);
+    vector->size++;
+    return 0;
 }
 #endif
 )"[1]);
@@ -1415,6 +1548,7 @@ static inline int ebm_is_zero(const void* p, size_t size) {
                 insert_user_include();
             }
             ctx.config().forward_decl = false;
+            MAYBE_VOID(copy_functions, ebm2c::write_copy_functions(ctx, w));
             MAYBE_VOID(def, foreach_function());
         }
         // the getters and setters for unictest (accessor_collect.hpp), after they are written. An

@@ -58,6 +58,10 @@ def write_part(config_path: str, part: str, out_dir: pl.Path) -> str:
 parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
 parser.add_argument("-c", "--config", default="test/unictest.json")
 parser.add_argument("--part")
+# The directories of the tests that passed, and of a runner and a source whose tests all passed (the
+# generated code, the built programs), are removed as the run goes (unictest --prune-passed): a run
+# of many sources would otherwise keep all of them to the end. --keep-passed keeps them.
+parser.add_argument("--keep-passed", action="store_true")
 args, unictest_args = parser.parse_known_args()
 if args.part:
     args.config = write_part(args.config, args.part, pl.Path("save/unictest_part") / args.part.replace("/", "_of_"))
@@ -72,6 +76,7 @@ try:
             "--clean-tmp",
             "--shorter-path",
         ]
+        + ([] if args.keep_passed or "--prune-passed" in unictest_args else ["--prune-passed"])
         + unictest_args,
         stdout=sys.stdout,
         stderr=sys.stderr,

@@ -68,10 +68,16 @@ DEFINE_VISITOR(Statement_APPEND) {
             return after_statements_of_value(ctx, Result(std::move(w)));
         }
     }
-    auto write_append = [&](CodeWriter& w, std::string_view elem) {
+    // outside a decode (a function that allocates, an encode) the DecoderInput may not be there
+    const bool outside_decode = !ctx.config().on_destructor_generation() && ctx.config().allocator_args != "input, NULL";
+    auto write_append = [&](CodeWriter& w, std::string_view elem) -> expected<void> {
+        if (outside_decode) {
+            MAYBE_VOID(allocator, ebm2c::check_allocator(ctx, "an append"));
+            return ebm2c::write_allocation(ctx, w, std::format("ebm_vector_append({}, (VECTOR_OF(void)*)(void*)&{}, &{}, sizeof({}), \"{}\")", ctx.config().allocator_args, base.to_string(), elem, elem, typ_str.to_string()));
+        }
         if (cleanup.empty()) {
             w.writeln("VECTOR_APPEND(", base.to_writer(), ", ", elem, ",\"", typ_str.to_writer(), "\");");
-            return;
+            return {};
         }
         w.writeln("{");
         {
@@ -86,11 +92,12 @@ DEFINE_VISITOR(Statement_APPEND) {
             w.writeln("}");
         }
         w.writeln("}");
+        return {};
     };
     CodeWriter w;
     if (ctx.is(ebm::ExpressionKind::IDENTIFIER, ctx.value) || ctx.is(ebm::ExpressionKind::MEMBER_ACCESS, ctx.value) ||
         ctx.is(ebm::ExpressionKind::INDEX_ACCESS, ctx.value)) {
-        write_append(w, val.to_string());
+        MAYBE_VOID(appended, write_append(w, val.to_string()));
         return after_statements_of_value(ctx, Result(std::move(w)));
     }
     // VECTOR_APPEND takes the address and the size of the element: a value that is not a
@@ -99,7 +106,7 @@ DEFINE_VISITOR(Statement_APPEND) {
     {
         auto scope = w.indent_scope();
         w.writeln(typ_str.to_writer(), " ebm_append_value = ", val.to_writer(), ";");
-        write_append(w, "ebm_append_value");
+        MAYBE_VOID(appended, write_append(w, "ebm_append_value"));
     }
     w.writeln("}");
     return after_statements_of_value(ctx, Result(std::move(w)));

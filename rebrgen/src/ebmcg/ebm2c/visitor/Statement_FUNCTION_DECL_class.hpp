@@ -109,6 +109,12 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         func_prefix = func_name_ident + "_";
         params.write(ident, "* self");
     }
+    // a function that allocates (a copy, an append) gets its memory from the input of the decode or the encode
+    const bool allocates = !ctx.config().on_destructor_generation() && ctx.config().allocating_functions &&
+                           ctx.config().allocating_functions->contains(get_id(ctx.item_id));
+    if (allocates) {
+        params.write(params.empty() ? "" : ", ", "DecoderInput* dinput, EncoderInput* einput");
+    }
     for (const auto& param_ref : ctx.func_decl.params.container) {
         MAYBE(param, ctx.visit(param_ref));
         if (!params.empty()) {
@@ -181,7 +187,7 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
 
     MAYBE(ret_type, ctx.visit(ctx.func_decl.return_type));
 
-    if (ctx.func_decl.attribute.can_fail()) {
+    if (ctx.func_decl.attribute.can_fail() || allocates) {
         if (!ctx.is(ebm::TypeKind::VOID, ctx.func_decl.return_type)) {
             if (!params.empty()) {
                 params.write(", ");
@@ -189,7 +195,12 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
             params.write(ret_type.to_writer(), "* ebm_result");
         }
         ret_type = CODE("int");
-        write_fail_reason(ctx, w);
+        if (ctx.func_decl.attribute.can_fail()) {
+            write_fail_reason(ctx, w);
+        }
+        if (allocates && ctx.config().forward_decl) {
+            w.writeln("/* allocates: give the DecoderInput of a decode or the EncoderInput of an encode, and NULL for the other (both: the DecoderInput is used). Returns 0, -1: failed, -2: an allocation failed (reported to the input) */");
+        }
     }
 
     MAYBE_VOID(claimed, claim_function_name(ctx, func_prefix + std::string(name)));
@@ -217,8 +228,15 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         auto scope = w.indent_scope();
         ctx.config().is_on_encode_decode = !ctx.config().on_destructor_generation() &&
                                            (ctx.func_decl.kind == ebm::FunctionKind::ENCODE || ctx.func_decl.kind == ebm::FunctionKind::DECODE);
-        ctx.config().in_failing_function = ctx.func_decl.attribute.can_fail();
+        ctx.config().in_failing_function = ctx.func_decl.attribute.can_fail() || allocates;
         ctx.config().in_encode = ctx.func_decl.kind == ebm::FunctionKind::ENCODE;
+        ctx.config().in_allocating_function = allocates;
+        ctx.config().current_function = ctx.item_id;
+        ctx.config().allocator_args = ctx.config().on_destructor_generation()          ? ""
+                                      : allocates                                      ? "dinput, einput"
+                                      : ctx.func_decl.kind == ebm::FunctionKind::DECODE ? "input, NULL"
+                                      : ctx.func_decl.kind == ebm::FunctionKind::ENCODE ? "NULL, input"
+                                                                                        : "";
         if (ctx.config().is_on_encode_decode) {
             w.writeln("EBM_FUNCTION_PROLOGUE();");
         }
@@ -259,9 +277,80 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
         if (ctx.func_decl.kind != ebm::FunctionKind::DECODE) {
             ctx.config().function_without_allocator = ctx.item_id;
         }
-        MAYBE(body, ctx.visit(ctx.func_decl.body));
-        w.write(body.to_writer());
+        // the owned variables of the function: the parameters that it copies first, then those of its blocks
+        ctx.config().owned_scopes.clear();
+        ctx.config().owned_scopes_of_function = 0;
+        ctx.config().hoisted_variables.clear();
+        ctx.config().hoisted_in_function.clear();
+        ctx.config().owned_scopes.push_back({.block = get_id(ctx.func_decl.body)});
+        MAYBE_VOID(copied, ebm2c::copy_parameters(ctx, w));
+        // they are copied here, not by the default hook (Statement_dispatch_after) at the start of the body
+        std::optional<std::vector<ebm::StatementRef>> copied_parameters;
+        if (auto& copies = ctx.config().value_copies) {
+            if (auto found = copies->parameters.find(get_id(ctx.func_decl.body)); found != copies->parameters.end()) {
+                copied_parameters = std::move(found->second);
+                copies->parameters.erase(found);
+            }
+        }
+        auto body = ctx.visit(ctx.func_decl.body);
+        if (copied_parameters) {
+            ctx.config().value_copies->parameters[get_id(ctx.func_decl.body)] = std::move(*copied_parameters);
+        }
+        if (!body) {
+            return unexpect_error(std::move(body.error()));
+        }
+        w.write(body->to_writer());
+        if (!ebm2c::ends_with_return(ctx, ctx.func_decl.body)) {
+            for (auto& line : ebm2c::owned_frees(ctx, 0)) {
+                w.writeln(line);
+            }
+        }
+        ctx.config().owned_scopes.clear();
     }
     w.writeln(ctx.config().end_block);
+    // An encode or a decode with variables that own their values (Visitor_before.hpp: HoistedVariable): the body
+    // is `<name>_owning`, which has them in `struct <name>_owned`, and the function of the name calls it and
+    // frees them, whether it failed or not
+    if (auto hoisted = std::exchange(ctx.config().hoisted_variables, {}); !hoisted.empty()) {
+        const auto function = func_prefix + std::string(name);
+        const auto owned_type = std::format("struct {}_owned", function);
+        const auto params_ = params.to_string();
+        const auto signature = std::format("{} {}({})", ret_type.to_string(), function, params_);
+        auto text = w.to_string();
+        const auto at = text.find(signature);
+        if (at == std::string::npos) {
+            return unexpect_error("{}: the signature of {} is not found to rename it", ctx.visitor.program_name, function);
+        }
+        text.replace(at, signature.size(), std::format("static {} {}_owning({}{}{}* ebm_owned)", ret_type.to_string(), function, params_, params_.empty() ? "" : ", ", owned_type));
+        std::string arguments;
+        for (auto param : std::views::split(params_, std::string_view(", "))) {
+            std::string_view p(param.begin(), param.end());
+            auto name_at = p.find_last_of(" *");
+            arguments += std::string(arguments.empty() ? "" : ", ") + std::string(name_at == std::string_view::npos ? p : p.substr(name_at + 1));
+        }
+        CodeWriter out;
+        out.writeln(owned_type, " {");
+        {
+            auto scope = out.indent_scope();
+            for (auto& variable : hoisted) {
+                out.writeln(variable.declaration, ";");
+            }
+        }
+        out.writeln("};");
+        out.write(text);
+        out.writeln(inline_prefix, signature, " {");
+        {
+            auto scope = out.indent_scope();
+            out.writeln(owned_type, " ebm_owned;");
+            out.writeln("MEMSET(&ebm_owned, 0, sizeof(ebm_owned));");
+            out.writeln(ret_type.to_string(), " ebm_returned = ", function, "_owning(", arguments, arguments.empty() ? "" : ", ", "&ebm_owned);");
+            for (auto& variable : hoisted) {
+                out.writeln(variable.free);
+            }
+            out.writeln("return ebm_returned;");
+        }
+        out.writeln("}");
+        return out;
+    }
     return w;
 }

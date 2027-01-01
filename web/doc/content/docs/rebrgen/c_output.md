@@ -343,6 +343,41 @@ static uint8_t* take_payload(Frame* frame, FreeFunctionInput* free_input, size_t
 - setter の型は field の型の中で一番大きい物(`ExtendedPayloadLength` は `uint64_t`)。選ばれた arm の型に入らない値
   (`PayloadLength` が 126 の時の 70000)では setter は `false` を返し、何も変えない(arm も選ばない)。
 
+## 配列と format の写し (`a = b`)
+
+`.bgn` の `a = b` は配列と format を写す。C の `=` は vector や pointer の memory を写さないので、生成された code は
+後で変えられる値だけを自分で写す(どれを写すかは `rebrgen/src/ebmcodegen/stub/value_copy.hpp` が決める)。
+変えられない値は写さず、今までと同じ code になる(`example/` の format には写しは無い)。
+
+- 写しの memory は入力の handler が作る: decode の中では `DecoderInput` の `reserve`(vector)と `allocate`(自分を持つ format の node)、
+  encode の中では `EncoderInput.reserve`(node は `sizeof(struct)` の要素 1 つ)。解放は同じ入力の `free_input` の
+  `free` と `deallocate`。写しの vector は `capacity` が 0 でないので、struct に入った物は `<format>_free()` が解放する。
+- encode で自分を持つ format を写す時は、`free_input->deallocate` が `reserve` の block も解放できる事。
+  `deallocate` が NULL なら node を作らずに失敗する(文は `EncoderInput.free_input has no deallocate to free a node that a copy makes`)。
+- decode の後で変えられる byte の vector(入力を指す view)は、読んだ所で写す。入力の buffer は変わらない。
+- 写しや append をする `.bgn` の `fn`(呼ぶ先を通してでも)は、C では形が変わる:
+
+| | 前 | 後 |
+|---|---|---|
+| 形 | `uint8_t LocalAppend_f(LocalAppend* self)` | `int LocalAppend_f(LocalAppend* self, DecoderInput* dinput, EncoderInput* einput, uint8_t* ebm_result)` |
+| 結果 | 戻り値 | `*ebm_result` |
+| 戻り値 | | 0: 成功、-1: 失敗(`.bgn` の検査。理由は呼んだ側が知らせる)、-2: 確保の失敗(関数が入力に `<Format>.<fn>: allocation failed` を知らせた) |
+
+  decode の中から呼ぶ時は `DecoderInput` を、encode の中からは `EncoderInput` を渡し、他方は NULL にする(宣言の前の comment にも書いてある)。
+  両方渡すと `dinput` を使う。使う方の handler(`reserve`、decode の append は `append`)が NULL なら、何も確保せずに失敗する
+  (両方 NULL なら知らせる先も無い)。写しも append もしない `fn` の形は変わらない。
+- `<format>_free()` は写しをする `fn` を呼ばない(`a == f()` の検査は飛ばす)。
+- 写しを持つ変数と field は、別の値を代入される時に前の値を解放する。そこで C では、解放される値を共有する物も写しになり、
+  写しを持つ変数への代入は(宣言も、どの分岐の代入も)写しになる。2 つが 1 つの memory を解放する事は無い。
+- vector を持つ format を丸ごと代入すると、中の vector も写す(`ebm_copy_<Format>`)。vector が後で変わる時と、
+  memory を持つ時(写し、append、decode の中の `input.map()`、decode の中で読んだ後に変える field)がそうである。
+  写さない(C の struct の代入になる)のは、どちらも入力を指す view で何も変わらない時だけで、違いは見えない。
+- 写しや append をする `fn` の呼び出しは、その式の文の前で行う。`&&`、`||`、`? :` の評価されない側と、前の条件が成り立った
+  `elif` の条件では呼ばない(`if` の中で呼ぶ)。loop の条件で呼ぶと生成時の error になる(loop の中で変数に取って `break` する)。
+- format の変数(`x := d` の後で `x` を変える)が写しを持つ encode と decode は、その変数を `struct <関数名>_owned` に持つ。
+  `<関数名>` はそれを作って本体 `static int <関数名>_owning(...)` を呼び、失敗しても(入力が途中で終わっても)写しを解放する。
+  呼ぶ側から見た形は変わらない。
+
 ## encode の例
 
 `example/websocket.bgn` の `Frame` で、長さ 300 の mask した binary の frame を書く。長さは 3 つの形のどれかを自分で選ぶ。

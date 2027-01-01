@@ -2,6 +2,7 @@
 #pragma once
 #include "ast.h"
 #include "traverse.h"
+#include "tool/extract_config.h"
 #include <unordered_map>
 #include <json/json_export.h>
 #include <json/iterator.h>
@@ -618,6 +619,43 @@ namespace brgen::ast {
             return {};
         }
 
+        // FieldArgument::sub_byte_expr is not in the JSON (sdebugf_internal). Without it a field
+        // `x :T(input = data)` would be read from the input after data, so it is made again from the
+        // arguments, by the function that the type analysis uses. What is not understood is an error.
+        result<void> restore_input_source() {
+            for (auto& node : nodes) {
+                auto args = as<FieldArgument>(node);
+                if (!args) {
+                    continue;
+                }
+                if (args->raw_arguments && args->collected_arguments.empty()) {
+                    return unexpect(error(args->loc, "field argument has raw_arguments but no collected_arguments"));
+                }
+                for (auto& weak_arg : args->collected_arguments) {
+                    auto arg = weak_arg.lock();
+                    if (!arg) {
+                        return unexpect(error(args->loc, "collected_arguments has null"));
+                    }
+                    auto conf = tool::extract_config(arg, tool::ExtractMode::assign);
+                    if (!conf || conf->name != "input") {
+                        continue;
+                    }
+                    if (!conf->arguments[0]) {
+                        return unexpect(error(arg->loc, "input = ... has no right side"));
+                    }
+                    if (auto source = tool::extract_input_source(arg)) {
+                        args->sub_byte_expr = std::move(source);
+                        continue;
+                    }
+                    auto call = tool::extract_config(conf->arguments[0], tool::ExtractMode::call);
+                    if (!tool::is_input_map(conf->arguments[0]) && !(call && call->name == "input.subrange")) {
+                        return unexpect(error(arg->loc, "input = ... is not input.subrange(...), input.map(...) or an expression of bytes"));
+                    }
+                }
+            }
+            return {};
+        }
+
         result<void> parse_nodes(const JSON& node_s) {
             for (auto& node : futils::json::as_array(node_s)) {
                 auto result = parse_single_node(node);
@@ -660,6 +698,11 @@ namespace brgen::ast {
             }
 
             res = link_nodes(**node_s);
+            if (!res) {
+                return res & empty_node;
+            }
+
+            res = restore_input_source();
             if (!res) {
                 return res & empty_node;
             }

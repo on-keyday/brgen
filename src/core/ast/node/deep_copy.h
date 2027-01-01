@@ -610,6 +610,7 @@ namespace brgen::ast {
         }
         new_node->alignment = deep_copy(node->alignment, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
         new_node->alignment_value = node->alignment_value;
+        new_node->sub_byte_expr = deep_copy(node->sub_byte_expr, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
         new_node->sub_byte_length = deep_copy(node->sub_byte_length, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
         new_node->sub_byte_begin = deep_copy(node->sub_byte_begin, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
         new_node->peek = deep_copy(node->peek, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<Subst>(subst));
@@ -3385,6 +3386,10 @@ namespace brgen::ast {
         }
         if (a->alignment_value != b->alignment_value) {
             trace(a->alignment_value, b->alignment_value, "FieldArgument::alignment_value", -1);
+            return false;
+        }
+        if (!deep_equal(a->sub_byte_expr, b->sub_byte_expr, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<BackTracer>(trace))) {
+            trace(a->sub_byte_expr, b->sub_byte_expr, "FieldArgument::sub_byte_expr", -1);
             return false;
         }
         if (!deep_equal(a->sub_byte_length, b->sub_byte_length, std::forward<NodeM>(node_map), std::forward<ScopeM>(scope_map), std::forward<BackTracer>(trace))) {

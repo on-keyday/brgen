@@ -124,7 +124,7 @@ offset (`at offset 13`) と値 (`(prefix = 1)`、`4 does not fit`) は、まだ�
 
 - 「足りない」の定めは下の「範囲の中の不足は…」の節。Go の読む所は常に「足りない」を作り (`short_input_kind`、ebm2go の includes.hpp)、範囲の境目でその中から返った error を変える:
   - 型の method `BgnInvalidIfShort() bool`: 「足りない」を「誤り」にし、包んだ `io.ErrUnexpectedEOF` を外す (文、道、offset は残る。変えた後は `errors.Is(err, io.ErrUnexpectedEOF)` が偽)。公開の method なので、import した別の package の format の error も `errors.As` で取り出して変えられる。
-  - 範囲の byte そのものが無い error (`subrange(n)` の n byte が無い) は印 (`keep`) を持ち、変わらない。`subrange(n, off)` の外れは、file ごとでない helper (`brgenWholeBytes`) が返すので、型でなく `fmt.Errorf("...: %w", io.ErrUnexpectedEOF)` で、境目の変換は効かない (「足りない」のまま)。
+  - 変えるのは、終わりの決まった範囲を出る所だけ (`Statement_SUB_BYTE_RANGE`)。範囲の中の読みを関数 1 つで囲み、そこから返った error に使う。`io.LimitedReader` の範囲は、残り `N` が 0 より大きければ入力の方が先に終わったので、変えない。範囲の byte そのものが無い error は囲みの外にあるので、その範囲では変わらない。それを囲む外側の範囲の終わりも決まっていれば、そこで「誤り」になる。`subrange(n, off)` の外れは、file ごとでない helper (`brgenWholeBytes`) が型の無い `fmt.Errorf("...: %w", io.ErrUnexpectedEOF)` で返すので、どの範囲でも変わらない。入力全体の終わりまでの範囲 (`subrange(.., off)`) の中の「足りない」は、出る所で `wholeInputErrorOfX` に包む。その `BgnInvalidIfShort` は何もしないので、外側の範囲でも変わらない。
   - file ごとの関数: `newErrorOfX` (作る)、`shortOfX` (reader の `io.ErrUnexpectedEOF` を道つきの「足りない」にする。何も読む前の `io.EOF` はそのまま)、`invalidIfShortOfX` (境目で使う `errors.As` + `BgnInvalidIfShort`)。
 - 試験: `test/go_errors/run.py` (CI の checks の generate)。dns、websocket、elf、pcap を 1 つの package に置き、利用者の interface 1 つで種類、道、条件、文、`errors.Is` を見る。
 - 決まった名前の helper (`brgenF16ToFloat32` など) が 2 つの file で重なる今の穴は、この ADR の外だが、同じ工夫 (file ごとの名前) で直せる。
@@ -158,6 +158,9 @@ EBM に足す物:
 
 - 型・enum で分けられる: Go (上の形)、Rust (`Error` enum に `ShortInput` などを足す。今は `DecodeError(_, io::Error)` の UnexpectedEof が「足りない」)、Zig (error set の名前を 5 つに)、C++ (`futils::error::Error` の category でなく、種類を持つ error を足す)。
 - 例外の言語 (Java、C#、Kotlin、Swift、Dart、Scala、TS、PHP): 今の 1 つの class (`BgnError` など) に `kind` の field を足す。class を増やさない (cross_language の driver が class で「生成 code の検査か、落ちたか」を分けている)。
+  - Java: `BgnError` に `kind()`、`path()`、`offset()`、`needed()`。offset は一番外の入力の先頭から数える。`input = data` の中も、
+    data を読んだ位置から数える。検査の失敗では、その前の最後の読み取りの始まり。encode では -1 (分からない)。文の最後に
+    `(at offset N)` を付ける。種類と位置は、範囲の境目と decode / encode の出口の `catch` で決める。
 - Python と Ruby: 今「足りない」は `EOFError`、他は `Exception` / `RuntimeError`。この分け方は残し、文を変える。
 - C と LLVM: 下で分ける。
 
@@ -247,7 +250,10 @@ EBM に足す物:
 |---|---|---|
 | python、ruby、zig | 範囲の reader を別の型にし、不足の error を reader の型で決める | `Exception`、`RuntimeError`、`error.ValidationFailed` |
 | rust、rattle | 範囲の中を closure (async は async block) で受け、境目で種類を変える。async の reader と slice の decode には、error を変えられる reader の型が無い | `DecodeError(場所, InvalidData)`、`ArrayLengthMismatch` |
+| go | 範囲の中を関数で囲み、境目で `BgnInvalidIfShort` を呼ぶ (上の「Go の形」) | `BgnKind()` が `invalid` |
+| elixir | 範囲の中を fn で囲み (`Runtime.within`)、境目で種類を変える。入力全体の終わりでの不足は内部の種類 `:end_of_input` にし、外の範囲は変えず、公開の `decode` が `:short_input` にする。`off` が入力の終わりより先の `subrange(.., off)` も「足りない」 | `kind` が `:invalid` |
 | wuffs | 読む前に範囲の残りを見る。範囲の外の byte を待って中断しない | `#validation failed` |
+| java | 範囲の中を `try` で受け、境目で種類を変える。通常の道では何もしない | `BgnError.Kind.INVALID` |
 
 試験は `test/range_short` (どちらの種類になるか) と `failing_reader.py` (読み手の失敗)。
 

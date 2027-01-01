@@ -162,6 +162,17 @@ namespace brgen::middle {
             return ast::BitAlignment(new_align % futils::bit_per_byte);
         }
 
+        // a format that refers to itself: its size is asked for before it is known
+        bool is_not_analyzed_yet(const std::shared_ptr<ast::Type>& type) {
+            if (auto arr = ast::as<ast::ArrayType>(type)) {
+                return is_not_analyzed_yet(arr->element_type);
+            }
+            if (auto ident = ast::as<ast::IdentType>(type)) {
+                return is_not_analyzed_yet(ident->base.lock());
+            }
+            return ast::as<ast::StructType>(type) && type->bit_alignment == ast::BitAlignment::not_target;
+        }
+
         void analyze_forward_bit_alignment_and_size(ast::StructType* t) {
             ast::BitAlignment alignment = ast::BitAlignment::byte_aligned;
             std::optional<size_t> bit_size = 0;
@@ -176,6 +187,9 @@ namespace brgen::middle {
                     if (field->field_type->bit_alignment == ast::BitAlignment::not_target) {
                         field->bit_alignment = ast::BitAlignment::not_target;
                         field->eventual_bit_alignment = ast::BitAlignment::not_target;
+                        if (!ignore_on_follow_analysis(field) && is_not_analyzed_yet(field->field_type)) {
+                            bit_size = std::nullopt;  // not 0
+                        }
                         continue;
                     }
 
@@ -344,11 +358,17 @@ namespace brgen::middle {
         void set_struct_bit_alignment(ast::StructType* t) {
             analyze_forward_bit_alignment_and_size(t);
             analyze_backward_size_and_follow(t);
+            // what its own decode and encode read and write is not the sum of the fields
+            if (auto fmt = ast::as<ast::Format>(t->base.lock()); fmt && (!fmt->decode_fn.expired() || !fmt->encode_fn.expired())) {
+                t->bit_size = std::nullopt;
+            }
         }
 
         void set_struct_union_bit_alignment(ast::StructUnionType* u) {
             ast::BitAlignment alignment = ast::BitAlignment::not_target;
+            // the size that all of the branches have; 0 if none of them has a field
             std::optional<size_t> bit_size = 0;
+            bool first = true;
             for (auto& f : u->structs) {
                 if (f->bit_alignment == ast::BitAlignment::not_target) {
                     continue;
@@ -361,13 +381,12 @@ namespace brgen::middle {
                 if (alignment == ast::BitAlignment::not_target) {
                     alignment = f->bit_alignment;
                 }
-                if (bit_size == 0) {
+                if (first) {
                     bit_size = f->bit_size;
+                    first = false;
                 }
-                else if (bit_size) {
-                    if (bit_size != f->bit_size) {
-                        bit_size = std::nullopt;
-                    }
+                else if (bit_size != f->bit_size) {
+                    bit_size = std::nullopt;
                 }
                 // if f->bit_size == 0, any of alignment is suitable for union
                 if (alignment != f->bit_alignment && f->bit_size != 0) {
@@ -376,9 +395,11 @@ namespace brgen::middle {
                     break;
                 }
             }
-            if (u->exhaustive && bit_size) {
-                u->bit_size = bit_size;
+            // without a branch for every case nothing is read in the cases that are left
+            if (bit_size && !u->exhaustive && *bit_size != 0) {
+                bit_size = std::nullopt;
             }
+            u->bit_size = bit_size;
             u->bit_alignment = alignment;
         }
 
@@ -484,20 +505,20 @@ namespace brgen::middle {
                     // not a target
                     u->bit_alignment = ast::BitAlignment::not_target;
                     std::optional<size_t> size = 0;
+                    bool first = true;
                     // estimate bit size
                     for (auto& c : u->candidates) {
                         auto f = c->field.lock();
                         if (!f) {
                             continue;
                         }
-                        if (size == 0) {
+                        if (first) {
                             size = f->field_type->bit_size;
+                            first = false;
                         }
-                        else if (size) {
-                            if (size != f->field_type->bit_size) {
-                                size = std::nullopt;
-                                break;
-                            }
+                        else if (size != f->field_type->bit_size) {
+                            size = std::nullopt;
+                            break;
                         }
                     }
                     u->bit_size = size;

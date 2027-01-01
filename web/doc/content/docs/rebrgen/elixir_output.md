@@ -86,7 +86,7 @@ format Message:
 | `kind` | 意味 |
 |---|---|
 | `:short_input` | 入力が終わった。続きが届けば decode できるかもしれない |
-| `:invalid` | 入力が誤り。続きを足しても直らない。長さの決まった範囲 (`input.subrange(n)`) の中で足りない時もこれ |
+| `:invalid` | 入力が誤り。続きを足しても直らない。長さの決まった範囲 (`input.subrange(n)`) の中で足りない時もこれ。`input.subrange(n, offset)` と `input.subrange(.., offset)` は入力全体から読むので、入力の終わりで足りなければ、範囲の中でも `:short_input` |
 | `:value` | encode できない値 |
 | `:short_output` | 書く先が足りない。Elixir では出ない (他の言語と揃えるための名前) |
 | `:unsupported` | 生成した code ができない事 |

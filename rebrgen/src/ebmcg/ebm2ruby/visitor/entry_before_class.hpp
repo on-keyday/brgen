@@ -418,11 +418,32 @@ DEFINE_VISITOR(entry_before) {
         data << part
     end
     if data.bytesize != size
-        raise EOFError, "unexpected EOF: need #{size} bytes but got #{data.bytesize}"
+)");
+        ctx.config().has_fixed_range = reads_fixed_range(ctx);
+        if (ctx.config().has_fixed_range) {
+            w.write_unformatted(R"(        raise _bgn_shortage(stream, "need #{size} bytes but got #{data.bytesize}")
+    end
+    return data
+end
+
+# The bytes of a range whose end is known.
+class BgnRange < StringIO
+end
+
+# EOFError: more input can help. In a range with too few bytes it does not.
+def _bgn_shortage(stream, message)
+    return RuntimeError.new("the range ends early: #{message}") if stream.is_a?(BgnRange)
+    return EOFError.new("unexpected EOF: #{message}")
+end
+)");
+        }
+        else {
+            w.write_unformatted(R"(        raise EOFError, "unexpected EOF: need #{size} bytes but got #{data.bytesize}"
     end
     return data
 end
 )");
+        }
         w.writeln();
         CodeWriter body;
         for (auto& stmt_ref : ctx.block.container) {
@@ -674,7 +695,12 @@ end
         }
         else {
             // without this, elements would be read past the end of the input forever
-            w.writeln("raise EOFError, \"the input ends in front of a terminator\" if ", target.to_writer(), ".length < ", size_str);
+            if (ctx.config().has_fixed_range) {
+                w.writeln("raise _bgn_shortage(", io_, ", \"no terminator\") if ", target.to_writer(), ".length < ", size_str);
+            }
+            else {
+                w.writeln("raise EOFError, \"the input ends in front of a terminator\" if ", target.to_writer(), ".length < ", size_str);
+            }
             // A peek takes nothing. StringIO#ungetbyte writes into the string, which can be
             // frozen; IO#seek drops what is buffered even if it fails, as on a pipe.
             w.writeln("if ", io_, ".is_a?(StringIO)");
@@ -729,7 +755,7 @@ end
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         w.writeln(io_, "_offset = ", offset.to_writer());
-        w.writeln(io_, " = StringIO.new(_bgn_read_at(runtime_state.whole_input, ", io_, "_offset", length ? CODE(", ", length->to_writer()) : CODE(""), ").b)");
+        w.writeln(io_, " = ", range_reader(ctx), ".new(_bgn_read_at(runtime_state.whole_input, ", io_, "_offset", length ? CODE(", ", length->to_writer()) : CODE(""), ").b)");
         w.writeln(io_, "_start = runtime_state.offset");
         w.writeln("runtime_state.offset = ", io_, "_offset");
         w.write(do_io.to_writer());
@@ -741,7 +767,7 @@ end
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-            w.writeln(io_, " = StringIO.new(", bytes.to_writer(), ".pack(\"C*\"))");
+            w.writeln(io_, " = ", range_reader(ctx), ".new(", bytes.to_writer(), ".pack(\"C*\"))");
             w.write(do_io.to_writer());
         }
         else {
@@ -755,7 +781,7 @@ end
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-            w.writeln(io_, " = StringIO.new(_bgn_read_exact(", parent_io_, ", ", length_str.to_writer(), ").b)");
+            w.writeln(io_, " = ", range_reader(ctx), ".new(_bgn_read_exact(", parent_io_, ", ", length_str.to_writer(), ").b)");
         }
         else {
             w.writeln(io_, " = StringIO.new");

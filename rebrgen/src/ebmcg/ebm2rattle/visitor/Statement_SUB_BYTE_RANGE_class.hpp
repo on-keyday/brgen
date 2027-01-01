@@ -57,7 +57,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
                 w.writeln("let ", io, ": &[u8] = &", place, "[..];");
             }
             begin_window();
-            w.write(do_io.to_writer());
+            ebm2rust::write_range_io(ctx, w, range, do_io.to_writer(), false);
         }
         else {
             w.writeln("let mut ", io, ": Vec<u8> = Vec::new();");
@@ -81,7 +81,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         begin_window();
         w.writeln("let ", runtime_start, " = runtime_state.offset;");
         w.writeln("runtime_state.offset = ", io, "_at as usize;");
-        w.write(do_io.to_writer());
+        ebm2rust::write_range_io(ctx, w, range, do_io.to_writer(), false);
         w.writeln("runtime_state.offset = ", runtime_start, ";");
         return w;
     }
@@ -100,7 +100,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         if (track_offset) {
             w.writeln("let ", runtime_start, " = runtime_state.offset;");
         }
-        w.write(do_io.to_writer());
+        ebm2rust::write_range_io(ctx, w, range, do_io.to_writer(), false);
         if (track_offset) {
             w.writeln("runtime_state.offset = ", runtime_start, " + ", io, "_size;");
         }

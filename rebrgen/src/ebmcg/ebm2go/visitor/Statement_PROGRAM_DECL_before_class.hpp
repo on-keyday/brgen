@@ -256,6 +256,10 @@ func (r *brgenWholeReader) at(offset uint64, length int64) ([]byte, error) {
 	} else if end := offset + uint64(length); end >= offset {
 		err = r.fill(end)
 	}
+	if err == io.ErrUnexpectedEOF {
+		// source says that more was to come: a short input, also inside a range
+		return nil, fmt.Errorf("input ends: %w", err)
+	}
 	if err != nil && err != io.EOF {
 		return nil, err
 	}

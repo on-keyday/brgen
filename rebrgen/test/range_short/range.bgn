@@ -1,0 +1,59 @@
+# The ways an input can be too short, for test/range_short/run.py.
+config.export("Top", "Sub", "Dyn", "List", "Nest", "Rest", "Tail", "Check", "Term")
+
+format Pair:
+    a :u16
+    b :u16
+
+format Counted:
+    n :u8
+    d :[n]u8
+
+# no range
+format Top:
+    p :Pair
+
+# a format of fixed size in a range of known length
+format Sub:
+    n :u8
+    p :Pair(input = input.subrange(n))
+
+# a length inside of the range that is more than the range has
+format Dyn:
+    n :u8
+    c :Counted(input = input.subrange(n))
+
+# elements up to the end of a range of known length
+format List:
+    n :u8
+    l :[..]Pair(input = input.subrange(n))
+
+# a range in a range
+format Nest:
+    n :u8
+    s :Sub(input = input.subrange(n))
+
+# elements up to the end of the input
+format Rest:
+    n :u8
+    l :[..]Pair
+
+# elements up to a trailer: their end is counted from the end of the input
+format Tail:
+    n :u8
+    l :[..]Pair
+    crc :u16
+
+# wrong for another reason than the length
+format Check:
+    n :u8
+    m :u8(7)
+
+# a text with a terminator in a range of known length
+format TermText:
+    t :[..]u8
+    :"\0"
+
+format Term:
+    n :u8
+    t :TermText(input = input.subrange(n))

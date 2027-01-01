@@ -73,6 +73,10 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
             w.write(prologue.to_writer());
         }
         MAYBE(body, ctx.visit(ctx.func_decl.body));
+        if (ctx.config().function_body_wrapper) {
+            MAYBE(wrapped, ctx.config().function_body_wrapper(ctx, std::move(body)));
+            body = std::move(wrapped);
+        }
         w.write(body.to_writer());
     }
     w.writeln(ctx.config().end_block);

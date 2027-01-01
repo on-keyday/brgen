@@ -30,6 +30,11 @@ DEFINE_VISITOR(Statement_ASSIGNMENT_before) {
     if (ctx.config().on_destructor_generation() && is_from_bytes_value(ctx, ctx.value)) {
         return CodeWriter{};
     }
+    // nor does it store into an element (`d[0] = 9` of the encode): what it frees does not depend on it, and the
+    // element may be a byte of the input that was decoded (a view)
+    if (ctx.config().on_destructor_generation() && ctx.is(ebm::ExpressionKind::INDEX_ACCESS, ctx.target)) {
+        return CodeWriter{};
+    }
     if (auto value_id = ctx.get_field<"body.id">(ctx.value); value_id && !ctx.config().on_destructor_generation()) {
         auto& owned = ctx.config().from_bytes_owned;
         auto found = std::ranges::find_if(owned, [&](auto& o) { return o.variable == get_id(*value_id); });
@@ -42,6 +47,51 @@ DEFINE_VISITOR(Statement_ASSIGNMENT_before) {
             owned.erase(found);
             return w;
         }
+    }
+    // a copy (ebmcodegen/stub/value_copy.hpp): what the target had is freed (an owned variable, a field), and it takes the copy
+    MAYBE(copied, ebm2c::copies_value(ctx, ctx.item_id, ctx.value));
+    // the value is in a variable that frees it (ValueCopies::frees): the target gets a copy of its own, or
+    // both would free it. What shares the old value of the target was copied, as the free changes it
+    const bool frees = !ctx.config().on_destructor_generation() && ctx.config().value_copies &&
+                       ctx.config().value_copies->frees.contains(ebm2c::statement_key(ctx, ctx.item_id));
+    if (copied || frees) {
+        auto reads = ctx.add_writer();
+        MAYBE(target_str, ctx.visit(ctx.target));
+        MAYBE(value_str, ctx.visit(ctx.value));
+        MAYBE(type_ref, ctx.get_field<"type">(ctx.target));
+        MAYBE(type_str, ctx.visit(type_ref));
+        MAYBE(before, ctx.get_writer());
+        CodeWriter w;
+        w.write(std::move(before.get()));
+        auto target_ = target_str.to_string();
+        auto source = std::format("ebm_source{}", get_id(ctx.item_id));
+        auto copy = std::format("ebm_copy{}", get_id(ctx.item_id));
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            w.writeln(map_decl(type_str.to_string(), std::string(source)), " = ", value_str.to_writer(), ";");
+            w.writeln(map_decl(type_str.to_string(), std::string(copy)), ";");
+            MAYBE_VOID(copied_, ebm2c::write_copy(ctx, w, copy, source, type_ref));
+            std::optional<std::uint64_t> variable;
+            if (auto id = ctx.get_field<"body.id">(ctx.target); id && ctx.is(ebm::ExpressionKind::IDENTIFIER, ctx.target) &&
+                                                                ctx.is(ebm::StatementKind::VARIABLE_DECL, from_weak(*id))) {
+                variable = get_id(from_weak(*id));
+            }
+            // a variable of an encode or a decode in the struct of its wrapper owns what it has (HoistedVariable)
+            const bool hoisted = variable && ctx.config().hoisted_in_function.contains(ebm2c::statement_key(ctx, ebm::StatementRef{*variable}));
+            // a variable that does not own its value shares it with another one: that is not freed
+            if (!variable || hoisted || ebm2c::is_owned(ctx, *variable)) {
+                MAYBE(free, ebm2c::owned_free_line(ctx, target_, type_ref));
+                w.writeln(free);
+            }
+            w.writeln(target_, " = ", copy, ";");
+            if (variable && !hoisted && !ebm2c::is_owned(ctx, *variable)) {
+                MAYBE(free, ebm2c::owned_free_line(ctx, target_, type_ref));
+                ebm2c::add_owned(ctx, *variable, std::move(free));
+            }
+        }
+        w.writeln("}");
+        return w;
     }
     auto member = ctx.get_field<"member">(ctx.target);
     if (auto comp = get_composite_field(ctx, member)) {

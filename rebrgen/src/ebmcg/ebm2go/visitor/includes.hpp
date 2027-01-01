@@ -61,7 +61,7 @@ namespace ebm2go {
 
     // The kind of an input that ends too soon at a read. It is SHORT_INPUT here; where a range
     // of a known length ends, the generated code turns the error of its inside into INVALID with
-    // BgnInvalidIfShort (6f79b469), unless the bytes of the range itself are missing (keep).
+    // BgnInvalidIfShort (see Statement_SUB_BYTE_RANGE).
     inline ebm::ErrorKind short_input_kind() {
         return ebm::ErrorKind::SHORT_INPUT;
     }
@@ -101,7 +101,6 @@ namespace ebm2go {
         std::string what;           // a Go expression of type string
         std::string check;          // the condition, as text
         std::string wrapped = "";   // a Go expression of type error; empty: the one of the kind
-        bool keep = false;          // a short input that a range does not turn into INVALID
     };
 
     // A Go expression of type error. Falls back to errors.New when the file has no error type.
@@ -132,8 +131,8 @@ namespace ebm2go {
             }
         }
         // errorOfX -> newErrorOfX
-        return std::format("newE{}({}, {}, {}, {}, {}, {})", type.substr(1), go_quote(go_error_kind(args.kind)),
-                           go_quote(args.path), args.what, go_quote(args.check), wrapped, args.keep ? "true" : "false");
+        return std::format("newE{}({}, {}, {}, {}, {})", type.substr(1), go_quote(go_error_kind(args.kind)),
+                           go_quote(args.path), args.what, go_quote(args.check), wrapped);
     }
 
     // The path of an error (ADR 0074) for a statement, empty if it cannot be found.
@@ -159,7 +158,7 @@ namespace ebm2go {
         ctx.config().imports.insert("io");
         auto ctor = "newE" + type.substr(1);
         auto invalid_if_short = "invalidIfShort" + type.substr(std::string_view("error").size());
-        return std::format(R"(
+        auto decl = std::format(R"(
 // {0} is the error of the encode and decode of this file. It is not exported: look at
 // it through an interface of its methods, which holds for the errors of every generated file:
 //
@@ -175,11 +174,10 @@ type {0} struct {{
 	check   string
 	offset  int64
 	wrapped error
-	keep    bool
 }}
 
-func {1}(kind, path, what, check string, wrapped error, keep bool) error {{
-	return &{0}{{kind: kind, path: path, what: what, check: check, offset: -1, wrapped: wrapped, keep: keep}}
+func {1}(kind, path, what, check string, wrapped error) error {{
+	return &{0}{{kind: kind, path: path, what: what, check: check, offset: -1, wrapped: wrapped}}
 }}
 
 // Error is `<path>: <what>`, with the names of the .bgn.
@@ -210,10 +208,10 @@ func (e *{0}) BgnOffset() int64 {{ return e.offset }}
 
 // BgnInvalidIfShort turns a short input into invalid data: it is called where a range of a
 // known length ends, as the input was not short but the data in the range was wrong. The text
-// and the path stay; errors.Is(err, io.ErrUnexpectedEOF) is false after it. An error of a range
-// whose own bytes are missing stays a short input. It reports whether it changed the error.
+// and the path stay; errors.Is(err, io.ErrUnexpectedEOF) is false after it. It reports whether it
+// changed the error.
 func (e *{0}) BgnInvalidIfShort() bool {{
-	if e.kind != "short-input" || e.keep {{
+	if e.kind != "short-input" {{
 		return false
 	}}
 	e.kind = "invalid"
@@ -221,12 +219,11 @@ func (e *{0}) BgnInvalidIfShort() bool {{
 	return true
 }}
 
-// {3} makes io.ErrUnexpectedEOF of a read the short input of the field at path (keep: of the
-// bytes of a range itself). Other errors, io.EOF before anything is read among them, are
-// returned as they are.
-func {3}(err error, path string, keep bool) error {{
+// {3} makes io.ErrUnexpectedEOF of a read the short input of the field at path. Other
+// errors, io.EOF before anything is read among them, are returned as they are.
+func {3}(err error, path string) error {{
 	if err == io.ErrUnexpectedEOF {{
-		return {1}("short-input", path, "input ends", "", err, keep)
+		return {1}("short-input", path, "input ends", "", err)
 	}}
 	return err
 }}
@@ -241,6 +238,26 @@ func {2}(err error) error {{
 }}
 )",
                            type, ctor, invalid_if_short, "short" + type.substr(std::string_view("error").size()));
+        if (ebmcodegen::util::reads_to_end_of_input(ctx)) {
+            decl += std::format(R"(
+// wholeInput{0} is a short input in a range that ends with the whole input. More input can help,
+// also if the range is read inside of one of a known length, which does not change it.
+type wholeInput{0} struct{{ error }}
+
+func (e wholeInput{0}) Unwrap() error {{ return e.error }}
+
+func (e wholeInput{0}) BgnInvalidIfShort() bool {{ return false }}
+
+func shortOfWholeInput{0}(err error) error {{
+	if errors.Is(err, io.ErrUnexpectedEOF) {{
+		return wholeInput{0}{{err}}
+	}}
+	return err
+}}
+)",
+                                "E" + type.substr(1));
+        }
+        return decl;
     }
 
     const ebm::FieldDecl* get_composite_field(auto&& ctx, auto target) {
@@ -1604,14 +1621,12 @@ func {2}(err error) error {{
     // The error path of the read (or call) at `ref`, up to and including the return.
     // `read_some` is a condition telling that the read itself took a part of its bytes,
     // for a function that returns io.EOF even then (io.CopyN).
-    // `keep`: the read is of the bytes of a range itself; its short input stays one where an
-    // outer range ends (ADR 0074).
-    ebmgen::expected<void> write_read_error_return(auto&& ctx, auto& w, ebm::StatementRef ref, const std::string& err, const std::string& read_some = "", bool keep = false) {
+    ebmgen::expected<void> write_read_error_return(auto&& ctx, auto& w, ebm::StatementRef ref, const std::string& err, const std::string& read_some = "") {
         auto& positions = ctx.config().read_positions;
         // ADR 0074: an input that ends in the middle is the short input of the error type
         const auto type = go_error_type(ctx);
         const auto path = go_io_path(ctx, ref);
-        const auto returned = type.empty() ? err : std::format("short{}({}, {}, {})", type.substr(std::string_view("error").size()), err, go_quote(path), keep ? "true" : "false");
+        const auto returned = type.empty() ? err : std::format("short{}({}, {})", type.substr(std::string_view("error").size()), err, go_quote(path));
         if (!positions || !ctx.config().io_strategy.is_reader_writer()) {
             w.writeln("return ", returned);
             return {};
@@ -1637,7 +1652,7 @@ func {2}(err error) error {{
             w.indent_writeln(then);
             w.writeln("}");
         };
-        const auto cut = "return " + (type.empty() ? std::string("io.ErrUnexpectedEOF") : go_new_error(ctx, GoErrorArgs{.kind = short_input_kind(), .path = path, .what = go_quote("input ends"), .keep = keep}));
+        const auto cut = "return " + (type.empty() ? std::string("io.ErrUnexpectedEOF") : go_new_error(ctx, GoErrorArgs{.kind = short_input_kind(), .path = path, .what = go_quote("input ends")}));
         if (site.action == EOFAction::unexpected) {
             on_eof("", cut.c_str());
         }
@@ -1645,7 +1660,10 @@ func {2}(err error) error {{
             on_eof(" && (" + cut_short + ")", cut.c_str());
         }
         if (site.action == EOFAction::end_loop) {
-            on_eof("", "break");
+            // The reads of a range are in a function of their own (Statement_SUB_BYTE_RANGE), which is
+            // left first. The limits are the ranges between the loop and the read.
+            ctx.config().eof_leaves_ranges = std::max(ctx.config().eof_leaves_ranges, site.limits.size());
+            on_eof("", site.limits.empty() ? "break" : "return io.EOF");
         }
         w.writeln("return ", returned);
         return {};

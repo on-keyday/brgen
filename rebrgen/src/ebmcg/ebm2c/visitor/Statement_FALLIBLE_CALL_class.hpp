@@ -27,8 +27,22 @@ DEFINE_VISITOR(Statement_FALLIBLE_CALL) {
     using namespace CODEGEN_NAMESPACE;
     // `if (f(args, &target) != 0) { return -1; }` (ADR 0057)
     CodeWriter w;
+    if (ctx.config().on_destructor_generation()) {
+        // a free function does not call a function that allocates (it has no input to allocate with): the result keeps its default
+        auto callee = ctx.get_field<"call_desc.callee.member.body.id">(ctx.fallible_call.call);
+        if (!callee) {
+            callee = ctx.get_field<"call_desc.callee.body.id">(ctx.fallible_call.call);
+        }
+        if (callee && ctx.config().allocating_functions && ctx.config().allocating_functions->contains(get_id(from_weak(*callee)))) {
+            return w;
+        }
+    }
     auto add = ctx.add_writer();
-    MAYBE(call_result, ctx.visit(ctx.fallible_call.call));
+    auto fallible = futils::helper::defer([&, prev = ctx.config().fallible_call_expression] { ctx.config().fallible_call_expression = prev; });
+    ctx.config().fallible_call_expression = get_id(ctx.fallible_call.call);
+    auto visited_call = ctx.visit(ctx.fallible_call.call);
+    fallible.execute();
+    MAYBE(call_result, visited_call);
     MAYBE(got, ctx.get_writer());
     w.write(std::move(got.get()));
     auto call = call_result.to_string();
@@ -55,30 +69,44 @@ DEFINE_VISITOR(Statement_FALLIBLE_CALL) {
         w.writeln("(void)", call, ";");
         return w;
     }
-    w.writeln("if (", call, " != 0) {");
+    // -2: an allocation failed in the function, which reported it (ebm2c::allocation_failure)
+    CodeWriter fail;
+    if (!ctx.config().in_failing_function) {
+        // ADR 0074: `<format>.<fn>: failed: <reason>`, a value in an encode, the input elsewhere
+        std::string message = "failed";
+        ebm::StatementRef fn_ref;
+        MAYBE(desc, call_expr.body.call_desc());
+        MAYBE(callee, ctx.get(desc.callee));
+        auto name = callee.body.member() ? *callee.body.member() : desc.callee;
+        if (auto id = ctx.get_field<"body.id">(name)) {
+            fn_ref = from_weak(*id);
+        }
+        if (auto fn = ctx.get_field<"body.id.func_decl">(name); fn && fn->fail_reason()) {
+            MAYBE(reason, ctx.get(*fn->fail_reason()));
+            message = std::format("failed: {}", reason.body.data);
+        }
+        MAYBE(text, ebm2c::error_literal(ctx, fn_ref, message));
+        fail.writeln("if (ebm_status != -2) {");
+        fail.indent_writeln(ebm2c::error_macro(ctx), "", ctx.config().in_encode ? "EBM_ERROR_VALUE" : "EBM_ERROR_INVALID", ", ", text, ", (size_t)-1, 0);");
+        fail.writeln("}");
+    }
+    for (auto& line : ebm2c::owned_frees(ctx, ctx.config().owned_scopes_of_function)) {
+        fail.writeln(line);
+    }
+    for (auto& line : ctx.config().decode_failure_cleanup) {
+        fail.writeln(line);
+    }
+    fail.writeln(ctx.config().in_failing_function ? "return ebm_status;" : "return -1;");
+    w.writeln("{");
     {
         auto scope = w.indent_scope();
-        if (!ctx.config().in_failing_function) {
-            // ADR 0074: `<format>.<fn>: failed: <reason>`, a value in an encode, the input elsewhere
-            std::string message = "failed";
-            ebm::StatementRef fn_ref;
-            MAYBE(desc, call_expr.body.call_desc());
-            MAYBE(callee, ctx.get(desc.callee));
-            auto name = callee.body.member() ? *callee.body.member() : desc.callee;
-            if (auto id = ctx.get_field<"body.id">(name)) {
-                fn_ref = from_weak(*id);
-            }
-            if (auto fn = ctx.get_field<"body.id.func_decl">(name); fn && fn->fail_reason()) {
-                MAYBE(reason, ctx.get(*fn->fail_reason()));
-                message = std::format("failed: {}", reason.body.data);
-            }
-            MAYBE(text, ebm2c::error_literal(ctx, fn_ref, message));
-            w.writeln(ebm2c::error_macro(ctx), "", ctx.config().in_encode ? "EBM_ERROR_VALUE" : "EBM_ERROR_INVALID", ", ", text, ", (size_t)-1, 0);");
+        w.writeln("int ebm_status = ", call, ";");
+        w.writeln("if (ebm_status != 0) {");
+        {
+            auto inner = w.indent_scope();
+            w.write(fail);
         }
-        for (auto& line : ctx.config().decode_failure_cleanup) {
-            w.writeln(line);
-        }
-        w.writeln("return -1;");
+        w.writeln("}");
     }
     w.writeln("}");
     return w;

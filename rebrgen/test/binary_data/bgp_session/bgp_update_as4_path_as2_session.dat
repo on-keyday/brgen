@@ -1,0 +1,2 @@
+# the 4-octet AS_PATH of bgp_update_as4_path in a session without the capability: the ASes are read as 2 octets and the segments do not fit
+00 ffffffffffffffffffffffffffffffff 003c 02 0000 0023 40010100 40020a 02 02 00010000 fa56ea00 4003047f000001 c00708 fa56ea00 c0000201 080a

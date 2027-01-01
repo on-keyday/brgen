@@ -55,6 +55,9 @@ const char* error_return_prefix() const {
 
 futils::helper::Scoped<bool> on_native_endian{false};
 
+// How many ranges the reads written since the innermost one leave with io.EOF, to end the loop around them
+size_t eof_leaves_ranges = 0;
+
 // getter id -> whether it returns a pointer, nil when the value is absent (getter_returns_pointer)
 std::unordered_map<std::uint64_t, bool> pointer_getters;
 // VARIANT type id -> the Go type all its members are written as, empty if they differ (uniform_variant_type)

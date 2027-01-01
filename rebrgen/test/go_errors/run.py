@@ -13,8 +13,8 @@ beside them, and `go test` is run. It checks that:
   in its bits, and a short output; errors.Is with io.ErrUnexpectedEOF and io.ErrShortBuffer;
   io.EOF as it is when nothing is read;
 - BgnInvalidIfShort (the end of a range of a known length) turns a short input into invalid
-  data, also through a wrapping error and from the helper of another file, and leaves an error
-  marked keep and the other kinds as they are.
+  data, also through a wrapping error and from the helper of another file, and leaves the
+  other kinds as they are. Which ranges do so is in test/range_short.
 
 The exit code is 1 when a test fails.
 

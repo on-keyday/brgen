@@ -1,0 +1,28 @@
+# x :T(input = data) (ADR 0070), for test/range_short/run.py.
+config.export("From", "FromTail", "FromTailTrailer", "FromTailIn")
+
+format Pair:
+    a :u16
+    b :u16
+
+format From:
+    n :u8
+    data :[n]u8
+    p :Pair(input = data)
+
+# data is what is left of the input: more of it can come
+format FromTail:
+    n :u8
+    data :[..]u8
+    p :Pair(input = data)
+
+format FromTailTrailer:
+    n :u8
+    data :[..]u8
+    p :Pair(input = data)
+    crc :u16
+
+# what is left of a range of known length: no more of it comes
+format FromTailIn:
+    n :u8
+    f :FromTail(input = input.subrange(n))

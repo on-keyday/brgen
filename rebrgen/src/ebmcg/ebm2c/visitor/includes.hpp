@@ -1018,4 +1018,689 @@ namespace ebm2c {
         return {};
     }
 
+
+    // ---- `a = b` copies (ebmcodegen/stub/value_copy.hpp) and the memory of the functions that allocate ----
+
+    // whether `a = b` of the type leaves memory that the two share (a vector, a pointer, or a struct with one)
+    inline bool is_shared(auto&& ctx, ebm::TypeRef type) {
+        auto& sharing = ctx.config().value_sharing;
+        return sharing && ebmcodegen::util::is_shared_type(ctx, *sharing, type);
+    }
+
+    // the lines that free the owned variables of the scopes from `first` on (the innermost first), but `except`
+    inline std::vector<std::string> owned_frees(auto&& ctx, size_t first, std::uint64_t except = 0) {
+        std::vector<std::string> lines;
+        auto& scopes = ctx.config().owned_scopes;
+        for (size_t i = scopes.size(); i > first; i--) {
+            auto& frees = scopes[i - 1].frees;
+            for (auto it = frees.rbegin(); it != frees.rend(); ++it) {
+                if (it->first != except) {
+                    lines.push_back(it->second);
+                }
+            }
+        }
+        return lines;
+    }
+
+    // what follows a failed allocation (a copy, an append, or a call of a function that allocates), whose
+    // status is in ebm_status: the error is reported there, unless the status is -2 (what failed reported it
+    // already), and the owned variables of the function and what a decode did not store yet are freed. A
+    // function that allocates returns -2: the caller does not report it again.
+    inline ebmgen::expected<std::vector<std::string>> allocation_failure(auto&& ctx) {
+        std::vector<std::string> lines;
+        auto& config = ctx.config();
+        MAYBE(text, error_literal(ctx, config.current_function, "allocation failed"));
+        lines.push_back("if (ebm_status != -2) {");
+        lines.push_back(std::format("    ebm_allocation_failed({}, {});", config.allocator_args, text));
+        lines.push_back("}");
+        for (auto& line : owned_frees(ctx, config.owned_scopes_of_function)) {
+            lines.push_back(line);
+        }
+        for (auto& line : config.decode_failure_cleanup) {
+            lines.push_back(line);
+        }
+        lines.push_back(config.in_allocating_function ? "return -2;" : "return -1;");
+        return lines;
+    }
+
+    inline ebmgen::expected<void> check_allocator(auto&& ctx, std::string_view what) {
+        if (ctx.config().allocator_args.empty()) {
+            return ebmgen::unexpect_error("{}: {} in function {}, where nothing can allocate", ctx.visitor.program_name, what, get_id(ctx.config().current_function));
+        }
+        return {};
+    }
+
+    // `int ebm_status = <call>; if (ebm_status != 0) { <allocation_failure> }`
+    inline ebmgen::expected<void> write_allocation(auto&& ctx, auto& w, std::string_view call) {
+        MAYBE(fail, allocation_failure(ctx));
+        w.writeln("{");
+        w.indent_writeln("int ebm_status = ", call, ";");
+        w.indent_writeln("if (ebm_status != 0) {");
+        for (auto& line : fail) {
+            w.indent_writeln("    ", line);
+        }
+        w.indent_writeln("}");
+        w.writeln("}");
+        return {};
+    }
+
+    // The copy of a value that owns memory: ebm_vector_copy for a vector of values, else a function
+    // ebm_copy_<type> (write_copy_functions). dst and src are lvalues; a C array is passed as it is.
+    inline ebmgen::expected<std::string> copy_function_name(auto&& ctx, ebm::TypeRef type) {
+        MAYBE(type_, ctx.get(type));
+        if (type_.body.kind == ebm::TypeKind::STRUCT || type_.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+            MAYBE(id, type_.body.id());
+            return std::format("ebm_copy_{}{}", ctx.identifier(from_weak(id)), type_.body.kind == ebm::TypeKind::RECURSIVE_STRUCT ? "_ptr" : "");
+        }
+        MAYBE(type_str, ctx.visit(type));
+        std::string name = "ebm_copy_";
+        for (char c : type_str.to_string()) {
+            name += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
+        }
+        while (name.ends_with("_")) {
+            name.pop_back();
+        }
+        return name;
+    }
+
+    // an int expression: 0 if the copy is made, or nothing if `dst = src` is a copy
+    inline ebmgen::expected<std::optional<std::string>> copy_call(auto&& ctx, std::string_view args, std::string_view dst, std::string_view src, ebm::TypeRef type) {
+        if (!is_shared(ctx, type)) {
+            return std::nullopt;
+        }
+        MAYBE(type_, ctx.get(type));
+        if (type_.body.kind == ebm::TypeKind::VECTOR) {
+            MAYBE(element, type_.body.element_type());
+            if (!is_shared(ctx, element)) {
+                return std::format("ebm_vector_copy({}, (VECTOR_OF(void)*)(void*)&{}, (const VECTOR_OF(void)*)(const void*)&{}, sizeof({}.data[0]))", args, dst, src, src);
+            }
+        }
+        MAYBE(name, copy_function_name(ctx, type));
+        const char* address = type_.body.kind == ebm::TypeKind::ARRAY ? "" : "&";
+        return std::format("{}({}, {}{}, {}{})", name, args, address, dst, address, src);
+    }
+
+    // a statement that frees what a value owns, or nothing if it owns nothing
+    inline ebmgen::expected<std::optional<std::string>> free_call(auto&& ctx, std::string_view args, std::string_view value, ebm::TypeRef type) {
+        if (!is_shared(ctx, type)) {
+            return std::nullopt;
+        }
+        MAYBE(type_, ctx.get(type));
+        if (type_.body.kind == ebm::TypeKind::VECTOR) {
+            MAYBE(element, type_.body.element_type());
+            if (!is_shared(ctx, element)) {
+                return std::format("ebm_vector_free({}, (VECTOR_OF(void)*)(void*)&{}, sizeof({}.data[0]));", args, value, value);
+            }
+        }
+        MAYBE(name, copy_function_name(ctx, type));
+        const char* address = type_.body.kind == ebm::TypeKind::ARRAY ? "" : "&";
+        return std::format("ebm_free_{}({}, {}{});", name.substr(std::string_view("ebm_copy_").size()), args, address, value);
+    }
+
+    // copies src, a value of the type (an lvalue), into dst, which holds nothing that has to be freed
+    inline ebmgen::expected<void> write_copy(auto&& ctx, auto& w, std::string_view dst, std::string_view src, ebm::TypeRef type) {
+        MAYBE_VOID(allocator, check_allocator(ctx, "a copy"));
+        MAYBE(call, copy_call(ctx, ctx.config().allocator_args, dst, src, type));
+        if (!call) {
+            w.writeln(dst, " = ", src, ";");
+            return {};
+        }
+        return write_allocation(ctx, w, *call);
+    }
+
+    // the line that frees what a variable of the type owns
+    inline ebmgen::expected<std::string> owned_free_line(auto&& ctx, std::string_view variable, ebm::TypeRef type) {
+        MAYBE(call, free_call(ctx, ctx.config().allocator_args, variable, type));
+        return call ? *call : std::string();
+    }
+
+    // A copy that is a function (ebm_copy_<name>, and ebm_free_<name> that frees what it made)
+    struct CopiedType {
+        std::string name;  // without ebm_copy_
+        ebm::TypeRef type;
+        std::string c_type;          // the type of dst and src (the element for an array)
+        std::string prototype_args;  // `(DecoderInput* dinput, EncoderInput* einput, T* dst, const T* src)`
+        std::string free_args;
+    };
+
+    // the owned fields of a struct: a field, or a union whose cases hold one (by its tag, UnionTag)
+    struct OwnedField {
+        std::string name;
+        ebm::TypeRef type;
+        const UnionTag* tag = nullptr;  // a union: the cases (their struct) that own something
+        std::vector<std::pair<std::string, ebm::TypeRef>> cases;  // the constant, the struct of the case
+        std::vector<std::string> members;                          // the member of the union for each case
+    };
+
+    inline ebmgen::expected<std::vector<OwnedField>> owned_fields(auto&& ctx, ebm::StatementRef struct_ref) {
+        MAYBE(decl, ctx.template get_field<"struct_decl">(struct_ref));
+        std::vector<OwnedField> fields;
+        for (auto& field_ref : decl.fields.container) {
+            auto field = ctx.template get_field<"field_decl">(field_ref);
+            if (!field || field->is_state_variable() || !is_shared(ctx, field->field_type)) {
+                continue;
+            }
+            OwnedField owned{.name = std::string(ctx.identifier(field_ref)), .type = field->field_type};
+            MAYBE(type, ctx.get(field->field_type));
+            if (type.body.kind == ebm::TypeKind::STRUCT_UNION) {
+                auto& tags = ctx.config().union_tags.by_field;
+                auto found = tags.find(get_id(field_ref));
+                if (found == tags.end()) {
+                    return ebmgen::unexpect_error("{}: {}: a copy of a union that holds an array or a format that holds itself needs the tags of the unions (not --omit-union-tag, config.c.omit_union_tag)",
+                                                  ctx.visitor.program_name, ctx.identifier(struct_ref));
+                }
+                owned.tag = &found->second;
+                MAYBE(desc, type.body.struct_union_desc());
+                for (auto& member : desc.variant_desc.members.container) {
+                    MAYBE(member_type, ctx.get(member));
+                    MAYBE(member_id, member_type.body.id());
+                    for (size_t i = 0; i < owned.tag->types.size(); i++) {
+                        if (owned.tag->types[i] == get_id(from_weak(member_id)) && is_shared(ctx, member)) {
+                            owned.cases.emplace_back(owned.tag->cases[i], member);
+                            owned.members.push_back(std::string(ctx.identifier(from_weak(member_id))));
+                        }
+                    }
+                }
+            }
+            fields.push_back(std::move(owned));
+        }
+        return fields;
+    }
+
+    inline ebmgen::expected<void> add_copied_type(auto&& ctx, ebm::TypeRef type, std::vector<CopiedType>& order, std::set<std::string>& seen) {
+        if (!is_shared(ctx, type)) {
+            return {};
+        }
+        MAYBE(type_, ctx.get(type));
+        MAYBE(name, copy_function_name(ctx, type));
+        if (!seen.insert(name).second) {
+            return {};
+        }
+        constexpr auto allocator = "DecoderInput* dinput, EncoderInput* einput";
+        CopiedType copied{.name = name.substr(std::string_view("ebm_copy_").size()), .type = type};
+        switch (type_.body.kind) {
+            case ebm::TypeKind::VECTOR:
+            case ebm::TypeKind::ARRAY: {
+                MAYBE(element, type_.body.element_type());
+                if (type_.body.kind == ebm::TypeKind::VECTOR && !is_shared(ctx, element)) {
+                    return {};  // ebm_vector_copy
+                }
+                MAYBE(c_type, ctx.visit(type_.body.kind == ebm::TypeKind::VECTOR ? type : element));
+                copied.c_type = c_type.to_string();
+                MAYBE_VOID(added, add_copied_type(ctx, element, order, seen));
+                break;
+            }
+            case ebm::TypeKind::RECURSIVE_STRUCT:
+            case ebm::TypeKind::STRUCT: {
+                MAYBE(c_type, ctx.visit(type));
+                copied.c_type = c_type.to_string();
+                MAYBE(id, type_.body.id());
+                if (type_.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+                    // the struct that it points to: a STRUCT type of it is not needed, the name is the same
+                    std::string struct_name = std::format("ebm_copy_{}", ctx.identifier(from_weak(id)));
+                    if (seen.insert(struct_name).second) {
+                        MAYBE(fields, owned_fields(ctx, from_weak(id)));
+                        CopiedType pointed{.name = struct_name.substr(std::string_view("ebm_copy_").size()), .type = type,
+                                           .c_type = std::string(ctx.identifier(from_weak(id)))};
+                        pointed.prototype_args = std::format("({}, {}* dst, const {}* src)", allocator, pointed.c_type, pointed.c_type);
+                        pointed.free_args = std::format("({}, {}* value)", allocator, pointed.c_type);
+                        for (auto& field : fields) {
+                            for (auto& [constant, case_type] : field.cases) {
+                                MAYBE_VOID(added, add_copied_type(ctx, case_type, order, seen));
+                            }
+                            if (!field.tag) {
+                                MAYBE_VOID(added, add_copied_type(ctx, field.type, order, seen));
+                            }
+                        }
+                        order.push_back(std::move(pointed));
+                    }
+                }
+                else {
+                    MAYBE(fields, owned_fields(ctx, from_weak(id)));
+                    for (auto& field : fields) {
+                        for (auto& [constant, case_type] : field.cases) {
+                            MAYBE_VOID(added, add_copied_type(ctx, case_type, order, seen));
+                        }
+                        if (!field.tag) {
+                            MAYBE_VOID(added, add_copied_type(ctx, field.type, order, seen));
+                        }
+                    }
+                }
+                break;
+            }
+            default:
+                return ebmgen::unexpect_error("{}: a copy of a value of {} is not supported yet", ctx.visitor.program_name, to_string(type_.body.kind));
+        }
+        copied.prototype_args = std::format("({}, {}* dst, const {}* src)", allocator, copied.c_type, copied.c_type);
+        copied.free_args = std::format("({}, {}* value)", allocator, copied.c_type);
+        order.push_back(std::move(copied));
+        return {};
+    }
+
+    // the body of the copy and of the free of a struct (`*dst = *src`, and then the fields that own memory)
+    inline ebmgen::expected<void> write_struct_copy(auto&& ctx, auto& copy, auto& free, const std::string& suffix, ebm::StatementRef struct_ref) {
+        constexpr auto args = "dinput, einput";
+        MAYBE(fields, owned_fields(ctx, struct_ref));
+        copy.indent_writeln("*dst = *src;");
+        for (auto& field : fields) {
+            if (!field.tag) {
+                copy.indent_writeln("MEMSET(&dst->", field.name, ", 0, sizeof(dst->", field.name, "));");
+            }
+        }
+        for (auto& field : fields) {
+            if (field.tag) {
+                // the case that the tag names; the others hold nothing of it
+                for (size_t i = 0; i < field.cases.size(); i++) {
+                    auto member = field.name + "." + field.members[i];
+                    MAYBE(one, copy_call(ctx, args, "dst->" + member, "src->" + member, field.cases[i].second));
+                    MAYBE(one_free, free_call(ctx, args, "value->" + member, field.cases[i].second));
+                    copy.indent_writeln("if (src->", field.tag->field, " == ", field.cases[i].first, ") {");
+                    copy.indent_writeln("    MEMSET(&dst->", member, ", 0, sizeof(dst->", member, "));");
+                    copy.indent_writeln("    int ebm_status = ", *one, ";");
+                    copy.indent_writeln("    if (ebm_status != 0) {");
+                    copy.indent_writeln("        dst->", field.tag->field, " = src->", field.tag->field, ";");
+                    copy.indent_writeln("        ebm_free_", suffix, "(", args, ", dst);");
+                    copy.indent_writeln("        return ebm_status;");
+                    copy.indent_writeln("    }");
+                    copy.indent_writeln("}");
+                    free.indent_writeln("if (value->", field.tag->field, " == ", field.cases[i].first, ") {");
+                    free.indent_writeln("    ", *one_free);
+                    free.indent_writeln("}");
+                }
+                continue;
+            }
+            MAYBE(one, copy_call(ctx, args, "dst->" + field.name, "src->" + field.name, field.type));
+            MAYBE(one_free, free_call(ctx, args, "value->" + field.name, field.type));
+            copy.indent_writeln("{");
+            copy.indent_writeln("    int ebm_status = ", *one, ";");
+            copy.indent_writeln("    if (ebm_status != 0) {");
+            copy.indent_writeln("        ebm_free_", suffix, "(", args, ", dst);");
+            copy.indent_writeln("        return ebm_status;");
+            copy.indent_writeln("    }");
+            copy.indent_writeln("}");
+            free.indent_writeln(*one_free);
+        }
+        copy.indent_writeln("return 0;");
+        return {};
+    }
+
+    // the types of the values that are copied, and what they hold, each after those that it uses
+    inline ebmgen::expected<std::vector<CopiedType>> copied_types(auto&& ctx) {
+        auto& copies = ctx.config().value_copies;
+        std::vector<CopiedType> order;
+        if (!copies) {
+            return order;
+        }
+        std::set<std::string> seen;
+        std::vector<std::uint64_t> values;
+        for (auto& [statement, value] : copies->values) {
+            values.push_back(value);
+        }
+        for (auto statement : copies->frees) {  // an assignment that frees copies its value as well
+            if (!copies->values.contains(statement)) {
+                MAYBE(value, ctx.template get_field<"value">(ebm::StatementRef{statement}));
+                values.push_back(get_id(value));
+            }
+        }
+        std::ranges::sort(values);
+        for (auto value : values) {
+            MAYBE(expr, ctx.get(ebm::ExpressionRef{value}));
+            MAYBE_VOID(added, add_copied_type(ctx, expr.body.type, order, seen));
+        }
+        std::vector<std::uint64_t> bodies;
+        for (auto& [body, params] : copies->parameters) {
+            bodies.push_back(body);
+        }
+        std::ranges::sort(bodies);
+        for (auto body : bodies) {
+            for (auto& param : copies->parameters[body]) {
+                MAYBE(decl, ctx.template get_field<"param_decl">(param));
+                MAYBE_VOID(added, add_copied_type(ctx, decl.param_type, order, seen));
+            }
+        }
+        return order;
+    }
+
+    // a copy makes a node of a format that holds itself
+    inline ebmgen::expected<bool> copies_nodes(auto&& ctx) {
+        MAYBE(order, copied_types(ctx));
+        return std::ranges::any_of(order, [&](const CopiedType& t) { return ctx.is(ebm::TypeKind::RECURSIVE_STRUCT, t.type); });
+    }
+
+    // ebm_copy_<type> and ebm_free_<type> for the values that are copied
+    inline ebmgen::expected<void> write_copy_functions(auto&& ctx, auto& w) {
+        MAYBE(order, copied_types(ctx));
+        if (order.empty()) {
+            return {};
+        }
+        constexpr auto args = "dinput, einput";
+        w.writeln("/* the copies of the values that own memory (`a = b` of the .bgn): a copy that fails frees what it made, and returns");
+        w.writeln("   -1 (the caller reports it) or -2 (reported) */");
+        for (auto& copied : order) {
+            w.writeln("static int ebm_copy_", copied.name, copied.prototype_args, ";");
+            w.writeln("static void ebm_free_", copied.name, copied.free_args, ";");
+        }
+        for (auto& copied : order) {
+            MAYBE(type_, ctx.get(copied.type));
+            ebmcodegen::util::CodeWriter copy, free;
+            copy.writeln("static int ebm_copy_", copied.name, copied.prototype_args, " {");
+            free.writeln("static void ebm_free_", copied.name, copied.free_args, " {");
+            const bool pointed = type_.body.kind == ebm::TypeKind::RECURSIVE_STRUCT && !copied.name.ends_with("_ptr");
+            if (type_.body.kind == ebm::TypeKind::VECTOR) {
+                MAYBE(element, type_.body.element_type());
+                MAYBE(one, copy_call(ctx, args, "copy.data[i]", "src->data[i]", element));
+                MAYBE(one_free, free_call(ctx, args, "value->data[i]", element));
+                copy.indent_writeln(copied.c_type, " copy = {0};");
+                copy.indent_writeln("if (src->size) {");
+                copy.indent_writeln("    if (ebm_vector_grow(dinput, einput, (VECTOR_OF(void)*)(void*)&copy, src->size, sizeof(src->data[0])) != 0) {");
+                copy.indent_writeln("        return -1;");
+                copy.indent_writeln("    }");
+                copy.indent_writeln("    MEMSET(copy.data, 0, src->size * sizeof(src->data[0]));");
+                copy.indent_writeln("    for (size_t i = 0; i < src->size; i++) {");
+                copy.indent_writeln("        copy.size = i + 1;");
+                copy.indent_writeln("        int ebm_status = ", *one, ";");
+                copy.indent_writeln("        if (ebm_status != 0) {");
+                copy.indent_writeln("            ebm_free_", copied.name, "(", args, ", &copy);");
+                copy.indent_writeln("            return ebm_status;");
+                copy.indent_writeln("        }");
+                copy.indent_writeln("    }");
+                copy.indent_writeln("}");
+                copy.indent_writeln("*dst = copy;");
+                copy.indent_writeln("return 0;");
+                free.indent_writeln("for (size_t i = 0; i < value->size; i++) {");
+                free.indent_writeln("    ", *one_free);
+                free.indent_writeln("}");
+                free.indent_writeln("ebm_vector_free(", args, ", (VECTOR_OF(void)*)(void*)value, sizeof(value->data[0]));");
+            }
+            else if (type_.body.kind == ebm::TypeKind::ARRAY) {
+                MAYBE(element, type_.body.element_type());
+                MAYBE(length, type_.body.length());
+                MAYBE(one, copy_call(ctx, args, "dst[i]", "src[i]", element));
+                MAYBE(one_free, free_call(ctx, args, "value[i]", element));
+                auto n = std::format("{}", length.value());
+                copy.indent_writeln("MEMSET(dst, 0, sizeof(dst[0]) * ", n, ");");
+                copy.indent_writeln("for (size_t i = 0; i < ", n, "; i++) {");
+                copy.indent_writeln("    int ebm_status = ", *one, ";");
+                copy.indent_writeln("    if (ebm_status != 0) {");
+                copy.indent_writeln("        ebm_free_", copied.name, "(", args, ", dst);");
+                copy.indent_writeln("        return ebm_status;");
+                copy.indent_writeln("    }");
+                copy.indent_writeln("}");
+                copy.indent_writeln("return 0;");
+                free.indent_writeln("for (size_t i = 0; i < ", n, "; i++) {");
+                free.indent_writeln("    ", *one_free);
+                free.indent_writeln("}");
+            }
+            else if (type_.body.kind == ebm::TypeKind::RECURSIVE_STRUCT && !pointed) {
+                // a new node for what the pointer points to
+                MAYBE(id, type_.body.id());
+                auto struct_name = std::string(ctx.identifier(from_weak(id)));
+                copy.indent_writeln("*dst = NULL;");
+                copy.indent_writeln("if (!*src) {");
+                copy.indent_writeln("    return 0;");
+                copy.indent_writeln("}");
+                copy.indent_writeln(struct_name, "* node = NULL;");
+                copy.indent_writeln("int ebm_status = ebm_allocate_node(", args, ", (void**)&node, sizeof(", struct_name, "));");
+                copy.indent_writeln("if (ebm_status != 0) {");
+                copy.indent_writeln("    return ebm_status;");
+                copy.indent_writeln("}");
+                copy.indent_writeln("ebm_status = ebm_copy_", struct_name, "(", args, ", node, *src);");
+                copy.indent_writeln("if (ebm_status != 0) {");
+                copy.indent_writeln("    ebm_deallocate_node(", args, ", node);");
+                copy.indent_writeln("    return ebm_status;");
+                copy.indent_writeln("}");
+                copy.indent_writeln("*dst = node;");
+                copy.indent_writeln("return 0;");
+                free.indent_writeln("if (*value) {");
+                free.indent_writeln("    ebm_free_", struct_name, "(", args, ", *value);");
+                free.indent_writeln("    ebm_deallocate_node(", args, ", *value);");
+                free.indent_writeln("    *value = NULL;");
+                free.indent_writeln("}");
+            }
+            else {
+                MAYBE(id, type_.body.id());
+                MAYBE_VOID(written, write_struct_copy(ctx, copy, free, copied.name, from_weak(id)));
+            }
+            copy.writeln("}");
+            free.writeln("}");
+            w.write(free);
+            w.write(copy);
+        }
+        return {};
+    }
+
+    // the variable is freed at the end of the block that declares it
+    inline void add_owned(auto&& ctx, std::uint64_t variable, std::string line) {
+        auto& scopes = ctx.config().owned_scopes;
+        if (scopes.empty() || line.empty()) {
+            return;
+        }
+        auto& scope = scopes.back();
+        if (auto found = ctx.config().variable_blocks.find(variable); found != ctx.config().variable_blocks.end()) {
+            for (auto it = scopes.rbegin(); it != scopes.rend(); ++it) {
+                if (it->block == found->second) {
+                    it->frees.emplace_back(variable, std::move(line));
+                    return;
+                }
+            }
+        }
+        scope.frees.emplace_back(variable, std::move(line));
+    }
+
+    inline bool is_owned(auto&& ctx, std::uint64_t variable) {
+        for (auto& scope : ctx.config().owned_scopes) {
+            for (auto& free : scope.frees) {
+                if (free.first == variable) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // the value that the statement copies (ValueCopies::values), if it is the whole value of the statement
+    // a struct (a state) with a field that gets a copy (Visitor_before.hpp: fields_getting_copies)
+    inline bool has_fields_getting_copies(auto&& ctx, ebm::TypeRef type) {
+        auto struct_id = ctx.template get_field<"body.id">(type);
+        if (!struct_id) {
+            return false;
+        }
+        auto decl = ctx.template get_field<"struct_decl">(from_weak(*struct_id));
+        if (!decl) {
+            return false;
+        }
+        return std::ranges::any_of(decl->fields.container, [&](auto& field_ref) { return ctx.config().fields_getting_copies.contains(get_id(field_ref)); });
+    }
+
+    // the id of a statement in ValueCopies: a statement can have another reference (the decode and the encode
+    // of a format each have one to a variable of the format), which the analysis resolves
+    inline std::uint64_t statement_key(auto&& ctx, ebm::StatementRef statement) {
+        auto resolved = ctx.get(statement);
+        return resolved ? get_id(resolved->id) : get_id(statement);
+    }
+
+    inline ebmgen::expected<bool> copies_value(auto&& ctx, ebm::StatementRef statement, ebm::ExpressionRef value) {
+        auto& copies = ctx.config().value_copies;
+        if (!copies || ctx.config().on_destructor_generation()) {
+            return false;
+        }
+        auto found = copies->values.find(statement_key(ctx, statement));
+        if (found == copies->values.end()) {
+            return false;
+        }
+        auto resolved = ctx.get(value);  // an alias of the expression that the analysis saw
+        if (found->second != get_id(value) && (!resolved || found->second != get_id(resolved->id))) {
+            return ebmgen::unexpect_error("{}: a copy of a part of a value is not supported yet (statement {}, value {}, copied {})", ctx.visitor.program_name, get_id(statement), get_id(value), found->second);
+        }
+        return true;
+    }
+
+
+    // whether the last statement of the block returns
+    inline bool ends_with_return(auto&& ctx, ebm::StatementRef block) {
+        auto b = ctx.get(block);
+        auto stmts = b ? b->body.block() : nullptr;
+        if (!stmts || stmts->container.empty()) {
+            return false;
+        }
+        auto kind = ctx.get_kind(stmts->container.back());
+        return kind == ebm::StatementKind::RETURN || kind == ebm::StatementKind::ERROR_RETURN;
+    }
+
+    // at the start of a function: the parameters that it changes are copied from the given ones (ebm_given_<name>)
+    inline ebmgen::expected<void> copy_parameters(auto&& ctx, auto& w) {
+        auto& copies = ctx.config().value_copies;
+        if (!copies || ctx.config().on_destructor_generation() || ctx.config().forward_decl) {
+            return {};
+        }
+        auto found = copies->parameters.find(get_id(ctx.func_decl.body));
+        if (found == copies->parameters.end()) {
+            return {};
+        }
+        for (auto& ref : found->second) {
+            MAYBE(param, ctx.template get_field<"param_decl">(ref));
+            std::string name(ctx.identifier(ref));
+            auto given = ctx.config().copied_parameter_prefix + name;
+            MAYBE(type, ctx.visit(param.param_type));
+            if (!is_shared(ctx, param.param_type)) {
+                w.writeln(map_decl(type.to_string(), std::string(name)), " = ", given, ";");
+                continue;
+            }
+            w.writeln(map_decl(type.to_string(), std::string(name)), ";");
+            MAYBE_VOID(copied, write_copy(ctx, w, name, given, param.param_type));
+            MAYBE(line, owned_free_line(ctx, name, param.param_type));
+            add_owned(ctx, get_id(ref), std::move(line));
+        }
+        return {};
+    }
+
+
+    // the generated code copies a value, or a function allocates
+    inline bool needs_copy_helpers(auto&& ctx) {
+        auto& copies = ctx.config().value_copies;
+        auto& allocating = ctx.config().allocating_functions;
+        return (copies && (!copies->values.empty() || !copies->parameters.empty() || !copies->frees.empty())) || (allocating && !allocating->empty());
+    }
+
+
+    // the owned value leaves the scopes (it moves to a variable, a field, or the result): true if it was there
+    inline bool take_owned(auto&& ctx, std::uint64_t key) {
+        for (auto& scope : ctx.config().owned_scopes) {
+            for (auto it = scope.frees.begin(); it != scope.frees.end(); ++it) {
+                if (it->first == key) {
+                    scope.frees.erase(it);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // the key in owned_scopes of the result of a call that the value is, or 0
+    inline std::uint64_t owned_call_result(auto&& ctx, ebm::ExpressionRef value) {
+        auto& results = ctx.config().owned_call_results;
+        auto found = results.find(get_id(value));
+        if (found == results.end()) {
+            if (auto resolved = ctx.get(value)) {
+                found = results.find(get_id(resolved->id));
+            }
+        }
+        return found == results.end() ? 0 : found->second;
+    }
+
+    // the function of allocating_functions that a call calls, or 0
+    inline std::uint64_t allocating_callee(auto&& ctx, const ebm::CallDesc& call) {
+        auto& allocating = ctx.config().allocating_functions;
+        auto callee = allocating ? ctx.get(call.callee) : nullptr;
+        auto member = callee ? callee->body.member() : nullptr;
+        if (!member) {
+            return 0;
+        }
+        auto id = ctx.template get_field<"body.id">(*member);
+        if (!id || !allocating->contains(get_id(from_weak(*id)))) {
+            return 0;
+        }
+        return get_id(from_weak(*id));
+    }
+
+    // the expression calls a function that allocates: the call is made in a statement before the one of the expression
+    // (Expression_CALL_before), so a side of `&&`, `||` and `? :` that has one needs statements of its own.
+    // A statement in the expression has its own place for them, and is not looked into.
+    inline bool calls_allocating(auto&& ctx, ebm::ExpressionRef ref) {
+        bool found = false;
+        auto walk = [&](auto&& self, const char* name, const auto& value) -> void {
+            using T = std::decay_t<decltype(value)>;
+            if (found) {
+                return;
+            }
+            if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
+                auto expr = is_nil(value) ? nullptr : ctx.get(value);
+                if (!expr) {
+                    return;
+                }
+                if (auto call = expr->body.call_desc(); call && allocating_callee(ctx, *call)) {
+                    found = true;
+                    return;
+                }
+                expr->body.visit(self);
+            }
+            else if constexpr (std::is_pointer_v<T>) {
+                if (value) {
+                    self(self, name, *value);
+                }
+            }
+            else if constexpr (requires { value.begin(); value.end(); typename T::value_type; }) {
+                if constexpr (std::is_class_v<typename T::value_type>) {
+                    for (auto& elem : value) {
+                        self(self, name, elem);
+                    }
+                }
+            }
+            else if constexpr (requires { value.visit(self); }) {
+                value.visit(self);
+            }
+        };
+        walk(walk, "expr", ref);
+        return found;
+    }
+
+    // A side of `&&`, `||` or `? :` that calls a function that allocates: the statements that it needs, and its value.
+    // The results of calls that are copies (Expression_CALL_before) are in `results`: they are not freed at the end
+    // of the block, where the variable that holds one is not declared, and the caller frees or refuses them.
+    struct SideOfCondition {
+        ebmcodegen::util::CodeWriter statements;
+        std::string value;
+        std::vector<std::string> results;  // the lines that free them
+    };
+
+    inline ebmgen::expected<SideOfCondition> side_of_condition(auto&& ctx, ebm::ExpressionRef side) {
+        std::set<std::uint64_t> known;
+        for (auto& [_, key] : ctx.config().owned_call_results) {
+            known.insert(key);
+        }
+        SideOfCondition result;
+        {
+            auto added = ctx.add_writer();
+            MAYBE(value, ctx.visit(side));
+            MAYBE(got, ctx.get_writer());
+            result.statements = std::move(got.get());
+            result.value = value.to_string();
+        }
+        for (auto& [_, key] : ctx.config().owned_call_results) {
+            if (known.contains(key)) {
+                continue;
+            }
+            for (auto& scope : ctx.config().owned_scopes) {
+                for (auto it = scope.frees.begin(); it != scope.frees.end(); ++it) {
+                    if (it->first == key) {
+                        result.results.push_back(std::move(it->second));
+                        scope.frees.erase(it);
+                        break;
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
 }  // namespace ebm2c

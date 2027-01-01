@@ -1,0 +1,6 @@
+format Pair:
+    a :u8
+    b :u8
+
+format Box[T]:
+    value :T

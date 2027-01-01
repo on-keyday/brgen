@@ -29,7 +29,26 @@ DEFINE_VISITOR(Statement_BLOCK_before) {
         return std::move(*in_place);
     }
     if (!ctx.config().on_destructor_generation()) {
-        return pass;
+        // the variables of the block that own memory (a copy, an append) are freed at its end
+        if (ctx.config().owned_scopes.empty()) {
+            return pass;  // not in a function
+        }
+        ctx.config().owned_scopes.push_back({.block = get_id(ctx.item_id)});
+        auto main = ctx.main_logic();
+        auto scope = std::move(ctx.config().owned_scopes.back());
+        ctx.config().owned_scopes.pop_back();
+        if (!main) {
+            return unexpect_error(std::move(main.error()));
+        }
+        if (scope.frees.empty() || ebm2c::ends_with_return(ctx, ctx.item_id)) {
+            return std::move(*main);
+        }
+        CodeWriter w;
+        w.write(main->to_writer());
+        for (auto it = scope.frees.rbegin(); it != scope.frees.rend(); ++it) {
+            w.writeln(it->second);
+        }
+        return w;
     }
     const bool is_scope = ctx.config().free_scopes.contains(get_id(ctx.item_id));
     CodeWriter outer;

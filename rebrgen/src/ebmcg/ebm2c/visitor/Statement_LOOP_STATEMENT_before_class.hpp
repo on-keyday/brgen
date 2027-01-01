@@ -38,10 +38,22 @@ DEFINE_VISITOR(Statement_LOOP_STATEMENT_before) {
     if (ctx.config().on_destructor_generation()) {
         return pass;
     }
+    // a call of a function that allocates is made in statements before its expression (Expression_CALL_before):
+    // the condition of a loop has no place for them that is run each time it is evaluated
+    if (auto condition = ctx.loop.condition(); condition && ebm2c::calls_allocating(ctx, condition->cond)) {
+        return unexpect_error("{}: the condition of a loop calls a function that allocates (a copy, or an append); give its result to a variable in the loop and `break`", ctx.visitor.program_name);
+    }
     MAYBE(fast, ebm2c::counted_loop_of_bytes(ctx, ctx.loop));
     if (fast) {
         return std::move(*fast);
     }
-    return pass;
+    // a break or a continue frees the owned variables of the blocks in the loop (ebm2c::add_owned)
+    ctx.config().loop_owned_scopes.push_back(ctx.config().owned_scopes.size());
+    auto main = ctx.main_logic();
+    ctx.config().loop_owned_scopes.pop_back();
+    if (!main) {
+        return unexpect_error(std::move(main.error()));
+    }
+    return std::move(*main);
 }
 

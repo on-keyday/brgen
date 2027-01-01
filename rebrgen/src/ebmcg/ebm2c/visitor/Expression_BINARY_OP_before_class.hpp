@@ -32,6 +32,32 @@ DEFINE_VISITOR(Expression_BINARY_OP_before) {
             return CODE(counter.to_writer(), " < ", end->second);
         }
     }
+    // `a && f()`, `a || f()` where f allocates: f is called in statements before the expression (Expression_CALL_before),
+    // so they are in an `if`, and f is called only when `a` does not decide (ADR 0057)
+    if (!ctx.config().on_destructor_generation() && (ctx.bop == ebm::BinaryOp::logical_and || ctx.bop == ebm::BinaryOp::logical_or) &&
+        ebm2c::calls_allocating(ctx, ctx.right)) {
+        MAYBE(left, ctx.visit(ctx.left));
+        MAYBE(type_str, ctx.visit(ctx.type));
+        auto cond = std::format("ebm_cond{}", ++ctx.config().copy_counter);
+        {
+            MAYBE(before, ctx.get_writer());
+            before.get().writeln(map_decl(type_str.to_string(), std::string(cond)), " = ", left.to_writer(), ";");
+        }
+        MAYBE(right, ebm2c::side_of_condition(ctx, ctx.right));
+        MAYBE(before, ctx.get_writer());
+        auto& w = before.get();
+        w.writeln("if (", ctx.bop == ebm::BinaryOp::logical_and ? "" : "!", cond, ") {");
+        {
+            auto scope = w.indent_scope();
+            w.write(std::move(right.statements));
+            w.writeln(cond, " = ", right.value, ";");
+            for (auto& free : right.results) {  // a copy that a call returned is not needed after the comparison
+                w.writeln(free);
+            }
+        }
+        w.writeln("}");
+        return CODE(cond);
+    }
     // `==` on arrays compares the addresses in C, and there is none on a vector.
     MAYBE(comparison, byte_sequence_comparison(ctx, false));
     if (!comparison) {

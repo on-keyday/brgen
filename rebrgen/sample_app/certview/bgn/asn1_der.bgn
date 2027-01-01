@@ -1,0 +1,140 @@
+# source: ITU-T X.690 (02/2021) §8 (Basic Encoding Rules) as restricted by §10 and §11 (Distinguished Encoding Rules)
+# scope: the definite length in its shortest form, and the values that X.509 is made of: BOOLEAN, INTEGER,
+#        BIT STRING, OCTET STRING, OBJECT IDENTIFIER, the two times, and any other value as bytes (Any)
+# out-of-scope: the indefinite length (BER only, an error here), tag numbers of 31 and more (an error here)
+# note: every value is `tag, length, body`. Where the contents have a format of their own, a field
+#       `:T(input = body)` reads them from body, and encode makes body again from it. The length is in a format
+#       of its own (DerLength), so encode does not make it again: it is an error if the contents have another
+#       length. Who changes a value sets body again from the inside to the outside, which sets the length.
+input.endian = config.endian.big
+
+format DerLength:
+    # §8.1.3, §10.1: the definite form with the smallest number of octets
+    len :u64
+
+    fn decode():
+        first := input.get()
+        if first < 0x80:
+            len = first
+        else:
+            # 0x80 is the indefinite form; more than 8 octets do not fit in a u64
+            first > 0x80 && first <= 0x88
+            n := u64(first & 0x7f)
+            v := u64(0)
+            for i in n:
+                v = (v << 8) | u64(input.get())
+            # §10.1: no short form in the long one, and no leading zero octet
+            v >= 0x80
+            (v >> ((n - 1) * 8)) != 0
+            len = v
+
+    fn encode():
+        if len < 0x80:
+            output.put(u8(len))
+        else:
+            n := u64(0)
+            for v := len; v != 0; v = v >> 8:
+                n = n + 1
+            output.put(u8(0x80 | n))
+            for n > 0:
+                n = n - 1
+                output.put(u8((len >> (n * 8)) & 0xff))
+
+format Opaque:
+    # length and body, after a tag that was read already
+    length :DerLength
+    body :[length.len]u8
+
+format Any:
+    # a value of any type: the contents as they are
+    tag :u8
+    (tag & 0x1f) != 0x1f          # §8.1.2.4: a tag number of 31 or more, in more octets
+    length :DerLength
+    body :[length.len]u8
+
+format BooleanContents:
+    # §8.2, §11.1: TRUE is 0xFF. After a tag that was read already
+    length :u8(1)
+    value :u8
+    value == 0 || value == 0xff
+
+format IntegerContents:
+    # §8.3: two's complement, the smallest number of octets. After a tag that was read already
+    length :DerLength
+    length.len >= 1
+    body :[length.len]u8
+    if length.len >= 2:
+        body[0] != 0 || body[1] >= 0x80
+        body[0] != 0xff || body[1] < 0x80
+
+format Integer:
+    tag :u8(0x02)
+    value :IntegerContents
+
+format BitStringBody:
+    # §8.6.2, §11.2: the number of unused bits at the end, which are 0
+    unused :u8
+    unused <= 7
+    data :[..]u8
+    unused == 0 || (data.length != 0 && (data[data.length - 1] & ((u8(1) << unused) - 1)) == 0)
+
+format BitString:
+    tag :u8(0x03)
+    length :DerLength
+    body :[length.len]u8
+    bits :BitStringBody(input = body)
+
+format OctetString:
+    tag :u8(0x04)
+    length :DerLength
+    body :[length.len]u8
+
+format Oid:
+    # §8.19: subidentifiers of 7 bits an octet; the last octet of each has bit 8 = 0
+    tag :u8(0x06)
+    length :DerLength
+    length.len >= 1
+    body :[length.len]u8
+    body[length.len - 1] < 0x80
+
+format Time:
+    # X.680 §46, §47; RFC 5280 §4.1.2.5: YYMMDDHHMMSSZ or YYYYMMDDHHMMSSZ
+    tag :u8
+    tag == 0x17 || tag == 0x18
+    length :u8
+    length == (tag == 0x17 ? 13 : 15)
+    text :[length]u8
+    text[length - 1] == 0x5a
+
+format Sequence[T]:
+    # §8.9: T reads the whole contents
+    tag :u8(0x30)
+    length :DerLength
+    body :[length.len]u8
+    value :T(input = body)
+
+format SequenceOf[T]:
+    # §8.10: zero or more T, up to the end of the contents
+    tag :u8(0x30)
+    length :DerLength
+    body :[length.len]u8
+    items :[..]T(input = body)
+
+format SetOf[T]:
+    # §8.12: zero or more T. §11.6 (the order of a SET OF) is not checked: real certificates break it
+    tag :u8(0x31)
+    length :DerLength
+    body :[length.len]u8
+    items :[..]T(input = body)
+
+format Inside[T]:
+    # length and contents, after a tag that was read already: [n] EXPLICIT T
+    length :DerLength
+    body :[length.len]u8
+    value :T(input = body)
+
+format InsideOf[T]:
+    # length and contents, after a tag that was read already: [n] IMPLICIT SEQUENCE OF T
+    length :DerLength
+    body :[length.len]u8
+    items :[..]T(input = body)

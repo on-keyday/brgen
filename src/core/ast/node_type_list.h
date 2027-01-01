@@ -127,10 +127,24 @@ namespace brgen::ast {
             }
         }
 
-        template <bool ast_mode, class T>
+        // also takes the members of sdebugf_internal
+        template <class F>
+        struct WithInternal {
+            F fn;
+
+            void operator()(std::string_view key, auto& v) {
+                fn(key, v);
+            }
+
+            void internal(std::string_view key, auto& v) {
+                fn(key, v);
+            }
+        };
+
+        template <bool ast_mode, bool with_internal, class T>
         void do_dump(T& t, auto&& field) {
             auto do_dump = [&](auto&& field) {
-                t.dump([&](std::string_view key, auto& v) {
+                auto member = [&](std::string_view key, auto& v) {
                     using P = std::decay_t<decltype(v)>;
                     if constexpr (std::is_same_v<P, NodeType>) {
                         // nothing to do
@@ -209,7 +223,13 @@ namespace brgen::ast {
                     else {
                         static_assert(std::is_same_v<P, NodeType>);
                     }
-                });
+                };
+                if constexpr (with_internal) {
+                    t.dump(WithInternal<decltype(member)>{member});
+                }
+                else {
+                    t.dump(member);
+                }
             };
             t.dump([&](std::string_view key, auto& v) {
                 using P = std::decay_t<decltype(v)>;
@@ -254,7 +274,7 @@ namespace brgen::ast {
     constexpr auto generate_map_file = R"({"structs": "array<string>", "line_map": "array<line_map>"})";
     constexpr auto line_map = R"({"line": "uint","loc": "loc"})";
 
-    template <bool ast_mode = false>
+    template <bool ast_mode = false, bool with_internal = false>
     void node_types(auto&& objdump) {
         objdump([&](auto&& field) {
             field("node_type", "node");
@@ -266,13 +286,13 @@ namespace brgen::ast {
                 if constexpr (std::is_default_constructible_v<T>) {
                     objdump([&](auto&& field) {
                         T t;
-                        internal::do_dump<ast_mode>(t, field);
+                        internal::do_dump<ast_mode, with_internal>(t, field);
                     });
                 }
                 else {
                     objdump([&](auto&& field) {
                         internal::Dummy<T> t;
-                        internal::do_dump<ast_mode>(t, field);
+                        internal::do_dump<ast_mode, with_internal>(t, field);
                         internal::list_derive_type<T>(field);
                     });
                 }

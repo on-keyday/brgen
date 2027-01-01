@@ -10,6 +10,7 @@ std::map<std::uint64_t, std::string> multi_arg_property;
 // a peek was emitted: the module needs the class _BgnPeekReader
 bool needs_peek_reader = false;
 bool needs_whole_input = false;
+bool has_fixed_range = false;  // the module reads a range whose end is known (_BgnRange)
 // the remaining length of the input was used: the module needs _bgn_remaining
 bool needs_remaining_helper = false;
 std::unordered_map<std::uint64_t, ebmcodegen::util::RemainingLengthUses> remaining_length_uses;

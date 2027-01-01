@@ -1,0 +1,2 @@
+# in a session where both speakers sent the 4-octet AS capability: an UPDATE whose AS_PATH (65536 4200000000) and AGGREGATOR have 4-octet ASes (RFC 6793 4.1)
+01 ffffffffffffffffffffffffffffffff 003c 02 0000 0023 40010100 40020a 02 02 00010000 fa56ea00 4003047f000001 c00708 fa56ea00 c0000201 080a

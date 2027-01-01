@@ -11,6 +11,7 @@ bool needs_can_read_helper = false;
 // the remaining length of the input was used: the file needs _bgn_remaining
 bool needs_remaining_helper = false;
 bool needs_whole_input = false;
+bool has_fixed_range = false;  // the module reads a range whose end is known (BgnRange)
 std::unordered_map<std::uint64_t, ebmcodegen::util::RemainingLengthUses> remaining_length_uses;
 // the variables declared outside of all functions
 std::unordered_set<std::uint64_t> global_variables;

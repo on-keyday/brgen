@@ -97,7 +97,18 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         needs = {parent};
     }
 
-    // an end of the input inside of the range is wrong data
+    // an end of the input inside of the range is wrong data, if more input does not move its end
+    std::string_view shortage;
+    switch (range_end(ctx, range)) {
+        case RangeEnd::fixed:
+            break;
+        case RangeEnd::end_of_parent:
+            shortage = ":short_input, ";
+            break;
+        case RangeEnd::end_of_input:
+            shortage = ":end_of_input, ";
+            break;
+    }
     auto changed = flow.changed_by({range.io_statement});
     changed.erase(*flow.root_of_declaration(range.io_ref));
     const auto names = root_names(ctx, changed);
@@ -110,7 +121,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
                    body = std::move(inner);
                    return {};
                }));
-    emit(ctx, names, code::around(std::format("Runtime.within({}, fn ->\n", ends), code::render(std::move(body)), "\nend)", {}, needs));
+    emit(ctx, names, code::around(std::format("Runtime.within({}, {}fn ->\n", ends, shortage), code::render(std::move(body)), "\nend)", {}, needs));
     if (!start.empty()) {
         note_change(ctx, runtime_state);
         emit(ctx, {"runtime_state"}, Expr(std::format("%{{runtime_state | offset: {}}}", start)));

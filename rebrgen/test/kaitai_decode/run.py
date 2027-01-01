@@ -2,20 +2,23 @@
 """Checks the .ksy of nast2kaitai (src/core/nast/backends/kaitai) with the inputs of unictest (ADR 0078).
 
 For each format of test/inputs.json and test/inputs_utf8.json: nast2kaitai writes a .ksy, ksc
-makes Python and Ruby from it, and both decode every input.
+makes Python, Ruby and Java from it, and all of them decode every input.
 
 - Python: every value has to be the one that ebm2python reads, and an input that ebm2python
   refuses has to be refused.
 - Ruby: the same result as Python. Most targets of ksc align to a byte outside of an `if`, as Ruby
   does, and only Python and Java align where they read, so Python alone does not show a wrong order.
+- Java: javac has to take every file, and the result is the same as that of Python. Its integers have
+  a width, those of Python and Ruby do not. An u64 from 2^63 on is negative in Java, which is not an error.
 
 It only decodes, so its numbers are not those of unictest, which encodes again.
 
 A .ksy cannot write every format. known.json has the formats that nast2kaitai refuses and why, and
-the inputs on which the Ruby of ksc is wrong. Exit 1: a format refused that is not in known.json, a
+the inputs on which the Ruby or the Java of ksc is wrong. Exit 1: a format refused that is not in known.json, a
 format in it that is not refused any more (or for another reason), or any wrong result.
 
-Usage (from rebrgen/; needs ksc 0.11, ruby, and the Kaitai runtimes of Python and Ruby):
+Usage (from rebrgen/; needs ksc 0.11, ruby, java, javac, and the Kaitai runtimes of Python, Ruby and Java, the
+last one as $KAITAI_JAVA_RUNTIME, or /opt/kaitai/kaitai-struct-runtime.jar):
 
     python test/kaitai_decode/run.py [-j N] [--keep] [--update-known] [part of a source name ...]
 
@@ -76,6 +79,20 @@ def input_file(item, tmp, number):
     return str(out)
 
 
+def same(java, python):
+    """The values of the dumps are the same. Java has no unsigned integers, so the largest are negative. Its
+    enums are null for a number without a name, as for a field that is not there: Decode.java writes "?"."""
+    if java == "?":
+        return python is None or isinstance(python, str)
+    if isinstance(java, dict) and isinstance(python, dict):
+        return java.keys() == python.keys() and all(same(v, python[k]) for k, v in java.items())
+    if isinstance(java, list) and isinstance(python, list):
+        return len(java) == len(python) and all(map(same, java, python))
+    if isinstance(java, str) and isinstance(python, str) and java.startswith("-"):
+        return java == python or int(java) + 2**64 == int(python)
+    return java == python and type(java) is type(python)
+
+
 def reason(text):
     """The first error without its place, which changes when the source is edited."""
     # a message is a line, `file:line:col:`, the line of the source and a mark; warnings look the same
@@ -108,11 +125,12 @@ def main():
     if args.only and args.update_known:
         sys.exit("--update-known needs every source")
     ksc = shutil.which("ksc") or shutil.which("kaitai-struct-compiler")
-    if not ksc or not shutil.which("ruby"):
-        sys.exit("ksc and ruby are needed")
+    jar = pl.Path(os.environ.get("KAITAI_JAVA_RUNTIME", "/opt/kaitai/kaitai-struct-runtime.jar"))
+    if not ksc or not shutil.which("ruby") or not shutil.which("javac") or not jar.exists():
+        sys.exit(f"ksc, ruby, javac and {jar} are needed")
     tmp = pl.Path(tempfile.mkdtemp(prefix="kaitai_decode_"))
     try:
-        ok = run(args, ksc, tmp)
+        ok = run(args, ksc, jar, tmp)
     finally:
         if args.keep:
             print("kept", tmp)
@@ -121,9 +139,9 @@ def main():
     sys.exit(0 if ok else 1)
 
 
-def run(args, ksc, tmp):
+def run(args, ksc, jar, tmp):
     nast2kaitai = find_nast2kaitai()
-    known = json.loads(KNOWN.read_text()) if KNOWN.exists() else {"refused": {}, "ruby": {}, "not_compared": {}}
+    known = json.loads(KNOWN.read_text()) if KNOWN.exists() else {"refused": {}, "ruby": {}, "java": {}, "not_compared": {}}
     formats = read_inputs(args.only)
     sources = sorted({s for s, _ in formats})
     ebm_dir = tmp / "ebm"
@@ -167,12 +185,19 @@ def run(args, ksc, tmp):
         rounds[k][name] = str(path)
         place[key] = (k, name)
 
+    java_files = {}
+
     def compile_round(k):
         files, out = list(rounds[k].values()), tmp / f"k{k}"
         errors = {}
-        for lang, where in (("python", out), ("ruby", out / "ruby")):
-            r = call([ksc, "-t", lang, "--outdir", where, "--ksc-json-output", *files])
-            errors |= ksc_errors(json.loads(r.stdout))
+        for lang, where in (("python", out), ("ruby", out / "ruby"), ("java", out / "java")):
+            r = call([ksc, "-t", lang, "--java-package", f"k{k}", "--outdir", where, "--ksc-json-output", *files])
+            report = json.loads(r.stdout)
+            errors |= ksc_errors(report)
+            if lang == "java":
+                for path, one in report.items():
+                    for spec in (one.get("output") or {}).get("java", {}).values():
+                        java_files[path] = next((where / f["fileName"] for f in spec.get("files") or []), None)
         return errors, json.loads(call(["ruby", "-e", YAML_TO_JSON, *files]).stdout)
 
     compiled = list(pool.map(compile_round, range(len(rounds))))
@@ -212,6 +237,26 @@ def run(args, ksc, tmp):
         r = call(["ruby", HERE / "decode.rb", *paths])
         return [json.loads(line) for line in r.stdout.splitlines()], r.stderr
 
+    def decode_java():
+        """One JVM for all: its start and that of javac take longer than the work."""
+        lines = []
+        for number, (key, path) in enumerate(jobs.items()):
+            k, name = place[key]
+            job = json.loads(path.read_text())
+            source = java_files[rounds[k][name]]
+            lines.append(["job", str(number), str(source), f"k{k}.{source.stem}"])
+            for t, body in job["types"].items():
+                lines.append(["type", t, *[a["id"] for a in body.get("seq") or [] if "id" in a], *(body.get("instances") or {})])
+            lines += [["param", "bool" if p is False else "bytes" if p == "" else "int"] for p in job["params"]]
+            lines += [["input", i["name"], i["file"]] for i in job["inputs"]]
+        (tmp / "java.txt").write_text("".join("\t".join(line) + "\n" for line in lines))
+        (tmp / "classes").mkdir()
+        r = call(["java", "-Xss8m", "-cp", jar, HERE / "Decode.java", tmp / "java.txt", tmp / "classes", max(1, args.j - 1)])
+        rows = [json.loads(line) for line in r.stdout.splitlines()]
+        keys = list(jobs)
+        return {keys[int(r[1])]: r[2] for r in rows if r[0] == "compile"}, {(keys[int(r[0])], r[1]): r[2:] for r in rows if r[0] != "compile"}, r.stderr if r.returncode else ""
+
+    java = pool.submit(decode_java)
     python = dict(zip(jobs, pool.map(decode_python, jobs)))
     # a process for the files of one round: two rounds have classes of the same name
     chunks = []
@@ -226,8 +271,11 @@ def run(args, ksc, tmp):
         if err:
             wrong.append(f"ruby: {err[-300:]}")
 
-    good = read = values = ruby_same = 0
-    ruby_wrong = {}
+    java_refused, java, err = java.result()
+    if err:
+        wrong.append(f"java: {err[-600:]}")
+    good = read = values = ruby_same = java_same = 0
+    ruby_wrong, java_wrong = {}, {label[key]: f"javac: {error}" for key, error in java_refused.items()}
     for key, (rows, err) in python.items():
         if len(rows) != len(formats[key]):
             wrong.append(f"{label[key]}: stopped after {len(rows)} of {len(formats[key])} inputs: {err[-300:]}")
@@ -245,18 +293,25 @@ def run(args, ksc, tmp):
                 ruby_same += 1
             else:
                 ruby_wrong[at] = error or "other values than in Python"
+            if key in java_refused:
+                continue
+            error, value = java.get((key, r["name"]), ("no result", None))
+            if (error is None) == (r["ksy"] is None) and error != "no result" and same(value, r["dump"]):
+                java_same += 1
+            else:
+                java_wrong[at] = error or "other values than in Python"
 
     total = sum(len(i) for i in formats.values())
     count = collections.Counter({label[k]: len(i) for k, i in formats.items()})
     print(f"{good} of {total} inputs as expected in Python ({read} read, {good - read} rejected; {values} values compared with ebm2python)")
-    print(f"{ruby_same} of these {good} the same in Ruby")
+    print(f"{ruby_same} of these {good} the same in Ruby, {java_same} in Java")
     print(f"{sum(count[l] for l in refused)} inputs of formats that nast2kaitai refuses, {sum(count[l] for l in not_compared)} without an ebm2python to compare with")
-    now = {"refused": refused, "ruby": ruby_wrong, "not_compared": not_compared}
+    now = {"refused": refused, "ruby": ruby_wrong, "java": java_wrong, "not_compared": not_compared}
     if args.update_known:
         KNOWN.write_text(json.dumps(now, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
         known = now
     for what, got in now.items():
-        had = {k: v for k, v in known[what].items() if not args.only or any(k.startswith(l) for l in label.values())}
+        had = {k: v for k, v in known.get(what, {}).items() if not args.only or any(k.startswith(l) for l in label.values())}
         for k in sorted(got.keys() | had.keys()):
             if got.get(k) != had.get(k):
                 wrong.append(f"{what}: {k}: {got.get(k, 'no longer')} (known.json: {had.get(k, 'not there')})")

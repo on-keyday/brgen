@@ -1,0 +1,225 @@
+# The arguments of a field (input = data, input.subrange, input.map, input.align) in a
+# generic format. A generic format is made for each argument as a copy, so each argument of a field
+# must be in the copy too, and must name the fields of the copy.
+# Hand* and Plain* are the same formats written out by hand: test/inputs.json gives both the same bytes.
+input.endian = config.endian.big
+
+format Pair:
+    a :u8
+    b :u8
+
+format Short:
+    s :u16
+
+format FromData[T]:
+    n :u8
+    data :[n]u8
+    x :T(input = data)
+    tail :u8
+
+format FromTwo[T, U]:
+    n :u8
+    data :[n]u8
+    m :u8
+    more :[m]u8
+    y :U(input = more)
+    x :T(input = data)
+
+format InSubrange[T]:
+    n :u8
+    x :T(input = input.subrange(n))
+    tail :u8
+
+format Masked[T]:
+    key :u8
+    n :u8
+    fn mask(b :u8, i :u64) -> u8:
+        return b ^ key
+    body :[n]u8(input = input.map(mask, mask))
+    x :T
+
+format Aligned[T]:
+    n :u8
+    data :[n]u8
+    pad :[..]u8(input.align = 32)
+    x :T
+
+format GenericFromData:
+    f :FromData[Pair]
+    g :FromData[Short]
+    f.x.a == 1
+    f.x.b == 2
+    f.tail == 0xaa
+    g.x.s == 0x0304
+    g.tail == 0xbb
+
+format GenericFromTwo:
+    f :FromTwo[Pair, Short]
+    g :FromTwo[Short, Pair]
+    f.x.a == 1
+    f.x.b == 2
+    f.y.s == 0x0304
+    g.x.s == 0x0506
+    g.y.a == 7
+    g.y.b == 8
+
+format GenericNested:
+    f :FromData[FromData[Pair]]
+    f.x.x.a == 1
+    f.x.x.b == 2
+    f.x.tail == 0xaa
+    f.tail == 0xbb
+
+format GenericInSubrange:
+    f :InSubrange[Pair]
+    g :InSubrange[FromData[Short]]
+    f.x.a == 1
+    f.x.b == 2
+    f.tail == 0xaa
+    g.x.x.s == 0x0304
+    g.x.tail == 0xbb
+    g.tail == 0xcc
+
+format GenericMasked:
+    f :Masked[Pair]
+    g :Masked[Short]
+    f.body == "abc"
+    f.x.a == 1
+    f.x.b == 2
+    g.body == "xy"
+    g.x.s == 0x0304
+
+format GenericAligned:
+    f :Aligned[Pair]
+    gap :u16
+    g :Aligned[Short]
+    f.x.a == 1
+    f.x.b == 2
+    g.x.s == 0x0304
+
+# the same without generics
+
+format PlainFromDataPair:
+    n :u8
+    data :[n]u8
+    x :Pair(input = data)
+    tail :u8
+
+format PlainFromDataShort:
+    n :u8
+    data :[n]u8
+    x :Short(input = data)
+    tail :u8
+
+format PlainFromTwoPairShort:
+    n :u8
+    data :[n]u8
+    m :u8
+    more :[m]u8
+    y :Short(input = more)
+    x :Pair(input = data)
+
+format PlainFromTwoShortPair:
+    n :u8
+    data :[n]u8
+    m :u8
+    more :[m]u8
+    y :Pair(input = more)
+    x :Short(input = data)
+
+format PlainFromDataFromDataPair:
+    n :u8
+    data :[n]u8
+    x :PlainFromDataPair(input = data)
+    tail :u8
+
+format PlainInSubrangePair:
+    n :u8
+    x :Pair(input = input.subrange(n))
+    tail :u8
+
+format PlainInSubrangeFromDataShort:
+    n :u8
+    x :PlainFromDataShort(input = input.subrange(n))
+    tail :u8
+
+format PlainMaskedPair:
+    key :u8
+    n :u8
+    fn mask(b :u8, i :u64) -> u8:
+        return b ^ key
+    body :[n]u8(input = input.map(mask, mask))
+    x :Pair
+
+format PlainMaskedShort:
+    key :u8
+    n :u8
+    fn mask(b :u8, i :u64) -> u8:
+        return b ^ key
+    body :[n]u8(input = input.map(mask, mask))
+    x :Short
+
+format PlainAlignedPair:
+    n :u8
+    data :[n]u8
+    pad :[..]u8(input.align = 32)
+    x :Pair
+
+format PlainAlignedShort:
+    n :u8
+    data :[n]u8
+    pad :[..]u8(input.align = 32)
+    x :Short
+
+format HandFromData:
+    f :PlainFromDataPair
+    g :PlainFromDataShort
+    f.x.a == 1
+    f.x.b == 2
+    f.tail == 0xaa
+    g.x.s == 0x0304
+    g.tail == 0xbb
+
+format HandFromTwo:
+    f :PlainFromTwoPairShort
+    g :PlainFromTwoShortPair
+    f.x.a == 1
+    f.x.b == 2
+    f.y.s == 0x0304
+    g.x.s == 0x0506
+    g.y.a == 7
+    g.y.b == 8
+
+format HandNested:
+    f :PlainFromDataFromDataPair
+    f.x.x.a == 1
+    f.x.x.b == 2
+    f.x.tail == 0xaa
+    f.tail == 0xbb
+
+format HandInSubrange:
+    f :PlainInSubrangePair
+    g :PlainInSubrangeFromDataShort
+    f.x.a == 1
+    f.x.b == 2
+    f.tail == 0xaa
+    g.x.x.s == 0x0304
+    g.x.tail == 0xbb
+    g.tail == 0xcc
+
+format HandMasked:
+    f :PlainMaskedPair
+    g :PlainMaskedShort
+    f.body == "abc"
+    f.x.a == 1
+    f.x.b == 2
+    g.body == "xy"
+    g.x.s == 0x0304
+
+format HandAligned:
+    f :PlainAlignedPair
+    gap :u16
+    g :PlainAlignedShort
+    f.x.a == 1
+    f.x.b == 2
+    g.x.s == 0x0304

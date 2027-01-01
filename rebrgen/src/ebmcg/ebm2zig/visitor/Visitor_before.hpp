@@ -25,6 +25,7 @@ bool in_function = false;
 ebm::FunctionKind current_function_kind = ebm::FunctionKind::NORMAL;
 bool use_read_list_helper = false;
 // some data is found by its offset: the file needs BrgenWholeInput
+bool use_range_reader = false;
 bool use_whole_input = false;
 // the reader parameter that the function being emitted has put into a BrgenWholeInput
 std::string whole_input_reader;

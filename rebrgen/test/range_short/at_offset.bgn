@@ -1,0 +1,24 @@
+# Ranges at an offset of the whole input (ADR 0061), for test/range_short/run.py.
+config.export("At", "AtRest", "AtIn", "AtRestIn")
+
+format Pair:
+    a :u16
+    b :u16
+
+format At:
+    n :u8
+    off :u8
+    p :Pair(input = input.subrange(n, off))
+
+format AtRest:
+    off :u8
+    p :Pair(input = input.subrange(.., off))
+
+# in a range of known length: what is at the offset is still a part of the whole input
+format AtIn:
+    n :u8
+    h :At(input = input.subrange(n))
+
+format AtRestIn:
+    n :u8
+    h :AtRest(input = input.subrange(n))

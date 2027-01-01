@@ -161,8 +161,10 @@ namespace ebmgen {
                     body = ctx.repository().get_type(converted_type)->body;  // Copy the body from the converted type
                 }
                 else {
-                    return unexpect_error("IdentType has no base type (ident: {})",
-                                          n->ident ? n->ident->ident : "<null>");
+                    if (!n->ident) {
+                        return unexpect_error("IdentType has no base type and no name");
+                    }
+                    return unexpect_error("{}", ctx.state().undefined_type(*n->ident));
                 }
             }
             else if constexpr (std::is_same_v<T, std::shared_ptr<ast::ArrayType>>) {
@@ -260,6 +262,9 @@ namespace ebmgen {
             else if constexpr (std::is_same_v<T, std::shared_ptr<ast::FunctionType>>) {
                 MAYBE(body_, convert_function_type(n));
                 body = std::move(body_);
+            }
+            else if (auto generic = ast::as<ast::GenericType>(type); generic && generic->base_type && generic->base_type->ident && generic->base_type->base.expired()) {
+                return unexpect_error("{}", ctx.state().undefined_type(*generic->base_type->ident));
             }
             else {
                 return unexpect_error("Unsupported type for conversion: {}", node_type_to_string(type->node_type));

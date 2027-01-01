@@ -140,14 +140,13 @@ func TestInvalidIfShort(t *testing.T) {
 	if e.BgnKind() != "invalid" || errors.Is(wrapped, io.ErrUnexpectedEOF) || err.Error() != text {
 		t.Errorf("kind %q, is EOF %v, text %q", e.BgnKind(), errors.Is(wrapped, io.ErrUnexpectedEOF), err.Error())
 	}
-	// the bytes of the range itself are missing: it stays a short input
-	keep := newErrorOfPureLabel("short-input", "X.y", "input ends", "", io.ErrUnexpectedEOF, true)
-	invalidIfShortOfFrame(keep) // the helper of another file works on it too
-	if info(t, keep).BgnKind() != "short-input" || !errors.Is(keep, io.ErrUnexpectedEOF) {
-		t.Error("a short input marked keep stays one")
+	// the helper of another file works on it too
+	_, err = (&PureLabel{}).Decode([]byte{5, 'a'})
+	if info(t, invalidIfShortOfFrame(err)).BgnKind() != "invalid" {
+		t.Error("the helper of another file changes it")
 	}
 	// the other kinds do not change
-	check := newErrorOfFrame("value", "X.y", "", "a == 1", nil, false)
+	check := newErrorOfFrame("value", "X.y", "", "a == 1", nil)
 	invalidIfShortOfPureLabel(check)
 	if info(t, check).BgnKind() != "value" {
 		t.Error("a value error stays one")
