@@ -1,0 +1,6 @@
+[req]
+distinguished_name = dn
+[dn]
+[dir]
+C = JP
+O = Example

@@ -1,0 +1,182 @@
+# source: RFC 5280 §4.1 (Certificate), §4.2 (extensions), appendix A.1 and A.2 (the ASN.1 modules)
+# scope: the whole certificate, and the contents of these extensions: basicConstraints, keyUsage, extKeyUsage,
+#        subjectAltName / issuerAltName, subjectKeyIdentifier, authorityKeyIdentifier, cRLDistributionPoints,
+#        authorityInfoAccess, certificatePolicies
+# out-of-scope: CRLs, the contents of other extensions (an OCTET STRING), the parameters of algorithms (Any)
+# note: an OPTIONAL value at the front is found by its tag. A field cannot be looked at without being read,
+#       so the tag is read first, and the tag of the value after the optional one has a field of its own.
+der ::= config.import("asn1_der.bgn")
+input.endian = config.endian.big
+
+format AlgorithmIdentifier:
+    algorithm :der.Oid
+    parameters :[..]der.Any       # ANY DEFINED BY algorithm OPTIONAL: none or one
+    parameters.length <= 1
+
+format AttributeTypeAndValue:
+    type :der.Oid
+    value :der.Any                # DirectoryString and others: the tag says which character set
+
+format Name:
+    # RDNSequence, the only choice
+    rdns :der.SequenceOf[der.SetOf[der.Sequence[AttributeTypeAndValue]]]
+
+format Validity:
+    not_before :der.Time
+    not_after :der.Time
+
+format SubjectPublicKeyInfo:
+    algorithm :der.Sequence[AlgorithmIdentifier]
+    subject_public_key :der.BitString
+
+format RsaPublicKey:
+    # RFC 8017 A.1.1: what subject_public_key holds when the algorithm is rsaEncryption
+    modulus :der.Integer
+    exponent :der.Integer
+
+format RsaPublicKeyFile:
+    key :der.Sequence[RsaPublicKey]
+
+format Version:
+    # [0] EXPLICIT Version DEFAULT v1, after its tag: v1 is left out
+    length :u8(3)
+    integer_tag :u8(0x02)
+    integer_length :u8(1)
+    version :u8                   # 1 is v2, 2 is v3
+    version == 1 || version == 2
+
+format Extension:
+    id :der.Oid
+    tag :u8                       # of critical, or of value if critical is left out
+    if tag == 0x01:
+        critical :der.BooleanContents
+        value_tag :u8(0x04)
+    else:
+        tag == 0x04
+    value :der.Opaque             # the contents of the OCTET STRING
+
+format TbsTrailer:
+    # what may follow subjectPublicKeyInfo, each at most once and in this order
+    tag :u8
+    match tag:
+        0x81 => issuer_unique_id :der.Opaque
+        0x82 => subject_unique_id :der.Opaque
+        0xa3 => extensions :der.Inside[der.SequenceOf[der.Sequence[Extension]]]
+        .. => error("unexpected value after subjectPublicKeyInfo")
+
+format TbsCertificate:
+    tag :u8                       # of version, or of serialNumber if version is left out
+    if tag == 0xa0:
+        version :Version
+        serial_tag :u8(0x02)
+    else:
+        tag == 0x02
+    serial_number :der.IntegerContents
+    signature :der.Sequence[AlgorithmIdentifier]
+    issuer :Name
+    validity :der.Sequence[Validity]
+    subject :Name
+    subject_public_key_info :der.Sequence[SubjectPublicKeyInfo]
+    trailer :[..]TbsTrailer
+    trailer.length <= 3
+
+format CertificateContents:
+    tbs :der.Sequence[TbsCertificate]
+    signature_algorithm :der.Sequence[AlgorithmIdentifier]
+    signature_value :der.BitString
+
+format Certificate:
+    contents :der.Sequence[CertificateContents]
+
+# ---- the contents of extnValue (§4.2.1)
+
+format GeneralName:
+    # §4.2.1.6
+    tag :u8
+    match tag:
+        0xa0 => other_name :der.Opaque
+        0x81 => rfc822_name :der.Opaque
+        0x82 => dns_name :der.Opaque
+        0xa3 => x400_address :der.Opaque
+        0xa4 => directory_name :der.Inside[Name]       # EXPLICIT, because Name is a CHOICE
+        0xa5 => edi_party_name :der.Opaque
+        0x86 => uniform_resource_identifier :der.Opaque
+        0x87 => ip_address :der.Opaque
+        0x88 => registered_id :der.Opaque
+        .. => error("not a GeneralName")
+
+format AlternativeName:
+    # §4.2.1.6, §4.2.1.7
+    names :der.SequenceOf[GeneralName]
+
+format KeyIdentifier:
+    # §4.2.1.2
+    identifier :der.OctetString
+
+format KeyUsage:
+    # §4.2.1.3
+    usage :der.BitString
+
+format BasicConstraintsItem:
+    tag :u8
+    match tag:
+        0x01 => ca :der.BooleanContents
+        0x02 => path_len :der.IntegerContents
+        .. => error("not a part of BasicConstraints")
+
+format BasicConstraints:
+    # §4.2.1.9: cA BOOLEAN DEFAULT FALSE, pathLenConstraint INTEGER OPTIONAL
+    items :der.SequenceOf[BasicConstraintsItem]
+    items.items.length <= 2
+
+format ExtKeyUsage:
+    # §4.2.1.12
+    purposes :der.SequenceOf[der.Oid]
+
+format AuthorityKeyIdentifierItem:
+    tag :u8
+    match tag:
+        0x80 => key_identifier :der.Opaque
+        0xa1 => cert_issuer :der.InsideOf[GeneralName]
+        0x82 => cert_serial_number :der.IntegerContents
+        .. => error("not a part of AuthorityKeyIdentifier")
+
+format AuthorityKeyIdentifier:
+    # §4.2.1.1
+    items :der.SequenceOf[AuthorityKeyIdentifierItem]
+
+format DistributionPointName:
+    tag :u8
+    match tag:
+        0xa0 => full_name :der.InsideOf[GeneralName]
+        0xa1 => name_relative_to_issuer :der.Opaque
+        .. => error("not a DistributionPointName")
+
+format DistributionPointItem:
+    tag :u8
+    match tag:
+        0xa0 => point :der.Inside[DistributionPointName]
+        0x81 => reasons :der.Opaque
+        0xa2 => crl_issuer :der.InsideOf[GeneralName]
+        .. => error("not a part of DistributionPoint")
+
+format CrlDistributionPoints:
+    # §4.2.1.13
+    points :der.SequenceOf[der.SequenceOf[DistributionPointItem]]
+
+format AccessDescription:
+    method :der.Oid
+    location :GeneralName
+
+format AuthorityInfoAccess:
+    # §4.2.2.1
+    descriptions :der.SequenceOf[der.Sequence[AccessDescription]]
+
+format PolicyInformation:
+    id :der.Oid
+    qualifiers :[..]der.Any       # SEQUENCE OF PolicyQualifierInfo OPTIONAL: none or one
+    qualifiers.length <= 1
+
+format CertificatePolicies:
+    # §4.2.1.4
+    policies :der.SequenceOf[der.Sequence[PolicyInformation]]
