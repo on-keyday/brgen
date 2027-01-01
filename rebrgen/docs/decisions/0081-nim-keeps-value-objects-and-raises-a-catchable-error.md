@@ -11,7 +11,8 @@
 ## 判断
 
 ebm2nim は 1 つの `.nim` (1 つの module) を出す。標準 library だけを使う。手元で確かめたのは Nim 2.4.4。
-ARC / ORC (Nim 2 の既定) と `--mm:refc` のどちらでも、値の意味は同じ (下の「確かめた事」)。
+ARC / ORC (Nim 2 の既定) と `--mm:refc` のどちらでも、値の意味は同じ (写しの probe を両方で動かした)。
+符号付きの桁あふれ、代入の写し、引数の写しは、unictest のほか test/array_copy と narrow_overflow.bgn で他の言語と同じになる事を見る。
 
 | 点 | 決め事 | 確かめた / 見込み |
 | --- | --- | --- |
@@ -27,7 +28,7 @@ ARC / ORC (Nim 2 の既定) と `--mm:refc` のどちらでも、値の意味は
 | 写し (例外) | 自分を含む format は `ref object` なので共有になる。`value_copy` の `value_sharing` を RECURSIVE_STRUCT と PTR だけにし、写す所で生成した `bgnCopy` を呼ぶ | 見込み |
 | 引数の共有 | Nim は大きい値の引数を参照で渡す。`proc f(h: var Holder, b: Big)` に `h.big` を渡すと、`h` を書き換えた後の `b` が変わる。関数が他の値を書き換える時は、共有になる型の引数を入口で写す (`let b = b`) | 確かめた (共有が起きる事) |
 | mutable | 書き換わる局所変数だけ `var`、他は `let` (`ebmcodegen/stub/state_flow.hpp`)。decode / encode / setter は `this: var T` | 見込み |
-| 名前 | Nim の名前は頭の 1 文字の後の大文字小文字と `_` を区別しない (`fooBar` = `foo_bar` = `foobar`)。重なりは、頭の文字 + 残りを小文字にして `_` を除いた形で比べ、重なれば後の名前に番号を足す (`foo2`)。予約語は backtick で囲む。頭や末尾の `_` と `__` は書けないので変える。ASCII でない文字 (絵文字も) はそのまま使える | 確かめた |
+| 名前 | Nim の名前は頭の 1 文字の後の大文字小文字と `_` を区別しない (`fooBar` = `foo_bar` = `foobar`)。重なりは、頭の文字 + 残りを小文字にして `_` を除いた形で比べる。.bgn の名前 (型、field、fn、enum の member、変数) が重なれば、2 つの名前と行を挙げて error にする (`ebmcodegen::util::check_member_names` と同じ文。番号は付けない、ADR 0044)。生成器が付けた名前 (`tmp12` など) は利用者の名前と重ならない形にする。予約語は backtick で囲む。頭や末尾の `_` と `__` は書けないので変える。ASCII でない文字 (絵文字も) はそのまま使える | 確かめた |
 | enum | `distinct` の整数型 (`type Kind* = distinct uint8`) と、member の定数。知らない値もそのまま持つ (Nim の `enum` は知らない値を持てず、変換は `-d:danger` で検査されない) | 確かめた |
 | 読む入口 | `Message.decode(data: openArray[byte], pos = 0): (Message, int)` (値と次の位置)。`string` の版も出す (`toOpenArrayByte`)。中の関数は `openArray[byte]` と `var int` の位置を渡す | 確かめた (openArray と部分の view) |
 | subrange | `data.toOpenArray(a, b)` の view で、写さない | 確かめた |
@@ -35,7 +36,7 @@ ARC / ORC (Nim 2 の既定) と `--mm:refc` のどちらでも、値の意味は
 | append が伸びる形 | `seq.add` (倍々に伸びる)。byte 列も `seq[byte]` | 見込み |
 | 再帰 | `ref object`。無い事は `nil`。値の要る所では `nil` を `Invalid` にする | 確かめた (ref で再帰が書ける事、共有になる事) |
 | 浮動小数点 | f32 は `float32`、f64 は `float64`。f32 を `float32` のまま持てば signaling NaN の bit は残る。`float64` を通すと quiet NaN になる (`0x7f800001` → `0x7fc00001`) ので、f32 の値を `float64` に通さない。f16 は runtime が bit から作り、`float32` で持つ | 確かめた (NaN) |
-| 版 | Nim 2.0 以降 (ARC の既定と値の意味)。CI の Ubuntu の package の版は未確認 | 見込み |
+| 版 | Nim 2.4.4 で確認 (文書にはこれだけを書く)。CI は image と同じ公式の 2.4.4 の tar.xz を sha256 つきで入れる (Ubuntu 26.04 の apt は 2.2.4) | 確かめた (2.4.4) |
 
 ## Defect と `-d:release` / `-d:danger` (Nim 2.4.4 で確かめた)
 
