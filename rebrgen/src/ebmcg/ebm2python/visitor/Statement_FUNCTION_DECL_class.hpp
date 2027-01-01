@@ -38,6 +38,7 @@
 
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_FUNCTION_DECL) {
+    ebmcodegen::util::enter_error_function(ctx);
     CodeWriter w;
     auto func_name = ctx.identifier(ctx.item_id);
     MAYBE(return_type_str, ctx.visit(ctx.func_decl.return_type));
@@ -171,7 +172,13 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
             }
         }
 
+        auto& places = ctx.config().range_source_places.variables;
+        places.clear();
         MAYBE(res, ctx.visit(ctx.func_decl.body));
+        for (auto& place : places) {
+            w.writeln(place, " = None");
+        }
+        places.clear();
         if (res.to_writer().empty()) {
             w.writeln("pass");
         }

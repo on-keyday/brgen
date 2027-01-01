@@ -597,6 +597,12 @@ namespace ebmcodegen::util {
         }
         MAYBE(statement, module_.get_statement(stmt));
         auto bgn_name = [&](const ebm::IdentifierRef& ref) -> std::string {
+            if constexpr (requires { ctx.config().names_of_source; }) {
+                const auto& names = ctx.config().names_of_source;
+                if (auto found = names.find(get_id(ref)); found != names.end()) {
+                    return found->second;
+                }
+            }
             auto ident = module_.get_identifier(ref);
             return ident ? ident->body.data : std::string();
         };
@@ -1024,6 +1030,23 @@ namespace ebmcodegen::util {
             default:
                 return "UNSPECIFIED";
         }
+    }
+
+    // At the start of a function: which one it is and what its input is, for the errors in it
+    void enter_error_function(auto&& ctx) {
+        ctx.config().error_function = ctx.func_decl.kind;
+        ctx.config().error_input.clear();
+        if (ctx.func_decl.kind == ebm::FunctionKind::DECODE && !ctx.func_decl.params.container.empty()) {
+            ctx.config().error_input = ctx.identifier(ctx.func_decl.params.container[0]);
+        }
+    }
+
+    // The kind of an error in this function: an encode has no input that could be wrong or go on
+    ebm::ErrorKind error_kind_here(auto&& ctx, ebm::ErrorKind kind) {
+        if (ctx.config().error_function == ebm::FunctionKind::ENCODE && (kind == ebm::ErrorKind::INVALID || kind == ebm::ErrorKind::SHORT_INPUT)) {
+            return ebm::ErrorKind::VALUE;
+        }
+        return kind;
     }
 
     // The path of an error of a range: that of the first read or write in it
@@ -1993,6 +2016,18 @@ namespace ebmcodegen::util {
                 ident.body.data = change_rule(ident.body.data);
             }
         }
+    }
+
+    // The same, and the errors keep to the names of the .bgn (error_path)
+    void modify_keyword_identifier(auto&& ctx, const std::unordered_set<std::string_view>& keyword_list, auto&& change_rule)
+        requires requires { ctx.config().names_of_source; }
+    {
+        for (const auto& ident : ctx.ebm.identifiers) {
+            if (keyword_list.contains(ident.body.data)) {
+                ctx.config().names_of_source.emplace(get_id(ident.id), ident.body.data);
+            }
+        }
+        modify_keyword_identifier(ctx.ebm, keyword_list, change_rule);
     }
 
     ebmgen::expected<size_t> get_struct_union_index(auto&& visitor, ebm::TypeRef variant_type, ebm::TypeRef candidate_type) {

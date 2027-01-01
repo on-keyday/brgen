@@ -150,6 +150,12 @@ std::function<expected<Result>(Context_Statement_FUNCTION_DECL& ctx)> function_b
 std::function<expected<Result>(Context_Statement_FUNCTION_DECL& ctx, Result body)> function_body_wrapper;
 // For a language that gives the offset of an error inside of `input = data`; cleared for each function by it.
 ebmcodegen::util::RangeSourcePlaces range_source_places;
+// For a language whose errors say where the input was: the function that is generated, and the name of
+// the innermost input at this place (empty: not in a decode)
+ebm::FunctionKind error_function = ebm::FunctionKind::NORMAL;
+std::string error_input;
+// the names of the .bgn that the language does not take and the generator has changed (modify_keyword_identifier)
+std::unordered_map<std::uint64_t, std::string> names_of_source;
 std::string encoder_return_type = "EncoderReturn";
 std::string decoder_return_type = "DecoderReturn";
 std::string encoder_input_type = "EncoderInput";

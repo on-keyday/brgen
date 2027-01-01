@@ -24,6 +24,9 @@ def main():
     target_path = os.path.abspath(TEST_TARGET_FILE).replace("\\", "/")
     target_path_repr = repr(target_path)
 
+    # the name of a class starts with an uppercase letter: ebm2ruby gives V to all that are not ASCII
+    if ord(TEST_TARGET_FORMAT[0]) >= 0x80:
+        TEST_TARGET_FORMAT = "V" + TEST_TARGET_FORMAT
     # ebm2ruby adds _ebm to a name of Ruby, such as Integer
     with open(TEST_TARGET_FILE, encoding="utf-8") as f:
         if re.search(rf"^\s*class {TEST_TARGET_FORMAT}_ebm\b", f.read(), re.MULTILINE):
@@ -37,7 +40,7 @@ target = {TEST_TARGET_FORMAT}.new
 begin
   target.decode(input)
 rescue => e
-  $stderr.puts "Decode error: #{{e.message}}"
+  $stderr.puts "Decode error: #{{e.class}}: #{{e.message}}"
   $stderr.puts e.backtrace.join("\\n")
   exit 10
 end
@@ -46,7 +49,7 @@ output = StringIO.new
 begin
   target.encode(output)
 rescue => e
-  $stderr.puts "Encode error: #{{e.message}}"
+  $stderr.puts "Encode error: #{{e.class}}: #{{e.message}}"
   $stderr.puts e.backtrace.join("\\n")
   exit 20
 end

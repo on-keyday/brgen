@@ -98,8 +98,8 @@ SOURCES = {"range.bgn": RANGE, "from_bytes.bgn": FROM_BYTES, "at_offset.bgn": AT
 # How the error says SHORT and how it says WRONG, in what the test program prints of it
 RUST = (r"kind: UnexpectedEof", r"kind: InvalidData|AssertError")
 KINDS = {
-    "ebm2python": (r"EOFError: ", r"\bException: "),
-    "ebm2ruby": (r"unexpected EOF: |subrange out of the input", r"the range ends early|Assertion failed|has more data"),
+    "ebm2python": (r"\bBgnShortInput: ", r"\bBgnError: "),
+    "ebm2ruby": (r"\bBgnShortInput: ", r"\bBgnFailure: "),
     "ebm2rust": RUST,
     "ebm2rattle": (r"EndOfInput\(", r"ArrayLengthMismatch\(|AssertError\("),
     "ebm2zig": (r"error\.EndOfStream", r"error\.ValidationFailed"),

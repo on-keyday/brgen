@@ -163,7 +163,12 @@ EBM に足す物:
     `(at offset N)` を付ける。種類と位置は、範囲の境目と decode / encode の出口の `catch` で決める。
   - Kotlin (`BgnException` の `kind`、`path`、`offset`、`needed`)、Scala (`BgnError` の同じ名前、種類は `BgnErrorKind`)、C# (`Kind`、`Path`、
     `Offset`、`Needed`、種類は `BgnErrorKind`): Java と同じ。同じ入力に同じ種類・位置・文を返す (`test/exception_errors`)。
-- Python と Ruby: 今「足りない」は `EOFError`、他は `Exception` / `RuntimeError`。この分け方は残し、文を変える。
+- Python と Ruby: 「足りない」は `EOFError`、他は `Exception` / `RuntimeError` という前からの分け方を、継承で残す。どちらも属性 `kind` (文字列、`"SHORT_INPUT"` など)、`path`、`offset`、`needed` を持つ。種類・path・不足の数・文は Java と同じ (`test/exception_errors`)。
+  - Python: `BgnError(Exception)` と、種類が SHORT_INPUT の時だけ `BgnShortInput(BgnError, EOFError)`。file ごとに別の class になるので、複数の file の誤りをまとめて受けるなら `EOFError` / `Exception` か、それぞれの `BgnError` を書く。
+  - Ruby: module `BgnError` を、`BgnFailure < RuntimeError` と `BgnShortInput < EOFError` が include する。`rescue BgnError` で両方を受ける。
+  - `offset` は、渡された stream の中の位置 (`tell` / `pos`)。decode を始めた所からではない。読み取りの不足では読み始めの位置、検査の失敗ではその時の stream の位置 (Java は最後の読み取りの始まり。stream はそれを覚えていない)。範囲と `input = data` の中は外の stream の位置に直す。出せない時 (位置の無い stream、stream から読んだのでない data) と encode では `None` / `nil`。位置は失敗した時だけ調べる。
+  - 前から変わる所: 範囲の長さの不一致と union の不一致は、Python では `AssertionError` だった (今は `BgnError`)。配列の後の field が足りない時は `Exception` / `RuntimeError` だった (今は `BgnShortInput` = `EOFError`)。Ruby で `rescue RuntimeError` だけの program は、後の方を受けられなくなる。負の長さと 2^63 以上の長さは、`EOFError` から INVALID (`BgnError` / `BgnFailure`) になった。
+- Ada: `Bgn.Error` の `Needed` は、この言語だけ意味が違い、要る byte 数 (`Left` の残り + 不足)。他の言語の `needed` は不足している byte 数。
 - C と LLVM: 下で分ける。
 
 ### 5. C / C++ / LLVM: 文の大きさの逃げ道
@@ -250,7 +255,7 @@ EBM に足す物:
 
 | 言語 | 形 | 「誤り」 |
 |---|---|---|
-| python、ruby、zig | 範囲の reader を別の型にし、不足の error を reader の型で決める | `Exception`、`RuntimeError`、`error.ValidationFailed` |
+| python、ruby、zig | 範囲の reader を別の型にし、不足の error を reader の型で決める | `BgnError`、`BgnFailure` (どちらも `kind` が `"INVALID"`)、`error.ValidationFailed` |
 | rust、rattle | 範囲の中を closure (async は async block) で受け、境目で種類を変える。async の reader と slice の decode には、error を変えられる reader の型が無い | `DecodeError(場所, InvalidData)`、`ArrayLengthMismatch` |
 | go | 範囲の中を関数で囲み、境目で `BgnInvalidIfShort` を呼ぶ (上の「Go の形」) | `BgnKind()` が `invalid` |
 | elixir | 範囲の中を fn で囲み (`Runtime.within`)、境目で種類を変える。入力全体の終わりでの不足は内部の種類 `:end_of_input` にし、外の範囲は変えず、公開の `decode` が `:short_input` にする。`off` が入力の終わりより先の `subrange(.., off)` も「足りない」 | `kind` が `:invalid` |
@@ -268,7 +273,7 @@ EBM に足す物:
 ## 試験への影響
 
 - unictest: 文を比べていない。`UNICTEST_ERROR: <phase>: <reason>` の reason は出力から 1 行拾うだけ (`script/unictest_report.py`)。文が変わると reason が読みやすくなるだけで、合否は変わらない。合否は exit code (decode の失敗は 10) と `inputs.json` の `failure_case` で決まる。
-- cross_language: 「decode できたか / 拒んだか」と「落ちたか (`c`)」だけを比べ、文は表示するだけ (`run.py` の compare、README)。ただし「落ちたか」は例外の class で決めている (`driver.py` の `type(e) is Exception`、`driver.rb` の `instance_of?(RuntimeError)`、Java / C# の `BgnError`)。Python や Ruby で例外の class を変えると、検査の失敗が「落ちた」と見なされる。だから class は変えず、種類は field にする。
+- cross_language: 「decode できたか / 拒んだか」と「落ちたか (`c`)」だけを比べ、文は表示するだけ (`run.py` の compare、README)。ただし「落ちたか」は例外の class で決めている (`driver.py` の `type(e) is Exception`、`driver.rb` の `instance_of?(RuntimeError)`、Java / C# の `BgnError`)。Python と Ruby は class を足したので、driver も `BgnError` を検査の失敗と見る (名前で見る。今までの class そのものも)。
 - 種類を足したら、cross_language の driver の JSON に `k` (種類) を足し、言語の間で種類が同じかを比べられる。これは実装の後の段。
 - cross_language の nast の driver (`drivers/driver_nast.ts`) は、文が `^\w+(::\w+)*: ` で始まるかで検査の失敗を見分けている。nast は別の生成器だが、同じ文の形にするなら、この正規表現を `.` の道に合わせて変える。
 
@@ -276,6 +281,6 @@ EBM に足す物:
 
 - **言語ごとに文を良くする**: 今のやり方の延長。言語の数だけ同じ判断を書き、文がずれる。却下。
 - **generator が EBM の式を .bgn の形で書き直して条件の文にする**: EBM の式は cast などが足された後なので、元の文と違う物になる。ebmgen が brgen の AST から書く方が正しい。
-- **例外の class を種類ごとに増やす**: Java などでは自然だが、cross_language の「落ちたか」の判断と、Python / Ruby の既存の class の使い方を壊す。field にする。
+- **例外の class を種類ごとに増やす**: Java などでは自然だが、cross_language の「落ちたか」の判断を壊す。field にする。Python と Ruby だけは、前からの 2 つの class (`EOFError` とその他) を継承で残す。
 - **C で値も文字列にする**: snprintf と buffer が生成 code に入り、大きさと「どこに書くか」の問題が出る。値は struct で渡す (handler の型は変えず、macro で足す)。
 - **Go で決まった名前の型を各 file に出す** (前の案): 1 つの package に生成 file を何個でも置ける今の使い方を壊す。3 の表の (a)〜(c) も並べたが、(d) を勧める。

@@ -125,7 +125,7 @@ decode と encode は例外を使わず、`St : out Bgn.Status` で結果を返�
 | `Kind` | 種類 (下の表)。成功なら `None` |
 | `Path` | どこで。`Packet.data` のような format と field の名前 (`access constant String`、無ければ `null`) |
 | `Message` | 何が。`check failed: length <= 16` など |
-| `Needed` `Left` `Offset` | 入力か出力が足りない時の、要る byte 数、残っていた byte 数、その位置。他の失敗では `Needed` が 0 |
+| `Needed` `Left` `Offset` | 入力か出力が足りない時の、要る byte 数、残っていた byte 数、その位置。他の失敗では `Needed` が 0。他の言語の `needed` は不足している byte 数なので、`Needed - Left` がそれに当たる |
 
 `Bgn.Image (St)` は、これを 1 行の文にする。
 

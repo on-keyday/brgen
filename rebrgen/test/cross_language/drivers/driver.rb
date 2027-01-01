@@ -5,10 +5,10 @@ require 'stringio'
 ANONYMOUS = /\Atmp\d+\z/
 SKIPPED = %i[encode decode initialize].freeze
 
-# A RuntimeError (from `raise "..."`) and an EOFError come from an explicit check in the
+# A BgnError, a RuntimeError (from `raise "..."`) and an EOFError come from an explicit check in the
 # generated code. Any other exception (NoMethodError, TypeError, SystemStackError...) is a crash.
 def crash?(e)
-  !(e.instance_of?(RuntimeError) || e.is_a?(EOFError))
+  !((defined?(BgnError) && e.is_a?(BgnError)) || e.instance_of?(RuntimeError) || e.is_a?(EOFError))
 end
 
 def struct?(x)

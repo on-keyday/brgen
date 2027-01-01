@@ -339,7 +339,8 @@ def python_run_calls(a, calls, encode):
                 try:
                     res["returned"] = getattr(a, call["call"])(*call.get("args", []))
                 except Exception as e:
-                    if type(e) is not Exception:  # the generated code raises Exception itself
+                    # the generated code raises Exception or its own BgnError; anything else is a bug
+                    if type(e) is not Exception and not any(c.__name__ == "BgnError" for c in type(e).__mro__):
                         raise
                     res["returned"] = FAILED
             try:
