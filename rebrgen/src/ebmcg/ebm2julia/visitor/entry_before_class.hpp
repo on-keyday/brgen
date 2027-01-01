@@ -52,6 +52,9 @@ DEFINE_VISITOR(entry_before) {
     ctx.module().register_default_prefix(ebm::StatementKind::VARIABLE_DECL, "tmp");
     ctx.module().register_default_prefix(ebm::StatementKind::PARAMETER_DECL, "tmp");
     ctx.module().register_default_prefix(ebm::StatementKind::ENDIAN_VARIABLE, "tmp");
+    // the parts that the .bgn does not name get names from the format and the place (ADR 0083),
+    // before the names of the module and of the unions are made from them
+    ctx.module().enable_location_names();
     {
         // a local variable or a parameter does not hide a name of the module
         auto names = std::make_shared<std::set<std::string>>();

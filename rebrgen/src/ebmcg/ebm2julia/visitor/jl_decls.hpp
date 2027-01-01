@@ -47,7 +47,7 @@ namespace CODEGEN_NAMESPACE {
     }
 
     // Each union gets the name of the format and of the field or the property that has it
-    // (`<Format><Field>Union`), or BgnUnion<id>
+    // (`<Format><Field>Union`), or the name of its place (ADR 0083)
     template <typename Ctx>
     expected<void> jl_collect_unions(Ctx& ctx) {
         std::set<std::string> type_names;
@@ -64,22 +64,37 @@ namespace CODEGEN_NAMESPACE {
             if (!jl_is_union(type)) {
                 return {};
             }
-            std::string field_name(ctx.identifier(named));
-            if (field_name.ends_with("_")) {
-                field_name.pop_back();
-            }
-            if (!field_name.empty()) {
-                field_name[0] = std::toupper((unsigned char)field_name[0]);
-            }
-            std::string owner = is_nil(owner_ref) ? "Bgn" : std::string(ctx.identifier(owner_ref));
             MAYBE(members, jl_union_members(ctx, type));
-            auto name = owner + field_name + "Union";
-            bool taken = type_names.contains(name);
-            for (auto& [id, u] : ctx.config().unions) {
-                taken = taken || u.name == name;
+            // the name of the place of the union (ADR 0083) when the field has no name in the .bgn
+            // or the name of the format and the field is taken
+            const auto place = ctx.module().location_name(get_id(type_ref));
+            auto is_taken = [&](const std::string& name) {
+                bool taken = type_names.contains(name);
+                for (auto& [id, u] : ctx.config().unions) {
+                    taken = taken || u.name == name;
+                }
+                return taken;
+            };
+            std::string name;
+            if (ctx.module().get_identifier(named) || !place) {
+                std::string field_name(ctx.identifier(named));
+                if (field_name.ends_with("_")) {
+                    field_name.pop_back();
+                }
+                if (!field_name.empty()) {
+                    field_name[0] = std::toupper((unsigned char)field_name[0]);
+                }
+                std::string owner = is_nil(owner_ref) ? "Bgn" : std::string(ctx.identifier(owner_ref));
+                name = owner + field_name + "Union";
             }
-            if (taken) {
-                name = std::format("{}{}", name, get_id(type_ref));
+            else {
+                name = *place;
+            }
+            if (is_taken(name)) {
+                name = place ? *place + "_union" : std::format("{}{}", name, get_id(type_ref));
+                for (size_t k = 2; place && is_taken(name); k++) {
+                    name = std::format("{}_union_{}", *place, k);
+                }
             }
             ctx.config().unions[get_id(type_ref)] = {name, std::move(members)};
             return {};
@@ -95,7 +110,8 @@ namespace CODEGEN_NAMESPACE {
         for (auto& type : ctx.module().module().types) {
             if (jl_is_union(type) && !ctx.config().unions.contains(get_id(type.id))) {
                 MAYBE(members, jl_union_members(ctx, type));
-                ctx.config().unions[get_id(type.id)] = {std::format("BgnUnion{}", get_id(type.id)), std::move(members)};
+                auto place = ctx.module().location_name(get_id(type.id));
+                ctx.config().unions[get_id(type.id)] = {place ? *place : std::format("BgnUnion{}", get_id(type.id)), std::move(members)};
             }
         }
         return {};
