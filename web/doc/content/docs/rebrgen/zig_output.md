@@ -37,6 +37,9 @@ Zig の error は名前だけで、道 (field の名前) や位置を持たな�
 
 decode の `error.EndOfStream` は「続きがあれば進めるかもしれない」、`error.ValidationFailed` は「続きを足しても直らない」で、この 2 つで分けられる。
 
+入力の値の `+` `-` `*` が型に入らない時と、shift の量が型の bit 数以上の時も、decode と encode は panic せず `error.ValidationFailed` を返す。
+error を返せない関数 (.bgn の `fn`、getter、setter) の中の計算だけは検査しないので、Debug と ReleaseSafe では panic、ReleaseFast では未定義になりうる。
+
 ## setter
 
 bit を詰めた field は Zig の `u4` などの型で持つので、入らない値は型で断られる (encode に「bit 数に入らない」は無い)。
