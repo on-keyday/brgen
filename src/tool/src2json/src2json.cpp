@@ -61,6 +61,7 @@ struct Flags : futils::cmdline::templ::HelpOption {
 
     bool check_ast = false;
     bool dump_types = false;
+    bool dump_types_internal = false;
 
     bool disable_untyped_warning = false;
     bool disable_unused_warning = false;
@@ -119,6 +120,7 @@ struct Flags : futils::cmdline::templ::HelpOption {
         ctx.VarBool(&force_ok, "force-ok", "force print ok when succeeded (for generator mode) (for debug)");
         ctx.VarBool(&lexer, "l,lexer", "lexer mode");
         ctx.VarBool(&dump_types, "dump-types", "dump types schema mode");
+        ctx.VarBool(&dump_types_internal, "dump-types-internal", "dump types schema mode, with the members that are not in the JSON AST (for gen_cpp_deep_copy)");
         ctx.VarBool(&check_ast, "c,check-ast", "check ast mode");
 
         ctx.VarBool(&not_resolve_import, "not-resolve-import", "not resolve import");
@@ -264,7 +266,7 @@ int check_ast(std::string_view name, futils::view::rvec view) {
     return exit_ok;
 }
 
-int dump_types() {
+int dump_types(bool with_internal) {
     brgen::JSONWriter d;
     {
         auto field = d.object();
@@ -278,7 +280,12 @@ int dump_types() {
                     });
                 });
             };
-            brgen::ast::node_types(list);
+            if (with_internal) {
+                brgen::ast::node_types<false, true>(list);
+            }
+            else {
+                brgen::ast::node_types(list);
+            }
         });
         field("struct", [&] {
             auto field = d.object();
@@ -792,8 +799,8 @@ int Main(Flags& flags, futils::cmdline::option::Context&, const Capability& cap)
 
     flags.argv_mode = flags.argv_input.size() > 0;
 
-    if (flags.dump_types) {
-        return dump_types();
+    if (flags.dump_types || flags.dump_types_internal) {
+        return dump_types(flags.dump_types_internal);
     }
 
     if (flags.stdin_mode && flags.argv_mode) {

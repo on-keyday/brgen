@@ -185,6 +185,7 @@ namespace brgen::ast {
             sdebugf(assigns);
             sdebugf(alignment);
             sdebugf(alignment_value);
+            sdebugf_internal(sub_byte_expr);
             sdebugf(sub_byte_length);
             sdebugf(sub_byte_begin);
             sdebugf(peek);
