@@ -19,7 +19,7 @@ struct Args {
     expected_test_total: Option<usize>,
     #[arg(
         long,
-        help("clean temporary directory (except current temporary directory if --save-tmp-dir specified) (remove unictest/* in $TMP)")
+        help("clean temporary directory: remove the unictest/* in $TMP of the runs that ended (a run that is going holds the lock of its directory), except the current one")
     )]
     clean_tmp: bool,
     #[arg(long, help("print stdout of test (for debug)"))]
@@ -227,9 +227,28 @@ fn compile_hex(input: Vec<u8>) -> anyhow::Result<Vec<u8>> {
     }
 }
 
+const TMP_LOCK_FILE: &str = ".lock";
+
+// Whether --clean-tmp may remove the temporary directory of another run: not while that run
+// holds the lock of it. A directory without the lock file (made by an older unictest) is removed
+// when it has not changed for a day.
+fn is_abandoned_tmp_dir(dir: &PathBuf) -> bool {
+    match fs::File::open(dir.join(TMP_LOCK_FILE)) {
+        Ok(file) => file.try_lock().is_ok(),
+        Err(_) => fs::metadata(dir)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > std::time::Duration::from_secs(24 * 60 * 60)),
+    }
+}
+
 struct InputBinaryCache {
     input_binaries: std::collections::HashMap<(PathBuf, bool), PathBuf>,
     tmp_dir: Option<PathBuf>,
+    // the lock of the run on <tmp_dir>/.lock, held until the end: --clean-tmp of another run does
+    // not remove a directory whose lock is held
+    tmp_lock: Option<fs::File>,
     shorter: bool,
 }
 
@@ -245,6 +264,7 @@ impl InputBinaryCache {
         Self {
             input_binaries: std::collections::HashMap::new(),
             tmp_dir: None,
+            tmp_lock: None,
             shorter,
         }
     }
@@ -320,6 +340,9 @@ impl InputBinaryCache {
                 dir.join(format!("test-run-{}", Uuid::new_v4()))
             };
             fs::create_dir_all(&dir)?;
+            let lock = fs::File::create(dir.join(TMP_LOCK_FILE))?;
+            lock.lock()?;
+            self.tmp_lock = Some(lock);
             self.tmp_dir = Some(dir.clone());
             Ok(dir)
         }
@@ -337,7 +360,9 @@ impl InputBinaryCache {
         Ok(runner_dir)
     }
 
-    pub fn remove_tmp_dir(&self) {
+    pub fn remove_tmp_dir(&mut self) {
+        // the lock file is open until here (Windows cannot remove an open file)
+        self.tmp_lock = None;
         if let Some(dir) = &self.tmp_dir {
             if let Err(e) = fs::remove_dir_all(dir) {
                 eprintln!(
@@ -1267,20 +1292,14 @@ async fn main() -> anyhow::Result<()> {
     if parsed.clean_tmp {
         let tmp_dir = std::env::temp_dir().join("unictest");
         if tmp_dir.exists() {
-            if parsed.save_tmp_dir {
-                let current_tmp = binary_cache.tmp_dir.clone();
-                // remove all except current tmp dir
-                for entry in fs::read_dir(tmp_dir)? {
-                    let entry = entry?;
-                    let path = entry.path();
-                    if path.is_dir() && Some(path.clone()) != current_tmp {
-                        fs::remove_dir_all(&path)?;
-                        println!("Removed temporary directory {}", path_str(&path));
-                    }
+            let current_tmp = binary_cache.tmp_dir.clone();
+            for entry in fs::read_dir(tmp_dir)? {
+                let path = entry?.path();
+                if !path.is_dir() || Some(path.clone()) == current_tmp || !is_abandoned_tmp_dir(&path) {
+                    continue;
                 }
-            } else {
-                fs::remove_dir_all(&tmp_dir)?;
-                println!("Removed temporary directory {}", path_str(&tmp_dir));
+                fs::remove_dir_all(&path)?;
+                println!("Removed temporary directory {}", path_str(&path));
             }
         }
     }
