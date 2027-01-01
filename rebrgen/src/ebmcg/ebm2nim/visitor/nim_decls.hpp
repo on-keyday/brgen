@@ -420,7 +420,8 @@ namespace CODEGEN_NAMESPACE {
                     }
                 }
                 if (nim_same_as_value(info)) {
-                    if (is_stored) {
+                    // (a ref is copied at the start of the body: Statement_dispatch_after)
+                    if (is_stored && !ebmcodegen::util::is_shared_type(ctx, *ctx.config().value_sharing, param.param_type)) {
                         ctx.config().variable_parameters.insert(get_id(param_ref));
                         inner.writeln("var ", pname, " = ", pname);
                     }
