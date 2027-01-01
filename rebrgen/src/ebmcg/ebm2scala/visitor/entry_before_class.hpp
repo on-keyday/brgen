@@ -90,7 +90,7 @@ namespace CODEGEN_NAMESPACE {
     // class capture the outer instance, unlike Java's static nested classes),
     // so nested/anonymous struct names join their layer path with "_".
     inline expected<Result> scala_layer_name(auto& ctx) {
-        MAYBE(name, get_identifier_layer_str(ctx, from_weak(ctx.id), "_"));
+        MAYBE(name, get_identifier_layer_str(ctx, from_weak(ctx.id), "_", ebmcodegen::util::LayerState::root, true));
         return Result(name);
     }
 
@@ -498,7 +498,7 @@ DEFINE_VISITOR(entry_before) {
         // The declared name must match how struct_type_custom renders
         // references: the "_"-joined layer path (classes are flat in the
         // outer object).
-        MAYBE(name, get_identifier_layer_str(sctx, sctx.item_id, "_"));
+        MAYBE(name, get_identifier_layer_str(sctx, sctx.item_id, "_", ebmcodegen::util::LayerState::root, true));
         w.writeln(visibility, "class ", name, " {");
         return w;
     };
@@ -1542,7 +1542,7 @@ DEFINE_VISITOR(entry_before) {
             if (!fd) {
                 return pass;
             }
-            MAYBE(arm, get_identifier_layer_str(mctx, from_weak(fd->parent_struct), "_"));
+            MAYBE(arm, get_identifier_layer_str(mctx, from_weak(fd->parent_struct), "_", ebmcodegen::util::LayerState::root, true));
             MAYBE(base_str, mctx.visit(mctx.base));
             MAYBE(member_ident, mctx.identifier(mctx.member));
             return CODE("(", base_str.to_writer(), ").asInstanceOf[", arm, "].", member_ident);

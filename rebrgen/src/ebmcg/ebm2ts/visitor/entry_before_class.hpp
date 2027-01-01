@@ -940,12 +940,12 @@ DEFINE_VISITOR(entry_before) {
     };
     config.struct_type_custom = [](Context_Type_STRUCT& sctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(name, get_identifier_layer_str(sctx, from_weak(sctx.id), "_"));
+        MAYBE(name, get_identifier_layer_str(sctx, from_weak(sctx.id), "_", ebmcodegen::util::LayerState::root, true));
         return Result(name);
     };
     config.recursive_struct_type_custom = [](Context_Type_RECURSIVE_STRUCT& sctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(name, get_identifier_layer_str(sctx, from_weak(sctx.id), "_"));
+        MAYBE(name, get_identifier_layer_str(sctx, from_weak(sctx.id), "_", ebmcodegen::util::LayerState::root, true));
         return Result(name);
     };
     config.enum_type_name_wrapper = [](Result name) -> expected<Result> { return name; };
