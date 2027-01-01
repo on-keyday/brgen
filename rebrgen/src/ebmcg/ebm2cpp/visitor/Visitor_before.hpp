@@ -15,3 +15,5 @@ enum class OutputPhase {
     FunctionBodyOnly, // Emit out-of-class method definitions only
 };
 OutputPhase output_phase = OutputPhase::Normal;
+// which values can be moved, and which variables can be a reference
+std::optional<ebmcodegen::util::ValueLifetimes> value_lifetimes;

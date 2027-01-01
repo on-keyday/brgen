@@ -200,6 +200,10 @@ DEFINE_VISITOR(entry_before) {
         if (ctx.param_decl.is_state_variable() || ctx.param_decl.is_runtime_state()) {
             return CODE(typ.to_writer(), "&");
         }
+        MAYBE(stmt, ctx.get(ctx.item_id));
+        if (ebm2cpp::value_lifetimes(ctx).read_parameters.contains(get_id(stmt.id))) {
+            return CODE("const ", typ.to_writer(), "&");
+        }
         return typ;
     };
 
@@ -577,6 +581,43 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // Struct union type: emit inner struct definitions, then generate std::variant
+    // `a = b` of the language copies all but what a std::shared_ptr holds
+    config.value_sharing = ebmcodegen::util::ValueSharing{.recursive_format = true};
+    config.value_copy_wrapper = [](ebmcodegen::util::ValueForm /*form*/, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        return CODE("bgn_copy(", tidy_condition_brace(value), ")");
+    };
+    // A variable that is not used after it gives its value away
+    config.identifier_custom = [](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto& statements = ictx.config().statements_in_progress;
+        if (statements.empty() || statements.back().depth != 1) {
+            return pass;
+        }
+        MAYBE(expr, ictx.get(ictx.item_id));
+        const auto kind = ictx.get_kind(ictx.type);
+        if ((kind != ebm::TypeKind::VECTOR && kind != ebm::TypeKind::STRUCT && kind != ebm::TypeKind::RECURSIVE_STRUCT) ||
+            !ebm2cpp::value_lifetimes(ictx).last_uses.contains({statements.back().id, get_id(expr.id)}) ||
+            ebm2cpp::is_return(ictx, statements.back().id)) {
+            return pass;
+        }
+        return CODE("std::move(", ictx.identifier(ictx.id), ")");
+    };
+    // A variable that is only read, of a value that stays as it is, refers to it: nothing is copied
+    config.variable_decl_custom = [](Context_Statement_VARIABLE_DECL& vctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        const auto value = vctx.var_decl.initial_value;
+        const auto kind = vctx.get_kind(vctx.var_decl.var_type);
+        const bool is_large = kind == ebm::TypeKind::VECTOR || kind == ebm::TypeKind::ARRAY || kind == ebm::TypeKind::STRUCT || kind == ebm::TypeKind::RECURSIVE_STRUCT;
+        MAYBE(stmt, vctx.get(vctx.item_id));
+        if (vctx.var_decl.is_reference() || is_nil(value) || !is_large || !ebm2cpp::value_lifetimes(vctx).references.contains(get_id(stmt.id)) ||
+            !ebmcodegen::util::is_plain_place(vctx, value)) {
+            return pass;
+        }
+        MAYBE(type, vctx.visit(vctx.var_decl.var_type));
+        MAYBE(text, vctx.visit(value));
+        return CODELINE("const ", type.to_writer(), "& ", vctx.identifier(), " = ", text.to_writer(), ";");
+    };
     // Assignment whose target is a MEMBER_ACCESS to a PROPERTY cannot use
     // the default `target = value` form because the getter returns
     // `const T*` and dereferencing it isn't writable. Call the overloaded
@@ -734,6 +775,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("#include <optional>");
         w.writeln("#include <variant>");
         w.writeln("#include <memory>");
+        w.writeln("#include <utility>");
         w.writeln("#include <string>");
         w.writeln("");
         w.writeln("#include <binary/flags.h>");
@@ -854,6 +896,10 @@ inline float brgen_to_f16(double value) {
             ctx.config().decl_toplevel.clear();
         }
         w.writeln("");
+
+        if (auto& copies = ctx.config().value_copies; copies && (!copies->values.empty() || !copies->parameters.empty())) {
+            MAYBE_VOID(copy_functions, ebm2cpp::write_copy_functions(ctx, w));
+        }
 
         // Phase 3: Out-of-class method definitions (full bodies)
         ctx.config().output_phase = OutputPhase::FunctionBodyOnly;
