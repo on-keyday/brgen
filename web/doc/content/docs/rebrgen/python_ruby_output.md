@@ -40,6 +40,9 @@ rescue BgnError => e        # BgnFailure (RuntimeError でもある) と BgnShor
 end
 ```
 
+型と enum の member の名前が ASCII でない文字で始まる時は、前に `V` が付く (`種類` → `V種類`)。Ruby の定数は大文字で始まる物だけで、
+`É` のように Ruby が大文字と認める字にも付く (Unicode の表を持たないため)。
+
 `BgnError` は module で、`BgnFailure` と `BgnShortInput` が include している。
 
 `rescue RuntimeError` だけでは、入力が足りない失敗を受けられない。前は、`[..]` の配列の後の field が足りない時だけ
