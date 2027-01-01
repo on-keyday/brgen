@@ -16,6 +16,11 @@
             "source": "narrow_overflow.bgn"
         },
         {
+            "reason": "the rule for arithmetic that does not fit in the type of its operands is not decided: Go wraps, Python and TypeScript do not, C++ depends on the integer promotion",
+            "source": "length_negative_forms.bgn",
+            "kinds": ["field values"]
+        },
+        {
             "reason": "the bits of a NaN are not kept: Python, JavaScript, Lua, PHP, Swift, Kotlin, Dart and Ruby make a signalling NaN of an f32 quiet, and Ruby makes every NaN of an f32 0x7fc00000 (the sign and the payload are lost)",
             "source": "float_bits.bgn",
             "kinds": ["encoded bytes"],
