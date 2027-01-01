@@ -104,7 +104,7 @@ std::vector<std::uint8_t> bytes_of(const Prefix& p) {
 
 Decoded decode_open(const std::uint8_t* p, std::size_t n, BGPSessionState& st) {
     BGPPacket pkt;
-    RuntimeState rs{};
+    BGPSessionStateRuntimeState rs{};
     auto r = reader_of(p, n);
     if (auto e = pkt.decode_impl(r, st, rs)) {
         // The error is a text. The one check of the .bgn on a value is the hold time (RFC 4271 6.2),
@@ -235,7 +235,7 @@ struct UpdateDecoder {
     void run() {
         // withdrawn routes (the generated WithdrawnRoutes)
         WithdrawnRoutes wr;
-        RuntimeState rs{};
+        BGPSessionStateRuntimeState rs{};
         auto r = reader_of(body, size);
         if (auto e = wr.decode_impl(r, rs)) {
             // wr.len was read before the error: the length or a prefix?
@@ -346,7 +346,7 @@ struct UpdateDecoder {
             return;
         }
         PathAttribute pa;
-        RuntimeState rs{};
+        BGPSessionStateRuntimeState rs{};
         auto r = reader_of(attr, attr_len);
         if (auto e = pa.decode_impl(r, st, rs)) {
             attr_error(code, name + ": " + text(e), attr, attr_len);
@@ -776,7 +776,7 @@ Decoded decode(const std::uint8_t* p, std::size_t n, const Session& s) {
         return {std::move(d.m), std::nullopt};
     }
     BGPPacket pkt;
-    RuntimeState rs{};
+    BGPSessionStateRuntimeState rs{};
     auto r = reader_of(p, n);
     if (auto e = pkt.decode_impl(r, st, rs)) {
         return {std::nullopt, reset(1, 0, text(e))};
