@@ -24,7 +24,7 @@ MAX = 70000
 GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
-def frame(opcode, payload=b"", fin=True, mask=True, rsv=0, length=None):
+def frame(opcode, payload=b"", fin=True, mask=True, rsv=0, length=None, key=None):
     b0 = (0x80 if fin else 0) | (rsv << 4) | opcode
     n = len(payload) if length is None else length
     if n < 126:
@@ -35,7 +35,7 @@ def frame(opcode, payload=b"", fin=True, mask=True, rsv=0, length=None):
         head = bytes([b0, (0x80 if mask else 0) | 127]) + struct.pack(">Q", n)
     if not mask:
         return head + payload
-    key = os.urandom(4)
+    key = os.urandom(4) if key is None else key
     return head + key + bytes(b ^ key[i % 4] for i, b in enumerate(payload))
 
 
@@ -124,14 +124,16 @@ def case_one_byte_at_a_time(port):
         time.sleep(0.001)
     op, _, p = a.recv_frame()
     assert op == 1 and p.endswith(b"x" * 300), (op, len(p))
-    assert a.recv_frame() == (10, True, b"p")
+    got = a.recv_frame()
+    assert got == (10, True, b"p"), got
     a.close()
 
 
 def case_fragments_and_ping(port):
     a = Client(port)
     a.send(frame(1, b"ab", fin=False) + frame(9, b"between") + frame(0, b"cd", fin=False) + frame(0, b"ef"))
-    assert a.recv_frame() == (10, True, b"between")
+    got = a.recv_frame()
+    assert got == (10, True, b"between"), got
     op, _, p = a.recv_frame()
     assert op == 1 and p.endswith(b": abcdef"), p
     a.close()
@@ -247,17 +249,22 @@ def case_http(port):
 
 
 def case_handshake_with_frame(port):
-    """a frame in the same packet as the request"""
-    s = socket.create_connection(("127.0.0.1", port), timeout=5)
-    key = base64.b64encode(os.urandom(16))
-    s.sendall(b"GET /chat HTTP/1.1\r\nUpgrade: websocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Key: " + key +
-              b"\r\nSec-WebSocket-Version: 13\r\n\r\n" + frame(9, b"early"))
-    c = Client.__new__(Client)
-    c.s, c.buf = s, b""
-    assert c.read_until(b"\r\n\r\n").startswith(b"HTTP/1.1 101")
-    c.recv_frame()  # joined
-    assert c.recv_frame() == (10, True, b"early")
-    s.close()
+    """a frame in the same packet as the request; its bytes may be 0 (the mask key here): only the request
+    must have no 0 (CI failed once: a random mask key with a 0 got 400 Bad Request)"""
+    for key in (b"\x01\x02\x03\x04", b"\x00\x02\x03\x04", b"early"[:4], None):
+        s = socket.create_connection(("127.0.0.1", port), timeout=5)
+        ws_key = base64.b64encode(os.urandom(16))
+        s.sendall(b"GET /chat HTTP/1.1\r\nUpgrade: websocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Key: " + ws_key +
+                  b"\r\nSec-WebSocket-Version: 13\r\n\r\n" + frame(9, b"early", key=key))
+        c = Client.__new__(Client)
+        c.s, c.buf = s, b""
+        head = c.read_until(b"\r\n\r\n")
+        assert head.startswith(b"HTTP/1.1 101"), (key, head)
+        got = c.recv_frame()
+        assert got[0] == 1 and got[2].endswith(b" joined"), (key, got)
+        got = c.recv_frame()
+        assert got == (10, True, b"early"), (key, got)
+        s.close()
 
 
 def case_c_client(port):

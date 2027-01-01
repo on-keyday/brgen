@@ -237,10 +237,11 @@ static void read_request(Conn* c) {
     if (buf_append(&c->in, "", 1, MAX_REQUEST + 1) != 0) return http_reply(c, "431 Request Header Fields Too Large", "text/plain", "", 0);
     c->in.len--; /* keeps a 0 after the bytes, for the string functions */
     char* req = (char*)c->in.data;
-    if (memchr(req, 0, c->in.len)) return http_reply(c, "400 Bad Request", "text/plain", "", 0);
-    char* end = strstr(req, "\r\n\r\n");
+    /* only the request must have no 0: the frames sent right after it in the same packet may */
+    char* end = memmem(req, c->in.len, "\r\n\r\n", 4);
+    size_t request_len = end ? (size_t)(end + 4 - req) : c->in.len;
+    if (memchr(req, 0, request_len)) return http_reply(c, "400 Bad Request", "text/plain", "", 0);
     if (!end) return;
-    size_t request_len = (size_t)(end + 4 - req);
     end[2] = 0; /* the headers end with the last \r\n */
     if (strncmp(req, "GET ", 4) != 0) return http_reply(c, "405 Method Not Allowed", "text/plain", "", 0);
     size_t ul, cl, kl, vl;

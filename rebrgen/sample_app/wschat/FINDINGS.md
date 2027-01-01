@@ -81,3 +81,9 @@ of the round that found each point.
 - The error kinds made the reader simpler: `SHORT_INPUT` means wait, `UNSPECIFIED` means memory, and anything else
   means close 1002 with the text.
 - The fields kept after a failed decode make a limit before the payload possible (no memory for an oversized frame).
+
+### Bugs of the app itself
+
+| what it was | now |
+|---|---|
+| a frame sent in the same packet as the handshake made it `400 Bad Request` when one of its bytes was 0 (the mask key is random: about 1 in 30 runs of `case_handshake_with_frame`, seen once on CI): the check for a 0 in the request covered the bytes after it | only the request is checked (`memmem` for its end first). The case sends the frame with a mask key that has a 0, one without, and a random one |
