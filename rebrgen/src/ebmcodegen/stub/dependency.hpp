@@ -104,4 +104,68 @@ namespace ebmcodegen::util {
 
         return result;
     }
+
+    // The variables `decls` (constants of the file), each after those its initial value refers
+    // to, else in the order given (a language that declares a constant before use needs it:
+    // `TAIL ::= DOUBLE` after `DOUBLE ::= BASE * 2`).
+    ebmgen::expected<std::vector<ebm::StatementRef>> sorted_constants(auto&& ctx, const std::vector<ebm::StatementRef>& decls) {
+        ebmgen::MappingTable& module_ = get_visitor(ctx).module_;
+        std::unordered_map<std::uint64_t, ebm::StatementRef> wanted;
+        for (auto& d : decls) {
+            wanted.emplace(get_id(d), d);
+        }
+        using ebmgen::is_container;
+        auto refers = [&](auto self, ebm::ExpressionRef ref, std::vector<std::uint64_t>& deps, size_t depth) -> ebmgen::expected<void> {
+            if (is_nil(ref) || depth > 256) {
+                return {};
+            }
+            MAYBE(expr, module_.get_expression(ref));
+            if (expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
+                if (auto id = expr.body.id(); id && wanted.contains(get_id(*id))) {
+                    deps.push_back(get_id(*id));
+                }
+            }
+            std::vector<ebm::ExpressionRef> children;
+            expr.body.visit([&](auto&& visitor, const char* name, auto&& value) -> void {
+                using T = std::decay_t<decltype(value)>;
+                if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
+                    children.push_back(value);
+                }
+                else if constexpr (std::is_same_v<T, ebm::LoweredExpressionRef> || std::is_same_v<T, ebm::LoweredStatementRef>) {
+                    // ignore
+                }
+                else
+                    VISITOR_RECURSE_CONTAINER(visitor, name, value)
+                else VISITOR_RECURSE(visitor, name, value)
+            });
+            for (auto& child : children) {
+                MAYBE_VOID(ok, self(self, child, deps, depth + 1));
+            }
+            return {};
+        };
+        std::unordered_map<std::uint64_t, std::vector<std::uint64_t>> deps_of;
+        for (auto& d : decls) {
+            std::vector<std::uint64_t> deps;
+            MAYBE(stmt, module_.get_statement(d));
+            if (auto var = stmt.body.var_decl()) {
+                MAYBE_VOID(ok, refers(refers, var->initial_value, deps, 0));
+            }
+            deps_of[get_id(d)] = std::move(deps);
+        }
+        std::vector<ebm::StatementRef> result;
+        std::unordered_set<std::uint64_t> visited;
+        auto place = [&](auto self, ebm::StatementRef d) -> void {
+            if (!visited.insert(get_id(d)).second) {
+                return;
+            }
+            for (auto dep : deps_of[get_id(d)]) {
+                self(self, wanted.at(dep));
+            }
+            result.push_back(d);
+        };
+        for (auto& d : decls) {
+            place(place, d);
+        }
+        return result;
+    }
 }  // namespace ebmcodegen::util

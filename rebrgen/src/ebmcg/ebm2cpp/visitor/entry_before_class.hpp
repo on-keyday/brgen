@@ -812,12 +812,18 @@ inline float brgen_to_f16(double value) {
 
         // Top-level CONSTANT variable declarations (e.g. AF_INET ::= u16(2))
         // Walk all statements globally because constants may live in imported modules' PROGRAM_DECLs.
+        // Each after the constants it refers to.
+        std::vector<ebm::StatementRef> constants;
         for (const auto& stmt : ctx.module().module().statements) {
             auto var_decl = stmt.body.var_decl();
             if (!var_decl || var_decl->decl_kind() != ebm::VariableDeclKind::CONSTANT) {
                 continue;
             }
-            MAYBE(var_code, ctx.visit(stmt.id));
+            constants.push_back(stmt.id);
+        }
+        MAYBE(sorted_constants, ebmcodegen::util::sorted_constants(ctx, constants));
+        for (auto& constant : sorted_constants) {
+            MAYBE(var_code, ctx.visit(constant));
             w.writeln(var_code.to_writer());
         }
         w.writeln("");

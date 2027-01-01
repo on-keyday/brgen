@@ -3088,6 +3088,28 @@ namespace ebmgen {
         return {};
     }
 
+    // Whether the initializer of a `::=` is a constant once an if or a match of constants is the
+    // value of its chosen arm (constant_arm_value): `LIMIT ::= if WIDE: 8 else: 4` is a constant,
+    // and so is a constant that is another such constant. A `:=` stays a variable even when its
+    // value is a constant (`total := u16(0)`).
+    static bool folds_to_constant(const std::shared_ptr<ast::Expr>& e, size_t depth = 0) {
+        if (!e || depth > 64) {
+            return false;
+        }
+        if (auto value = constant_arm_value(e)) {
+            return folds_to_constant(value, depth + 1);
+        }
+        if (e->constant_level == ast::ConstantLevel::constant) {
+            return true;
+        }
+        if (ast::as<ast::Ident>(e)) {
+            auto found = ast::tool::lookup_base(ast::cast_to<ast::Ident>(e));
+            auto def = found ? ast::as<ast::Binary>(found->first->base.lock()) : nullptr;
+            return def && def->op == ast::BinaryOp::const_assign && folds_to_constant(def->right, depth + 1);
+        }
+        return false;
+    }
+
     expected<void> StatementConverter::convert_statement_impl(const std::shared_ptr<ast::ImplicitYield>& node, ebm::StatementRef id, ebm::StatementBody& body) {
         MAYBE(yield_stmt, ctx.state().get_current_yield_statement());
         MAYBE(stmt, ctx.repository().get_statement(yield_stmt));
@@ -3513,7 +3535,7 @@ namespace ebmgen {
                     EBM_CAST(casted_initial, type_ref, init_expr.body.type, initial_value_ref);
                     var_decl.initial_value = casted_initial;
                 }
-                node->left->constant_level == ast::ConstantLevel::constant             ? var_decl.decl_kind(ebm::VariableDeclKind::CONSTANT)
+                node->left->constant_level == ast::ConstantLevel::constant || (node->op == ast::BinaryOp::const_assign && folds_to_constant(node->right)) ? var_decl.decl_kind(ebm::VariableDeclKind::CONSTANT)
                 : node->left->constant_level == ast::ConstantLevel::immutable_variable ? var_decl.decl_kind(ebm::VariableDeclKind::IMMUTABLE)
                                                                                        : var_decl.decl_kind(ebm::VariableDeclKind::MUTABLE);
                 body.var_decl(var_decl);

@@ -77,12 +77,21 @@ DEFINE_VISITOR(entry_before) {
         }
         CodeWriter comments;
         MAYBE(globals, global_variables_of(ctx));
+        std::vector<ebm::StatementRef> global_refs;
         for (auto& stmt : ctx.module().module().statements) {
             if (stmt.body.kind == ebm::StatementKind::METADATA) {
                 MAYBE(comment, ctx.visit(stmt.id));
                 comments.write(comment.to_writer());
             }
             if (auto var = stmt.body.var_decl(); var && globals.contains(get_id(stmt.id))) {
+                global_refs.push_back(stmt.id);
+            }
+        }
+        // each after the constants it refers to
+        MAYBE(sorted_globals, ebmcodegen::util::sorted_constants(ctx, global_refs));
+        for (auto& global : sorted_globals) {
+            MAYBE(stmt, ctx.module().get_statement(global));
+            if (auto var = stmt.body.var_decl()) {
                 MAYBE(type, ada_type(ctx, var->var_type));
                 std::string value;
                 if (is_nil(var->initial_value)) {
