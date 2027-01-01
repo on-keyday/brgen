@@ -18,6 +18,9 @@ DEFINE_VISITOR(entry) {
     using namespace CODEGEN_NAMESPACE;
     auto& root = ctx.visitor.wm.root;
     MAYBE_VOID(no_range, check_no_range_as_length(ctx));
+    if (ctx.flags().trace && !ctx.config().trace_spelling) {
+        return unexpect_error("--trace is not supported by {} yet", ctx.visitor.program_name);
+    }
     if (!ctx.config().subrange_offset_is_followed) {
         MAYBE_VOID(no_offset, check_no_subrange_at_offset(ctx));
     }

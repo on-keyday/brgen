@@ -33,8 +33,9 @@ namespace CODEGEN_NAMESPACE {
     }
 
     // The IO parameter ({view, offset}) literal type in TS form.
-    inline std::string ts_io_param_type() {
-        return "{view: DataView, offset: number, resizeLimit?: number}";
+    inline std::string ts_io_param_type(bool trace = false) {
+        return trace ? "{view: DataView, offset: number, resizeLimit?: number, trace?: DecodeTrace, traceState?: DecodeTraceState}"
+                     : "{view: DataView, offset: number, resizeLimit?: number}";
     }
 
     inline std::string ts_string_literal(std::string_view text) {
@@ -209,6 +210,94 @@ namespace CODEGEN_NAMESPACE {
             return false;
         }
         return fn->kind == ebm::FunctionKind::DECODE;
+    }
+
+    // The name of the reader that a decode function has as a parameter
+    inline expected<std::string> ts_reader_param(auto& ctx, const ebm::FunctionDecl& fn) {
+        for (auto& param : fn.params.container) {
+            auto type = ctx.template get_field<"param_decl.param_type">(param);
+            if (type && ctx.is(ebm::TypeKind::DECODER_INPUT, *type)) {
+                return std::string(ctx.identifier(param));
+            }
+        }
+        return unexpect_error("--trace: a decode function without a reader");
+    }
+
+    // Writes lines that are indented by 4 spaces
+    inline void ts_write_text(CodeWriter& w, std::string_view text) {
+        while (!text.empty()) {
+            const auto end = text.find('\n');
+            auto line = text.substr(0, end);
+            text = end == text.npos ? std::string_view() : text.substr(end + 1);
+            const auto level = std::min(line.find_first_not_of(' '), line.size()) / 4;
+            auto scope = w.indent_scope(level);
+            w.writeln(line.substr(level * 4));
+        }
+    }
+
+    // --trace: the types and the functions that the decode functions call
+    inline std::string ts_trace_helpers(bool is_js) {
+        auto type = [&](std::string_view text) { return is_js ? std::string() : std::string(text); };
+        std::string code;
+        if (!is_js) {
+            code += R"(/**
+ * Is told where in the input each part of a decoded value is. Give it as `trace` of the reader.
+ * `at` is the number of bytes from the start of the view of that reader, in a subrange too, and `bit` (0 to 7)
+ * the number of bits of the byte `at` that the fields before have taken. If decode fails, the calls of `end`
+ * and `leave` of what was being read do not come.
+ */
+export interface DecodeTrace {
+    /** A format begins. `value` is the object that decode fills. */
+    enter(type: string, value: object, at: number): void;
+    /**
+     * A field (`name` is its name, or "" if it has none: tell such fields apart by `at` and `bit`) or an element of
+     * an array (`name` is its index) begins. `lsb`: the bits of a byte are taken from the lowest one.
+     * `source`: the field whose bytes are the input here (`input = data`); `at` counts from their start.
+     */
+    begin(name: string | number, type: string, at: number, bit: number, lsb: boolean, source?: string): void;
+    /** The field or the element that began last has been read. */
+    end(value: unknown, at: number, bit: number): void;
+    /** The format that was entered last has been read. */
+    leave(at: number): void;
+}
+/** Used by the decode functions. */
+export interface DecodeTraceState { base: number; bits: number; source?: string; open: { start: number; elements: number; inner: boolean }[] }
+type TracedReader = { offset: number; trace?: DecodeTrace; traceState?: DecodeTraceState };
+)";
+        }
+        code += "// the position in bits from the start of the reader: a group of bits has taken more bytes than its fields so far\n";
+        code += "function trace_position(r" + type(": TracedReader") + ", state" + type(": DecodeTraceState") + ")" + type(": number") + " {\n"
+                "    return state.bits % 8 !== 0 ? state.bits : r.offset * 8;\n}\n";
+        code += "function trace_enter(r" + type(": TracedReader") + ", type" + type(": string") + ", value" + type(": object") + ")" + type(": void") + " {\n"
+                "    if (!r.trace) {\n        return;\n    }\n"
+                "    const state = r.traceState ?\?= { base: 0, bits: 0, open: [] };\n"
+                "    r.trace.enter(type, value, state.base + r.offset);\n}\n";
+        code += "function trace_leave(r" + type(": TracedReader") + ")" + type(": void") + " {\n"
+                "    r.trace?.leave(r.traceState" + type("!") + ".base + r.offset);\n}\n";
+        code += "function trace_begin(r" + type(": TracedReader") + ", name" + type(": string | null") + ", type" + type(": string") + ", lsb" + type(": boolean") + ")" + type(": void") + " {\n"
+                "    if (!r.trace) {\n        return;\n    }\n"
+                "    const state = r.traceState" + type("!") + ";\n"
+                "    const start = trace_position(r, state);\n"
+                "    const outer = state.open[state.open.length - 1];\n"
+                "    if (outer) {\n        outer.inner = true;\n    }\n"
+                "    const source = state.source;\n"
+                "    state.source = undefined;\n"
+                "    state.open.push({ start, elements: 0, inner: false });\n"
+                "    r.trace.begin(name ?? outer" + type("!") + ".elements++, type, state.base + Math.floor(start / 8), start % 8, lsb, source);\n}\n";
+        code += "// bits: the size of what was read if it is fixed, or -1\n";
+        code += "function trace_end(r" + type(": TracedReader") + ", value" + type(": unknown") + ", bits" + type(": number") + ")" + type(": void") + " {\n"
+                "    if (!r.trace) {\n        return;\n    }\n"
+                "    const state = r.traceState" + type("!") + ";\n"
+                "    const { start, inner } = state.open.pop()" + type("!") + ";\n"
+                "    const end = bits >= 0 && !inner ? start + bits : trace_position(r, state);\n"
+                "    state.bits = end;\n"
+                "    r.trace.end(value, state.base + Math.floor(end / 8), end % 8);\n}\n";
+        code += "// what the reader of a part of the input needs. start: where the part starts in `from`. source: see DecodeTrace.begin\n";
+        code += "function trace_part(r" + type(": TracedReader") + ", start" + type(": number") + ", source" + type("?: string") + ", from" + type(": TracedReader") + " = r)" + type(": { trace?: DecodeTrace; traceState?: DecodeTraceState }") + " {\n"
+                "    if (!r.trace) {\n        return {};\n    }\n"
+                "    const base = source !== undefined ? 0 : (from.traceState?.base ?? 0) + start;\n"
+                "    return { trace: r.trace, traceState: { base, bits: 0, source, open: r.traceState" + type("!") + ".open } };\n}\n";
+        return code;
     }
 
     inline bool ts_return_belongs_to_encode(auto& ctx, const ebm::WeakStatementRef& related) {
@@ -890,7 +979,7 @@ DEFINE_VISITOR(entry_before) {
     config.encoder_return_type = is_js ? "" : "void";
     config.decoder_return_type = is_js ? "" : "void";  // overridden per-decoder
     config.encoder_input_type = is_js ? "" : ts_io_param_type();
-    config.decoder_input_type = is_js ? "" : ts_io_param_type();
+    config.decoder_input_type = is_js ? "" : ts_io_param_type(ctx.flags().trace);
     config.property_setter_return_type = is_js ? "" : "boolean";
     config.meta_type_name = is_js ? "" : "any";
 
@@ -1083,7 +1172,7 @@ DEFINE_VISITOR(entry_before) {
         }
         auto kind = pctx.get_kind(pctx.param_decl.param_type);
         if (kind == ebm::TypeKind::ENCODER_INPUT || kind == ebm::TypeKind::DECODER_INPUT) {
-            return CODE(name, ": ", ts_io_param_type());
+            return CODE(name, ": ", ts_io_param_type(kind == ebm::TypeKind::DECODER_INPUT && pctx.flags().trace));
         }
         return CODE(name, ": ", type.to_writer());
     };
@@ -1130,6 +1219,10 @@ DEFINE_VISITOR(entry_before) {
             else {
                 w.writeln(export_, "function ", fname, "(", params, "): ", struct_name, " {");
                 w.indent_writeln(let_or_const, " obj: ", struct_name, " = ", init, ";");
+            }
+            if (fctx.flags().trace && !is_wrapper) {
+                MAYBE(io_, ts_reader_param(fctx, fctx.func_decl));
+                w.indent_writeln("trace_enter(", io_, ", \"", struct_name, "\", obj);");
             }
             return w;
         }
@@ -1361,6 +1454,11 @@ DEFINE_VISITOR(entry_before) {
                 }
             }
             if (from_decode) {
+                auto fn = rctx.get_field<"func_decl">(rctx.related_function.id);
+                if (rctx.flags().trace && !fn->attribute.is_wrapper()) {
+                    MAYBE(io_, ts_reader_param(rctx, *fn));
+                    w.writeln("trace_leave(", io_, ");");
+                }
                 w.writeln("return obj;");
             }
             else {
@@ -1626,7 +1724,7 @@ DEFINE_VISITOR(entry_before) {
     config.subrange_offset_is_followed = true;
     config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& actx, Result runtime_state, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        return CODELINE(runtime_state.to_writer(), ".whole_input = { view: ", io_, ".view, offset: ", io_, ".offset };");
+        return CODELINE(runtime_state.to_writer(), ".whole_input = { view: ", io_, ".view, offset: ", io_, ".offset", actx.flags().trace ? CODE(", traceState: ", io_, ".traceState") : CODE(""), " };");
     };
     config.sub_byte_range_at_offset_wrapper = [is_js](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, Result offset, std::optional<Result> length, Result inner) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -1650,6 +1748,9 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("const ", io_, " = {");
             w.indent_writeln("view: new DataView(_whole.view.buffer, _whole.view.byteOffset + _whole.offset + _sub_offset, _sub_len),");
             w.indent_writeln("offset: 0,");
+            if (sctx.flags().trace) {
+                w.indent_writeln("...trace_part(", sctx.identifier(sctx.sub_byte_range.parent_io_ref), ", _whole.offset + _sub_offset, undefined, _whole),");
+            }
             w.writeln("};");
             w.writeln("const _rs_start = runtime_state.offset;");
             w.writeln("runtime_state.offset = _sub_offset;");
@@ -1677,6 +1778,9 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("const ", io_, " = {");
                 w.indent_writeln("view: new DataView(", parent_io_, ".view.buffer, ", parent_io_, ".view.byteOffset + ", parent_io_, ".offset, _sub_len),");
                 w.indent_writeln("offset: 0,");
+                if (sctx.flags().trace) {
+                    w.indent_writeln("...trace_part(", parent_io_, ", ", parent_io_, ".offset),");
+                }
                 w.writeln("};");
                 w.writeln("bgn_last_io = ", parent_io_, ";");
                 w.writeln("bgn_last = ", parent_io_, ".offset;");
@@ -1717,7 +1821,12 @@ DEFINE_VISITOR(entry_before) {
             auto s = w.indent_scope();
             if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
                 w.writeln("const _sub_src = ", bytes.to_writer(), ";");
-                w.writeln("const ", io_, " = { view: new DataView(_sub_src.buffer, _sub_src.byteOffset, _sub_src.byteLength), offset: 0 };");
+                CodeWriter trace;
+                if (sctx.flags().trace) {
+                    MAYBE(source, sctx.sub_byte_range.expression());
+                    trace.write(", ...trace_part(", sctx.identifier(sctx.sub_byte_range.parent_io_ref), ", 0, \"", ebmcodegen::util::trace_member_name(sctx, source), "\")");
+                }
+                w.writeln("const ", io_, " = { view: new DataView(_sub_src.buffer, _sub_src.byteOffset, _sub_src.byteLength), offset: 0", trace, " };");
                 const auto place = ebmcodegen::util::range_source_place(sctx, sctx.sub_byte_range);
                 const bool fixed = ebmcodegen::util::range_end(sctx, sctx.sub_byte_range) == ebmcodegen::util::RangeEnd::fixed;
                 ts_write_guarded(w, inner.to_writer(), std::format("bgnInBytes({}, {}, {}, {})", io_, place ? ts_place_buffer(*place) : "null", place ? ts_place_variable(*place) : "-1", fixed ? "true" : "false"));
@@ -2191,6 +2300,29 @@ DEFINE_VISITOR(entry_before) {
         }
     };
 
+    // --trace -----------------------------------------------------------------
+    config.trace_spelling = std::remove_reference_t<decltype(config)>::TraceSpelling{
+        .begin = [](Context_Statement_READ_DATA& rctx, std::string io_, std::optional<std::string> name, std::string type) -> expected<Result> {
+            const auto endian = rctx.read_data.attribute.endian();
+            CodeWriter lsb;
+            if (endian == ebm::Endian::dynamic || endian == ebm::Endian::native) {
+                ebm::Expression is_little;
+                is_little.body.kind = ebm::ExpressionKind::IS_LITTLE_ENDIAN;
+                auto dynamic = rctx.read_data.attribute.dynamic_ref();
+                is_little.body.endian_expr(dynamic ? *dynamic : ebm::StatementRef{});
+                MAYBE(text, rctx.visit(is_little));
+                lsb.write(text.to_writer());
+            }
+            else {
+                lsb.write(endian == ebm::Endian::little ? "true" : "false");
+            }
+            return CODELINE("trace_begin(", io_, ", ", name ? "\"" + *name + "\"" : "null", ", \"", type, "\", ", lsb, ");");
+        },
+        .end = [](Context_Statement_READ_DATA&, std::string io_, Result value, std::optional<std::uint64_t> bits) -> expected<Result> {
+            return CODELINE("trace_end(", io_, ", ", value.to_writer(), ", ", bits ? std::to_string(*bits) : "-1", ");");
+        },
+    };
+
     // READ_DATA / WRITE_DATA: inline DataView accessors (json2ts style). -------
     config.read_data_custom = [](Context_Statement_READ_DATA& rctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -2416,6 +2548,10 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("return a;");
             }
             w.writeln("}");
+        }
+        if (pctx.flags().trace) {
+            ts_write_text(w, ts_trace_helpers(is_js));
+            w.writeln();
         }
         if (pctx.config().use_safe_integer_helpers) {
             // A number holds integers exactly only up to 2^53 - 1

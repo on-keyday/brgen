@@ -1,0 +1,89 @@
+format In:
+    x :u4
+    y :u12
+
+enum Kind:
+    :u8
+    A = 1
+    B = 2
+
+format T:
+    n :u8
+    e :[n]In
+    i :In(input = input.subrange(2))
+
+format Mixed:
+    kind :Kind
+    high :u3
+    low :u5
+    words :[2]u16
+    if kind == Kind.A:
+        extra :u32
+    else:
+        other :In
+    :"ab"
+    :"c"
+    bytes :[3]u8
+    kinds :[2]Kind
+    rest :[..]u8
+
+format Bits:
+    lead :u4
+    arr :[2]In
+    tail :u4
+
+format Little:
+    input.endian = config.endian.little
+    n :u16
+    a :u4
+    b :u4
+
+format Dynamic:
+    le :u8
+    input.endian = le == 1 ? config.endian.little : config.endian.big
+    v :u16
+
+format Text:
+    s :[..]u8
+    :"\0"
+    after :u8
+
+format Whole:
+    skip :u8
+    far :[2]u8(input = input.subrange(2, 3))
+    inner :Nested(input = input.subrange(2))
+    last :u8
+
+format Nested:
+    one :[1]In(input = input.subrange(2))
+
+format FromBytes:
+    n :u8
+    data :[n]u8
+    v :In(input = data)
+    after :u8
+
+format Units:
+    s :[..]u16
+    :"ab"
+    after :u8
+
+format Own:
+    n :u8
+    v :Number
+
+format Number:
+    value :u32
+
+    fn decode():
+        for:
+            byte := u8(input.get())
+            value = (value << 7) | u32(byte & 0x7f)
+            if byte & 0x80 == 0:
+                break
+
+    fn encode():
+        output.put(u8(value))
+
+format Table:
+    rows :[2][3]u16

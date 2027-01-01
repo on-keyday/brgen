@@ -60,6 +60,8 @@ namespace ebmcodegen {
         bool native_division = false;
         // convert floats as the language does it (see util::native_float_cast)
         bool native_float_cast = false;
+        // tell the caller of decode where each field is in the input (see trace_spelling in Visitor.hpp)
+        bool trace = false;
 
         std::string_view dump_test_file;
         std::string_view dump_test_separator;
@@ -100,6 +102,7 @@ namespace ebmcodegen {
             ctx.VarBool(&no_encode_range_check, "no-encode-range-check", "do not check that an integer fits its field before encode writes it (faster; a value that does not fit loses its upper bits). config.<lang>.no_encode_range_check in the .bgn comes first");
             ctx.VarBool(&native_division, "native-division", "write / and % of signed integers as the ones of the language (faster in Python, Ruby and Lua, where they round down and not toward zero). config.<lang>.native_division in the .bgn comes first");
             ctx.VarBool(&native_float_cast, "native-float-cast", "write f32(x) and f16(x) as the conversion of the language (faster; a language that has only 64 bit floats does not round, and a number out of the range becomes infinite and not an error). config.<lang>.native_float_cast in the .bgn comes first");
+            ctx.VarBool(&trace, "trace", "decode tells an object that the caller gives where in the input each field and each element is, in bytes and bits (slower). Not all generators support it");
             ctx.VarBoolFunc(&source_map, "source-map", "Generates WebPlayground/API Server compatible source-map output (same as --test-info - --test-separator \"############\")", [&](bool flag, auto) {
                 if (flag) {
                     dump_test_file = "-";
@@ -113,7 +116,7 @@ namespace ebmcodegen {
                 }
                 return true;
             });
-            web_filtered = {"help", "input", "output", "show-flags", "dump-code", "test-info", "test-separator", "timing"};
+            web_filtered = {"help", "input", "output", "show-flags", "dump-code", "test-info", "test-separator", "timing", "trace"};
         }
     };
     namespace internal {

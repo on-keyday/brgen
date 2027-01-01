@@ -43,37 +43,95 @@
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/util.hpp"
+namespace CODEGEN_NAMESPACE {
+    // The reads that `ctx` is made of. If that is a field or an element, and an array (traced), the first
+    // reads of the type of its elements inside are elements. A string of bytes has no elements.
+    inline expected<Result> visit_array_lowering(Context_Statement_READ_DATA& ctx, const ebm::LoweredIOStatement& low, bool traced) {
+        if (!traced || is_bytes_type(ctx, ctx.read_data.data_type)) {
+            return ctx.visit(low.io_statement.id);
+        }
+        MAYBE(type, ctx.get(ctx.read_data.data_type));
+        auto element = type.body.element_type();
+        const auto saved = ctx.config().trace_element_type;
+        ctx.config().trace_element_type = element && !is_nil(ctx.read_data.target) ? std::optional(*element) : std::nullopt;
+        auto result = ctx.visit(low.io_statement.id);
+        ctx.config().trace_element_type = saved;
+        return result;
+    }
+
+    // One field or one element, with the calls of --trace around `read`
+    inline expected<Result> trace_read(Context_Statement_READ_DATA& ctx, auto&& read) {
+        auto field = ebmcodegen::util::trace_field_name(ctx, ctx.read_data);
+        const auto open_field = ctx.config().trace_open_field;
+        if (field && get_id(open_field) == get_id(ctx.read_data.field)) {
+            field = std::nullopt;  // the read of the bytes in the lowering of a constant string
+        }
+        const auto element = ctx.config().trace_element_type;
+        const bool is_element = !field && element && get_id(*element) == get_id(ctx.read_data.data_type) &&
+                                !ctx.read_data.attribute.is_peek();  // a peek in the loop of `[..]T` looks for the end
+        if (!field && !is_element) {
+            return read(false);
+        }
+        if (ctx.read_data.attribute.is_peek()) {
+            return unexpect_error("--trace: a field that is read without taking it from the input is not supported yet");
+        }
+        ctx.config().trace_element_type = std::nullopt;
+        MAYBE(type, ebmcodegen::util::trace_type_name(ctx, ctx.read_data.data_type));
+        MAYBE(value, ctx.visit(ctx.read_data.target));
+        auto io_ = std::string(ctx.identifier(ctx.read_data.io_ref));
+        if (field) {
+            ctx.config().trace_open_field = ctx.read_data.field;
+        }
+        auto result = read(true);
+        ctx.config().trace_open_field = open_field;
+        ctx.config().trace_element_type = element;
+        if (!result) {
+            return result;
+        }
+        CodeWriter w;
+        MAYBE(begin, ctx.config().trace_spelling->begin(ctx, io_, field, type));
+        MAYBE(end, ctx.config().trace_spelling->end(ctx, io_, value, ebmcodegen::util::trace_fixed_bits(ctx, ctx.read_data)));
+        w.write(begin.to_writer());
+        w.write(result->to_writer());
+        w.write(end.to_writer());
+        return w;
+    }
+}  // namespace CODEGEN_NAMESPACE
+
 DEFINE_VISITOR(Statement_READ_DATA) {
     using namespace CODEGEN_NAMESPACE;
-    // read_data_custom: 先頭で完全インターセプト可能 (pass を返すと共通処理へ)
-    if (ctx.config().read_data_custom) {
-        CALL_OR_PASS(read_data, ctx.config().read_data_custom(ctx));
-    }
-    // Common: VECTORIZED_IO / SCAN_UNTIL / STRING_FOR_EACH は lowered statement へ委譲。
-    // STRING_FOR_EACH (定数文字列の field) は型がバイト列なので、ここで委譲しないと
-    // bytes_io_wrapper が素のコピーにしてしまい、lowered 側の検査 (assert) が消える。
-    if (auto low = ctx.read_data.lowered_statement()) {
-        if (low->lowering_type == ebm::LoweringIOType::VECTORIZED_IO ||
-            low->lowering_type == ebm::LoweringIOType::SCAN_UNTIL ||
-            low->lowering_type == ebm::LoweringIOType::STRING_FOR_EACH) {
-            return ctx.visit(low->io_statement.id);
+    auto read = [&](bool traced) -> expected<Result> {
+        // read_data_custom: 先頭で完全インターセプト可能 (pass を返すと共通処理へ)
+        if (ctx.config().read_data_custom) {
+            CALL_OR_PASS(read_data, ctx.config().read_data_custom(ctx));
         }
-    }
-    // read_data_bytes_io_wrapper: bytes 型 I/O の言語固有処理 (pass → 共通処理へ)
-    if (ctx.config().read_data_bytes_io_wrapper) {
-        if (auto cand = is_bytes_type(ctx, ctx.read_data.data_type)) {
-            MAYBE(target, ctx.visit(ctx.read_data.target));
-            auto io_name = ctx.identifier(ctx.read_data.io_ref);
-            CALL_OR_PASS(bytes_io, ctx.config().read_data_bytes_io_wrapper(ctx, *cand, std::move(target), std::move(io_name)));
+        // Common: VECTORIZED_IO / SCAN_UNTIL / STRING_FOR_EACH は lowered statement へ委譲。
+        // STRING_FOR_EACH (定数文字列の field) は型がバイト列なので、ここで委譲しないと
+        // bytes_io_wrapper が素のコピーにしてしまい、lowered 側の検査 (assert) が消える。
+        if (auto low = ctx.read_data.lowered_statement()) {
+            if (low->lowering_type == ebm::LoweringIOType::VECTORIZED_IO ||
+                low->lowering_type == ebm::LoweringIOType::SCAN_UNTIL ||
+                low->lowering_type == ebm::LoweringIOType::STRING_FOR_EACH) {
+                return visit_array_lowering(ctx, *low, traced);
+            }
         }
-    }
-    // Common: その他の lowered statement への委譲
-    if (auto lw = ctx.read_data.lowered_statement()) {
-        return ctx.visit(lw->io_statement.id);
-    }
-    // Nothing above handles this node
-    MAYBE_VOID(whole_bytes, ebmcodegen::util::check_whole_bytes_io(ctx, ctx.read_data.size, ctx.read_data.field, "read"));
-    return ctx.get_impl<expected<Result>>([&](auto&& impl) {
-        return impl.visitor_Statement_READ_DATA_GeneratorDefaultHook.visit(ctx);
-    });
+        // read_data_bytes_io_wrapper: bytes 型 I/O の言語固有処理 (pass → 共通処理へ)
+        if (ctx.config().read_data_bytes_io_wrapper) {
+            if (auto cand = is_bytes_type(ctx, ctx.read_data.data_type)) {
+                MAYBE(target, ctx.visit(ctx.read_data.target));
+                auto io_name = ctx.identifier(ctx.read_data.io_ref);
+                CALL_OR_PASS(bytes_io, ctx.config().read_data_bytes_io_wrapper(ctx, *cand, std::move(target), std::move(io_name)));
+            }
+        }
+        // Common: その他の lowered statement への委譲
+        if (auto lw = ctx.read_data.lowered_statement()) {
+            return visit_array_lowering(ctx, *lw, traced);
+        }
+        // Nothing above handles this node
+        MAYBE_VOID(whole_bytes, ebmcodegen::util::check_whole_bytes_io(ctx, ctx.read_data.size, ctx.read_data.field, "read"));
+        return ctx.get_impl<expected<Result>>([&](auto&& impl) {
+            return impl.visitor_Statement_READ_DATA_GeneratorDefaultHook.visit(ctx);
+        });
+    };
+    return ctx.flags().trace ? trace_read(ctx, read) : read(false);
 }

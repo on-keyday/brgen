@@ -405,6 +405,24 @@ std::function<expected<Result>(Context_Statement_LENGTH_CHECK& ctx, ebmcodegen::
 std::optional<bool> no_encode_range_check;
 // std::function<expected<Result>(Context_Statement_UPDATE_OFFSET& ctx)> update_offset_custom;
 
+// --trace: how the language writes the calls around the read of a field or of an element of an array.
+// The shared Statement_READ_DATA decides which reads these are. The generator writes the calls at the
+// start and at the end of a decode itself, and gives the reader of a subrange its place in the input.
+// Without this the generator refuses --trace.
+struct TraceSpelling {
+    // io: the reader
+    // name: of the field ("" if it has none), nothing for an element: the helper of the language counts them
+    // type: ebmcodegen::util::trace_type_name
+    std::function<expected<Result>(Context_Statement_READ_DATA& ctx, std::string io, std::optional<std::string> name, std::string type)> begin;
+    // value: what was read. bits: the size if it is fixed and nothing was traced inside.
+    std::function<expected<Result>(Context_Statement_READ_DATA& ctx, std::string io, Result value, std::optional<std::uint64_t> bits)> end;
+};
+std::optional<TraceSpelling> trace_spelling;
+// The type of the elements of the array that is being read, until a read of one is found
+std::optional<ebm::TypeRef> trace_element_type;
+// The field that is being read
+ebm::WeakStatementRef trace_open_field;
+
 template <class Kind>
 struct MemoizationConfig {
     bool enable = false;

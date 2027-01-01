@@ -14,6 +14,7 @@ ebmgen -i frame.bgn -o frame.ebm
 ebm2ts -i frame.ebm -o frame.ts
 ebm2ts -i frame.ebm --javascript -o frame.js   # 型の無い JavaScript
 ebm2ts -i frame.ebm --use-bigint -o frame.ts   # 64 bit の整数を bigint で持つ
+ebm2ts -i frame.ebm --trace -o frame.ts        # 読んだ項目の位置を、渡した object に知らせる (exec_model の `--trace`)
 ```
 
 format は interface と、`<Format>_decode(io)` と `<Format>_encode(io, value)` になる。`io` は `{ view: DataView, offset: number }` で、読み書きすると `offset` が進む。
