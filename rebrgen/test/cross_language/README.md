@@ -56,6 +56,9 @@ field, so one that only the others have is not a difference.
 applies only if the variants that do not give its message agree with each other, and, with
 `variants`, if those that are not in the list agree with each other. `source` and `kinds` limit
 it to a file and to kinds of difference.
+
+`problems` has the sources whose generated code is known not to compile in a language, with a
+part of the message of the compiler.
 A run of all formats with all languages (every name of `-l`, no `-f` and no `--source`) also fails
 when an item of `known.json` applied to no input: the difference is gone, so remove the item.
 Differences whose rule is not decided yet: the width of integers.
