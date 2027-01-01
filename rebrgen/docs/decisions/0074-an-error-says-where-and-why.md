@@ -264,6 +264,104 @@ EBM に足す物:
 
 試験は `test/range_short` (どちらの種類になるか) と `failing_reader.py` (読み手の失敗)。
 
+## Rust と Zig の種類 (提案、2027-01-02、未承認)
+
+4 の「型・enum で分けられる」の Rust と Zig の形。公開 API が変わるので operator の判断を待つ。
+
+### Rust: 今
+
+```rust
+#[derive(Debug)]
+pub enum Error {
+    PropertySetterError(&'static str),
+    EncodeError(&'static str, std::io::Error),
+    DecodeError(&'static str, std::io::Error),
+    TryFromIntError(std::num::TryFromIntError),
+    ArrayLengthMismatch(&'static str, usize, usize),
+    AssertError(&'static str),
+    InvalidUnionVariant(&'static str),   // 生成 code は使わない
+    BackwardError(usize, usize),         // 生成 code は使わない
+}
+```
+
+種類は variant から決まらない。`AssertError` は decode の検査 (invalid)、同じ文の encode の検査 (value)、
+`Input is too short for the fields after the array` (short input)、`cannot be written yet` (unsupported)、
+`unexpected value` (union)、`Unexpected data` (`decode_exact` の余り) の全部に使われ、
+`ArrayLengthMismatch` も decode (範囲の中が余る) と encode (要素の数) の両方にある。生成器は各所で種類を知っているので、値に持たせる。
+
+### Rust: 案 (勧める: R-b)
+
+```rust
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BgnErrorKind { Unspecified, ShortInput, Invalid, Value, ShortOutput, Unsupported }
+
+#[derive(Debug)]
+pub struct BgnFailure {
+    pub path: &'static str,                    // "DNSLabel.label"、分からなければ ""
+    pub what: std::borrow::Cow<'static, str>,  // "input ends: 5 bytes needed"、"check failed: n <= 10"
+    pub offset: Option<u64>,                   // 読み始め。slice の decode と範囲の中では分かる。std::io::Read では None
+    pub needed: u64,                           // short input / short output の要る byte 数。分からなければ 0
+    pub source: Option<std::io::Error>,        // reader / writer の error
+}
+
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum Error {
+    ShortInput(Box<BgnFailure>),
+    Invalid(Box<BgnFailure>),
+    Value(Box<BgnFailure>),
+    ShortOutput(Box<BgnFailure>),
+    Unsupported(Box<BgnFailure>),
+    Io(std::io::Error),                        // reader / writer のその他の error
+    PropertySetterError(&'static str),         // setter だけが返す。今のまま
+    TryFromIntError(std::num::TryFromIntError),// From があるので残す
+}
+impl Error {
+    pub fn kind(&self) -> BgnErrorKind;        // Io, TryFromIntError は Unspecified、PropertySetterError は Value
+    pub fn failure(&self) -> Option<&BgnFailure>;
+}
+```
+
+`Display` は他の言語と同じ `"<path>: <what> (at offset N)"`。
+
+| 失敗 | 今 | 案 |
+|---|---|---|
+| decode: 入力が終わる | `DecodeError("E::data", io UnexpectedEof "unexpected EOF: need 5 bytes from ...")` | `ShortInput { path: "E.data", what: "input ends: 5 bytes needed, 1 left", offset, needed: 4 }` (std::io::Read は残りを言わないので needed 0、offset None) |
+| decode: 長さの決まった範囲の中で終わる | `DecodeError(field, io InvalidData "the range ends early: ...")` | `Invalid { path: 中の field, offset }` |
+| decode: 配列の後ろの field が入らない | `AssertError("Tail.body: Input is too short ...")` | `ShortInput { needed: 最小 }` |
+| decode: 検査、union、範囲の中の余り、`decode_exact` の余り | `AssertError(..)`、`ArrayLengthMismatch(io, n, got)` | `Invalid` |
+| encode: 検査、union、要素の数 | `AssertError(..)`、`ArrayLengthMismatch("E::data", want, got)` | `Value { what: "2 elements, but the length is 3" }` |
+| encode: 書く先が足りない | `EncodeError("E::x", io WriteZero)` | `ShortOutput { source: Some(io), needed: 分かれば }` |
+| まだ書けない形 | `AssertError("... cannot be written yet")` | `Unsupported` |
+| setter | `PropertySetterError("setter failed")` | 今のまま (`bool` の代わりの `Result<(), Error>`) |
+
+利用者の変更:
+
+- `Err(Error::DecodeError(_, e)) if e.kind() == UnexpectedEof` → `Err(e) if e.kind() == BgnErrorKind::ShortInput` (または `Error::ShortInput(_)`)。
+- `AssertError(s)` / `ArrayLengthMismatch(..)` を見ていた所 → `Invalid(_)` / `Value(_)`。文を比べていた所は `failure().path` と `what` で。
+- 自分の error 型に `impl From<brgen の Error>` を書いた所: そのまま通る (型の名前は同じ)。中で variant を全部 match していれば、
+  `#[non_exhaustive]` のため `_` の腕が要る。`?` で `std::io::Error` から変換する所は無い (生成 code は From<io::Error> を出さない)。
+
+古い variant を新しい物と並べて残すか: 残さないのを勧める。生成 code が出さなくなった variant を残すと、利用者の
+`Error::AssertError(_)` の match は compile は通るが黙って当たらなくなる。消せば compile error で直す所が分かる。
+`PropertySetterError` (setter が今も返す) と `TryFromIntError` (From) だけ残す。
+`InvalidUnionVariant` と `BackwardError` は今も使われていないので消す。
+
+大きさ: `size_of::<Error>()` は今 40 byte (`ArrayLengthMismatch` の `&str` + 2 つの `usize`)。`BgnFailure` を中に直に持つと 80、
+`Box` にすると 40 のまま。dns の decode (std::io::Cursor、成功だけ、7 回を交互に、中央値) は 今 207 ns / 直 201 ns / Box 204 ns で
+差は見えない (成功の道は大きさに関係しない)。失敗の時だけ 1 回の確保が増えるので `Box` を勧める (`Result<T, Error>` を小さく保つ)。
+
+R-a (1 つの `Bgn(Box<BgnFailure>)` に `kind` を持たせる) は、利用者が種類で match する時に guard が要るので、R-b を勧める。
+
+### Zig
+
+- 今: `error.EndOfStream` (short input、std の reader の物。2027-01-02 から ebmgen の検査が見つけた入力の終わりも)、`error.ValidationFailed` (decode の invalid と encode の value、まだ書けない形も)、`error.LengthMismatch` (encode の範囲の長さ)、writer の error (short output)。
+- 案: `error.EndOfStream` は short input のまま残す (std の `readNoEof` が返す物で、全ての読みで変えると余計な分岐が要る)。
+- `error.ValidationFailed` は invalid / value のまま (どちらかは decode か encode かで分かる)。`error.LengthMismatch` を `error.ValidationFailed` にまとめる。
+- 新しい名前は `error.Unsupported` 1 つ (まだ書けない形)。short output は writer の error (`error.NoSpaceLeft`) のまま。
+- 勧める: この 3 行の変更だけ。5 つの名前にそろえる (`error.ShortInput` など) と、std の reader の error を全部の読みで変換することになり、得る物が無い。
+
 ## これは X を意味しない
 
 - 文を固定の API にする事ではない。文は人が読む物で、版で変わりうる。プログラムが分けるのは種類 (と Go の `BgnPath()` などの method) でする。試験で文を比べない (今も比べていない)。
