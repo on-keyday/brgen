@@ -344,3 +344,82 @@ format TailOwnInReadRange:
     k :u8
     data :[..]u8 # ! array without length followed by a variable-width field
     v :OwnCodec(input = input.subrange(k))
+
+# 後ろの分岐は、どの腕を通っても同じ幅なら `[..]` の終わりが決まる。検査だけの腕は 0。
+format TailSameWidth:
+    k :u8
+    data :[..]u8
+    if k == 1:
+        a :u16
+    else:
+        b :[2]u8
+    last :u8
+
+format TailSameWidthThenString:
+    k :u8
+    data :[..]u8
+    if k == 1:
+        a :u8
+    else:
+        b :u8
+    end :"x"
+
+format TailChecks:
+    k :u8
+    data :[..]u8
+    if k == 1:
+        data.length != 2
+    last :u16
+
+format TailNoElse:
+    k :u8
+    data :[..]u8 # ! array without length followed by a variable-width field
+    if k == 1:
+        a :u8
+    elif k == 2:
+        b :u8
+
+format TailTwoWidths:
+    k :u8
+    data :[..]u8 # ! array without length followed by a variable-width field
+    match k:
+        1 => a :u8
+        .. => b :u16
+
+format TailChecksThenString:
+    k :u8
+    data :[..]u8 # ! array without length followed by a variable-width field
+    if k == 1:
+        data.length != 2
+    end :"x"
+
+format TailErrorArm:
+    k :u8
+    data :[..]u8 # ! array without length followed by a variable-width field
+    match k:
+        1 => a :u8
+        .. => error("no")
+
+format TailReadsInArm:
+    k :u8
+    data :[..]u8 # ! array without length followed by a variable-width field
+    x := u8(0)
+    if k == 1:
+        x = input.get(u8)
+    x == 0
+
+format TailEmptyArm:
+    k :u8
+    data :[..]u8
+    match k:
+        1 => data.length != 2
+        .. => ..
+    last :u16
+
+format TailOwnInArms:
+    k :u8
+    data :[..]u8 # ! array without length followed by a variable-width field
+    if k == 1:
+        v :OwnCodec
+    else:
+        w :OwnCodec
