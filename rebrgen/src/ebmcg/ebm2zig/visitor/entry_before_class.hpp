@@ -423,13 +423,23 @@ DEFINE_VISITOR(entry_before) {
     // Zig parameters use colon separator: name: Type
     config.param_type_separator = ": ";
 
+    config.value_sharing = ebm2zig::value_sharing;
+    config.value_copy_wrapper = [&config](ebmcodegen::util::ValueForm /*form*/, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+        config.use_copy_helper = true;
+        return CODE("(try brgen_copy(allocator, ", value, "))");
+    };
     config.param_visitor = [](Context_Statement_PARAMETER_DECL& ctx, Result typ) -> expected<Result> {
         if (ctx.param_decl.is_state_variable() || ctx.param_decl.is_runtime_state()) {
             // INOUT (state variables, ADR 0039 RuntimeState companion): pass a pointer
             return CODE(ctx.identifier(), ": *", typ.to_writer());
         }
         CodeWriter w;
-        w.write(ctx.identifier(), ": ", typ.to_writer());
+        const auto function = from_weak(ctx.param_decl.related_function);
+        auto func = ctx.get_field<"func_decl">(function);
+        w.write(func ? ebm2zig::parameter_name(ctx, *func, ctx.item_id) : std::string(ctx.identifier()), ": ", typ.to_writer());
+        if (ctx.get_kind(ctx.param_decl.param_type) == ebm::TypeKind::ENCODER_INPUT && ebm2zig::is_allocating(ctx, function)) {
+            w.write(", allocator: std.mem.Allocator");
+        }
         if (ctx.get_kind(ctx.param_decl.param_type) == ebm::TypeKind::DECODER_INPUT) {
             // All decode functions get an allocator parameter for dynamic allocation
             w.write(", allocator: std.mem.Allocator");
@@ -448,6 +458,29 @@ DEFINE_VISITOR(entry_before) {
             if (auto found = ctx.config().needs_allocation.find(*member); found != ctx.config().needs_allocation.end()) {
                 ctx.config().current_argument_needs_allocation = found->second;
             }
+        }
+        auto called = ebm2zig::called_function(ctx, ctx.call_desc);
+        auto func = called ? ctx.get_field<"func_decl">(*called) : nullptr;
+        if (func && ebm2zig::is_allocating(ctx, *called)) {
+            MAYBE(callee, ctx.visit(ctx.call_desc.callee));
+            CodeWriter w;
+            if (func->kind == ebm::FunctionKind::ENCODE) {
+                // the allocator is after the writer
+                w.write(callee.to_writer(), "(");
+                for (size_t i = 0; i < ctx.call_desc.arguments.container.size(); i++) {
+                    MAYBE(text, ctx.visit(ctx.call_desc.arguments.container[i]));
+                    w.write(i ? "," : "", text.to_writer(), i ? "" : ", allocator");
+                }
+                w.write(")");
+                return w;
+            }
+            w.write("(try ", callee.to_writer(), "(allocator");
+            for (auto& arg : ctx.call_desc.arguments.container) {
+                MAYBE(text, ctx.visit(arg));
+                w.write(", ", text.to_writer());
+            }
+            w.write("))");
+            return w;
         }
         return pass;
     };
@@ -484,9 +517,23 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("var ", io, "Peek: BrgenPeekStream = undefined;");
             w.writeln("const ", io, " = brgen_peekable(&", io, "Given, &", io, "Peek);");
         }
+        MAYBE(body, fctx.get(fctx.func_decl.body));
+        if (auto params = fctx.config().copied_parameters.find(get_id(body.id)); params != fctx.config().copied_parameters.end()) {
+            for (auto& ref : params->second) {
+                MAYBE(param, fctx.get_field<"param_decl">(ref));
+                std::string value = ebm2zig::parameter_name(fctx, fctx.func_decl, ref);
+                if (ebmcodegen::util::is_shared_type(fctx, ebm2zig::value_sharing, param.param_type)) {
+                    fctx.config().use_copy_helper = true;
+                    value = "try brgen_copy(allocator, " + value + ")";
+                }
+                w.writeln("var ", fctx.identifier(ref), " = ", value, ";");
+                w.writeln("_ = &", fctx.identifier(ref), ";");
+            }
+        }
         return w;
     };
     config.function_decl_custom = [](Context_Statement_FUNCTION_DECL& ctx) -> expected<Result> {
+        (void)ebm2zig::allocating_functions(ctx);
         ctx.config().function_parent = is_nil(ctx.func_decl.parent_format) ? 0 : get_id(ctx.func_decl.parent_format);
         ctx.config().function_peeks = false;
         ctx.config().current_function_kind = ctx.func_decl.kind;
@@ -591,6 +638,17 @@ DEFINE_VISITOR(entry_before) {
             func_name = *inner + "_" + func_name;
         }
 
+        const auto kind = fctx.func_decl.kind;
+        const bool allocates = kind != ebm::FunctionKind::DECODE && ebm2zig::is_allocating(fctx, fctx.item_id);
+        if (allocates && (is_getter_func(kind) || is_setter_func(kind))) {
+            // it is read and assigned as a field, with no place for the allocator
+            return unexpect_error("{} copies an array, which needs an allocator, and that is not supported in a getter or a setter", func_name);
+        }
+        if (allocates && kind != ebm::FunctionKind::ENCODE) {
+            params = params.empty() ? CODE("allocator: std.mem.Allocator") : CODE("allocator: std.mem.Allocator, ", params);
+            // functions that call each other in a cycle need an explicit error set
+            ret_str = "anyerror!" + ret_str;
+        }
         if (fctx.config().function_peeks) {
             // a zig local cannot shadow a parameter; the body keeps the name of the reader
             MAYBE(param0, fctx.get_field<"container.0">(&fctx.func_decl.params));
@@ -622,7 +680,7 @@ DEFINE_VISITOR(entry_before) {
             auto scope = w.indent_scope();
             // Suppress unused allocator parameter warning for all decode functions
             // Using &allocator avoids "pointless discard" when allocator IS used
-            if (fctx.func_decl.kind == ebm::FunctionKind::DECODE) {
+            if (kind == ebm::FunctionKind::DECODE || allocates) {
                 w.writeln("_ = &allocator;");
             }
             // zig refuses a parameter that is not used. `&` is accepted also when it is used
@@ -633,7 +691,7 @@ DEFINE_VISITOR(entry_before) {
                 if (i == 0 && fctx.config().function_peeks) {
                     continue;  // renamed above, and read by the peeking reader
                 }
-                w.writeln("_ = &", ctx.identifier(fctx.func_decl.params.container[i]), ";");
+                w.writeln("_ = &", ebm2zig::parameter_name(fctx, fctx.func_decl, fctx.func_decl.params.container[i]), ";");
             }
         }
         fctx.config().in_function = true;

@@ -39,3 +39,7 @@ std::unordered_set<std::uint64_t> global_variables;
 std::unordered_map<std::uint64_t, std::unordered_set<std::string>> declared_names;
 // the struct of the function being emitted
 std::uint64_t function_parent = 0;
+// see ebm2zig::allocating_functions
+std::optional<std::set<std::uint64_t>> allocating_functions;
+std::unordered_map<std::uint64_t, std::vector<ebm::StatementRef>> copied_parameters;  // the body of a function -> the ones that it changes
+bool use_copy_helper = false;

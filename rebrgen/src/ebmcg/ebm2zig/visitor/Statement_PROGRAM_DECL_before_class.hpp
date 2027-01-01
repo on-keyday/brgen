@@ -36,6 +36,67 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
         w.writeln("// such as std.heap.ArenaAllocator.");
         w.writeln();
     }
+    if (ctx.config().use_copy_helper) {
+        w.write_unformatted(R"(fn brgen_holds_pointer(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .@"struct" => |info| brgen_is_list(T) or inline for (info.fields) |field| {
+            if (brgen_holds_pointer(field.type)) break true;
+        } else false,
+        .@"union" => |info| inline for (info.fields) |field| {
+            if (brgen_holds_pointer(field.type)) break true;
+        } else false,
+        .array => |info| brgen_holds_pointer(info.child),
+        .optional => |info| @typeInfo(info.child) == .pointer or brgen_holds_pointer(info.child),
+        else => false,
+    };
+}
+fn brgen_is_list(comptime T: type) bool {
+    return @hasField(T, "items") and @hasField(T, "capacity") and @hasDecl(T, "ensureTotalCapacityPrecise");
+}
+// A copy of the value, and of the lists and the recursive formats in it. As those of decode, nothing here
+// frees the new ones.
+fn brgen_copy(allocator: std.mem.Allocator, value: anytype) std.mem.Allocator.Error!@TypeOf(value) {
+    const T = @TypeOf(value);
+    if (comptime !brgen_holds_pointer(T)) {
+        return value;
+    }
+    var copy = value;
+    switch (@typeInfo(T)) {
+        .@"struct" => |info| {
+            if (comptime brgen_is_list(T)) {
+                copy = .{};
+                try copy.appendSlice(allocator, value.items);
+                for (copy.items) |*item| {
+                    item.* = try brgen_copy(allocator, item.*);
+                }
+                return copy;
+            }
+            inline for (info.fields) |field| {
+                @field(copy, field.name) = try brgen_copy(allocator, @field(value, field.name));
+            }
+        },
+        .@"union" => switch (value) {
+            inline else => |member, tag| copy = @unionInit(T, @tagName(tag), try brgen_copy(allocator, member)),
+        },
+        .array => for (&copy) |*item| {
+            item.* = try brgen_copy(allocator, item.*);
+        },
+        .optional => |info| if (value) |inner| {
+            if (@typeInfo(info.child) == .pointer) {
+                const place = try allocator.create(@TypeOf(inner.*));
+                place.* = try brgen_copy(allocator, inner.*);
+                copy = place;
+            } else {
+                copy = try brgen_copy(allocator, inner);
+            }
+        },
+        else => unreachable,
+    }
+    return copy;
+}
+
+)");
+    }
     if (ctx.config().use_remaining_bytes_helper) {
         // The number of unread bytes is only known for readers over a seekable context
         // (std.io.FixedBufferStream, std.fs.File, ...); reject others at compile time
