@@ -83,9 +83,9 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
     if (auto type_ref = get_struct_union_member_from_field(ctx, from_weak(member_body))) {
         MAYBE(base, ctx.visit(ctx.base));
         MAYBE(member, ctx.visit(ctx.member));
-        // The union field name matches the member statement ID: tmp{statement_id}
+        // The union field is named after the struct of its case (Statement_FIELD_DECL_before)
         MAYBE(member_id, ctx.get_field<"body.id">(*type_ref));
-        auto union_field = std::format("tmp{}", get_id(member_id));
+        auto union_field = ctx.identifier(from_weak(member_id));
         return CODE(base.to_writer(), ".", union_field, ".", member.to_writer());
     }
 

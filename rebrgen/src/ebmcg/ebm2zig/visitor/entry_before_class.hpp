@@ -1055,8 +1055,8 @@ DEFINE_VISITOR(entry_before) {
         if (!struct_ref) {
             return CodeWriter{};
         }
-        // Union field names use tmp{id} format (see Statement_FIELD_DECL_before_class.hpp)
-        auto member_name = std::format("tmp{}", get_id(*struct_ref));
+        // the union field is named after the struct of its case (see Statement_FIELD_DECL_before_class.hpp)
+        auto member_name = ictx.identifier(from_weak(*struct_ref));
         auto activate = std::format("{} = .{{ .{} = .{{}} }};", field_txt.to_string(), member_name);
         auto not_active = std::format("{} != .{}", field_txt.to_string(), member_name);
         CodeWriter w;
@@ -1333,7 +1333,7 @@ DEFINE_VISITOR(entry_before) {
         if (!is_nil(vctx.variant_desc.common_type)) {
             return pass;
         }
-        auto enum_name = vctx.config().variant_prefix + std::format("{}", get_id(vctx.item_id));
+        auto enum_name = vctx.module().variant_name(vctx.item_id, vctx.config().variant_prefix);
         if (vctx.config().declared_variants.contains(vctx.item_id)) {
             return Result(enum_name);
         }

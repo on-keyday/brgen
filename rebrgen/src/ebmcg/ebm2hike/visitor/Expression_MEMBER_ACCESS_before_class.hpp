@@ -80,7 +80,7 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         MAYBE(base, ctx.visit(ctx.base));
         MAYBE(member, ctx.visit(ctx.member));
         MAYBE(member_id, ctx.get_field<"body.id">(*type_ref));
-        auto arm_field = std::format("tmp{}", get_id(member_id));
+        auto arm_field = ctx.identifier(from_weak(member_id));
         if (address_needed) {
             return CODE("(&(&", base.to_writer(), ").", arm_field, ").", member.to_writer());
         }

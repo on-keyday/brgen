@@ -169,7 +169,7 @@ namespace ebm2hike {
                     w.writeln("var r ", type_name.to_writer(), " = v");
                     for (auto& member : type.body.struct_union_desc()->variant_desc.members.container) {
                         MAYBE(member_type, ctx.get(member));
-                        auto place = std::format("r.tmp{}", get_id(from_weak(*member_type.body.id())));
+                        auto place = std::format("r.{}", ctx.identifier(from_weak(*member_type.body.id())));
                         MAYBE(copy, copy_of(ctx, member, place));
                         if (copy != place) {
                             w.writeln(place, " = ", copy);
@@ -670,7 +670,7 @@ DEFINE_VISITOR(entry_before) {
         if (!is_nil(vctx.variant_desc.common_type)) {
             return pass;
         }
-        auto variant_name = vctx.config().variant_prefix + std::format("{}", get_id(vctx.item_id));
+        auto variant_name = vctx.module().variant_name(vctx.item_id, vctx.config().variant_prefix);
         if (vctx.config().declared_variants.contains(vctx.item_id)) {
             return Result(variant_name);
         }
