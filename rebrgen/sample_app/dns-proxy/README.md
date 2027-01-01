@@ -34,6 +34,7 @@ dig -p 5353 @127.0.0.1 alias.home.test
 go test ./...                                              # unit tests with a fake upstream
 go test ./internal/proxy -run '^$' -fuzz FuzzHandle -fuzztime 60s
 ./e2e.sh                                                   # dig against two dns-proxy (one is the upstream)
+./ci.sh                                                    # all of the above from a clean tree (CI apps)
 ```
 
 ## Layout
