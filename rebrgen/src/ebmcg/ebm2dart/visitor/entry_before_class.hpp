@@ -136,6 +136,12 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(right, ctx.visit(ctx.right));
         auto l = left.to_string();
         auto r = right.to_string();
+        // In the right operand of + - * Dart looks for a num, and takes the element of a List<int> as one
+        if (const auto kind = right_expr.body.kind; kind == ebm::ExpressionKind::INDEX_ACCESS && r.starts_with("Bgn.at(") &&
+                                                    (right_type.body.kind == ebm::TypeKind::INT || right_type.body.kind == ebm::TypeKind::UINT) &&
+                                                    (ctx.bop == ebm::BinaryOp::add || ctx.bop == ebm::BinaryOp::sub || ctx.bop == ebm::BinaryOp::mul)) {
+            r.insert(std::string_view("Bgn.at").size(), "<int>");
+        }
         const bool u64 = is_u64(left_type) || is_u64(right_type);
         const bool is_float = left_type.body.kind == ebm::TypeKind::FLOAT || right_type.body.kind == ebm::TypeKind::FLOAT;
         auto op = [&](std::string_view o) {
