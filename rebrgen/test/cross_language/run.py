@@ -529,6 +529,60 @@ class Nim(Language):
         return {"nim": [exe]}
 
 
+class Odin(Language):
+    """Odin finds no procedure by its name: the table of the formats and the getters of each struct
+    (formats.odin) are written from the declarations of the generated file."""
+
+    name = "odin"
+    flags = ["--package-name", "generated"]
+    finds_leaks = True  # the driver counts what is not freed
+    DECODE = re.compile(r"^decode_(\w+) :: proc\(data: \[\]u8, allocator := context\.allocator\)", re.M)
+    # a getter gives Maybe(T) or ^T; a fn of the .bgn without arguments may change self
+    GETTER = re.compile(r"^(\w+) :: proc\(self: \^(\w+)\) -> \(bgn_value: (Maybe\(|\^).*?(, bgn_err: Error)?\) \{$", re.M)
+
+    def prepare(self, work, args):
+        self.args = args
+        # odin on PATH, else the path in ODIN (as src/ebmcg/ebm2odin/unictest.py)
+        self.odin = shutil.which("odin") or os.environ.get("ODIN") or "odin"
+
+    def build(self, ebm, dir, formats):
+        (dir / "generated").mkdir()
+        # the driver has to know the type of a field that holds the whole input
+        self.generate(ebm, dir / "generated" / "generated.odin")
+        info = dir / "test_info.json"
+        call([TOOLS / f"ebm2odin{EXE}", "-i", ebm, "--test-info", info])
+        # the formats with another name in Odin (Error is a type of the runtime)
+        type_names = json.loads(info.read_text()).get("type_names", {})
+        path = dir / "generated" / "generated.odin"
+        text = path.read_text()
+        path.write_text(text.replace("@(private)\nBgn_Reader ::", "Bgn_Reader ::"))
+        decodable = set(self.DECODE.findall(text))
+        getters: dict[str, list[tuple[str, str, str]]] = {}
+        for proc, type_, kind, fails in self.GETTER.findall(text):
+            if not proc.endswith("_ref"):
+                getters.setdefault(type_, []).append((proc, kind, fails))
+        lines = ["package main", 'import target "./generated"',
+                 "cross_getters :: proc(id: typeid, p: rawptr, res: ^[dynamic]Member) {", "\tswitch id {"]
+        for type_, procs in getters.items():
+            lines += [f"\tcase target.{type_}:", f"\t\tv := (^target.{type_})(p)"]
+            for proc, kind, fails in procs:
+                name = proc.removeprefix(type_ + "_")
+                lines.append(f"\t\tif g{', err' if fails else ''} := target.{proc}(v); {'err == nil && ' if fails else ''}g != nil {{")
+                lines.append(f'\t\t\tcross_add(res, "?{name}", {"g" if kind == "^" else "g.?"})')
+                lines.append("\t\t}")
+        lines += ["\t}", "}", "cross_find :: proc(name: string, data: []u8, res: ^[dynamic]Member) {", "\tswitch name {"]
+        for f in formats:
+            name = type_names.get(f, f.split(".")[-1])
+            if name in decodable:
+                lines += [f'\tcase "{f}":', f"\t\tcross_run(target.{name}, data, res, target.decode_{name}, target.encode_{name}, target.destroy_{name})"]
+        lines += ["\tcase:", '\t\tappend(res, Member{"s", `"decode"`}, Member{"e", `"no such format"`}, Member{"c", "true"})', "\t}", "}"]
+        (dir / "formats.odin").write_text("\n".join(lines) + "\n")
+        shutil.copy(DRIVERS / "driver.odin", dir / "driver.odin")
+        exe = dir / f"driver_odin{EXE}"
+        call([self.odin, "build", dir, f"-out:{exe}"])
+        return {"odin": [exe]}
+
+
 class Kotlin(Language):
     """The JVM keeps a UByte as a byte, and Java reflection does not see the type of Kotlin: the
     table of the formats, the members of each class and the enums (formats.kt) are written from
@@ -772,7 +826,7 @@ class Ada(Language):
         return min(same, key=len, default=None)
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin, Dart, Elixir, Ada, Nim, NastGo, NastTs)}
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin, Dart, Elixir, Ada, Nim, Odin, NastGo, NastTs)}
 # run when -l is not given; the others are chosen with -l
 DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 

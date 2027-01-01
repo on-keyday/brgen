@@ -113,6 +113,11 @@
             "comment": "same as above",
             "source": "generics_field_arguments.bgn",
             "fields": ["pad"]
+        },
+        {
+            "comment": "same as above",
+            "source": "input_from_bytes_offset.bgn",
+            "fields": ["pad"]
         }
     ]
 }
