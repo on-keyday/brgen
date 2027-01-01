@@ -36,7 +36,8 @@ namespace ebm2rmw {
             case ebm::TypeKind::FLOAT:
                 // the number and not its place
                 if (expr.body.kind == ebm::ExpressionKind::IDENTIFIER || expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS ||
-                    expr.body.kind == ebm::ExpressionKind::INDEX_ACCESS) {
+                    expr.body.kind == ebm::ExpressionKind::INDEX_ACCESS || expr.body.kind == ebm::ExpressionKind::CONDITIONAL ||
+                    expr.body.kind == ebm::ExpressionKind::TYPE_CAST) {
                     env.add_instruction({.op = ebm::OpCode::NOP}, std::string(back.str_repr), int_type_flag);
                 }
                 return {};
