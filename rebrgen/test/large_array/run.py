@@ -242,6 +242,21 @@ IO.puts("#{u - t} #{v - u} #{if IO.iodata_to_binary(w) == b, do: "ok", else: "DI
 """}, [["elixirc", "probe.ex"]], ["elixir", "main.exs"]
 
 
+def nim():
+    cases = "".join(f'of "{f}":\n  t = getMonoTime(); let (o, _) = {f}.decode(b); u = getMonoTime(); w = o.encode(); v = getMonoTime()\n' for f in FORMATS)
+    return "p.nim", {"main.nim": f"""import std/[os, monotimes, times]
+import p
+let b = readFile(paramStr(2))
+var w: seq[byte]
+var t, u, v: MonoTime
+case paramStr(1)
+{cases}else: quit(2)
+var s = newString(w.len)
+for i, x in w: s[i] = char(x)
+echo (u - t).inMilliseconds, " ", (v - u).inMilliseconds, " ", (if s == b: "ok" else: "DIFFERENT")
+"""}, [[tool("nim"), "c", "-d:release", "--hints:off", "--warnings:off", "--nimcache:nimcache", "-o:main", "main.nim"]], ["./main"]
+
+
 def ocaml():
     cases = "".join(f'  | "{f}" -> run (fun s -> P.{f}.decode_exn s) P.{f}.encode_exn\n' for f in FORMATS)
     return "p.ml", {"main.ml": f"""let () =
@@ -306,7 +321,7 @@ func main() int {{
 """}, [[tool("hikec"), "build", "-o", "main", "p.hike", "main.hike"]], ["sh", "-c", 'printf %s "$1" > format.txt; cp "$2" input.bin; exec ./main', "sh"]
 
 
-LANGUAGES = {f.__name__: f for f in (ts, java, scala, csharp, dart, kotlin, lua, python, ruby, php, swift, go, hike, elixir, ocaml)}
+LANGUAGES = {f.__name__: f for f in (ts, java, scala, csharp, dart, kotlin, lua, python, ruby, php, swift, go, hike, elixir, ocaml, nim)}
 
 
 def main():

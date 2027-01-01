@@ -61,11 +61,11 @@ def main():
     }}
 
     #define EBM_FUNCTION_PROLOGUE() do {{\\
-      if (!ebm_fail_at) printf("Function prologue %s %llx\\n",__func__,input->offset);\\
+      if (!ebm_fail_at) printf("Function prologue %s %llx\\n",__func__,(unsigned long long)input->offset);\\
     }} while(0)
 
     #define EBM_FUNCTION_EPILOGUE() do {{\\
-        if (!ebm_fail_at) printf("Function epilogue %s %llx\\n",__func__,input->offset);\\
+        if (!ebm_fail_at) printf("Function epilogue %s %llx\\n",__func__,(unsigned long long)input->offset);\\
     }} while(0)
 
     #include "{generated_h_name}"
@@ -122,6 +122,7 @@ def main():
 
     int default_append(struct DecoderInput* self, VECTOR_OF(void)* vector_void, const void* elem_data, size_t elem_size,const char* type_str) {{
         (void)self;
+        (void)type_str;
         GenericVector* vector = (GenericVector*)vector_void;
         ebm_not_a_view(vector, "append");
         if (vector->size >= vector->capacity) {{
@@ -528,7 +529,9 @@ def main():
     if os.environ.get("EBM_C_GROW"):
         build_command += ["-DEBM_C_ENCODER_GROW"]
     if os.name != "nt":
-        build_command += ["-Wall", "-Wextra", "-Wno-unused-variable", "-Wno-unused-function"]
+        # -Werror: the generated code and this harness have no warning. -Wno-tautological-compare: a
+        # comparison that the .bgn writes (`n == n` of src/test/failing_function.bgn) is the author's
+        build_command += ["-Wall", "-Wextra", "-Werror", "-Wno-tautological-compare"]
     build_command += [(proj_dir / "main.c").as_posix(), "-o", executable_path.as_posix()]
 
     def compile_project(proj_dir: pathlib.Path) -> subprocess.CompletedProcess:

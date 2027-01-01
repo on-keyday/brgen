@@ -70,7 +70,10 @@ struct Args {
     prune_passed: bool,
 }
 
+// an unknown key is an error: a misspelt one (`options` for `option_sets`) would be dropped
+// without a word, and the option sets in it would never run
 #[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct OptionSet {
     pub name: String,
     pub setup_options: Vec<String>,
@@ -78,6 +81,7 @@ pub struct OptionSet {
 }
 
 #[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct TestRunner {
     // test runner name
     pub name: String,
@@ -1062,7 +1066,8 @@ async fn main() -> anyhow::Result<()> {
                     let runner_file = runner_file.file.replace("$WORK_DIR", &current_dir);
                     let runner_config_str = fs::read_to_string(Path::new(&runner_file))?;
                     let mut d2 = serde_json::Deserializer::from_str(&runner_config_str);
-                    let mut actual_runner: TestRunner = TestRunner::deserialize(&mut d2)?;
+                    let mut actual_runner: TestRunner = TestRunner::deserialize(&mut d2)
+                        .map_err(|e| anyhow::anyhow!("{}: {}", runner_file, e))?;
                     println!("Loaded runner config from file {}", runner_file);
                     actual_runner.file = Some(runner_file.clone());
                     actual_runner

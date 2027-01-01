@@ -158,6 +158,7 @@ DEFINE_VISITOR(Statement_VARIABLE_DECL) {
     w.write(mapped_decl);
     if (initial_value) {
         w.write(" = ", tidy_condition_brace(initial_value->to_string()));
+        ctx.config().declared_locals.push_back(name);
     }
 
     w.writeln(ctx.config().endof_statement);

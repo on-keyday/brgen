@@ -1,0 +1,2 @@
+# 2^53 - 1 (the largest value that TypeScript without bigint holds): no member has it
+001fffffffffffff

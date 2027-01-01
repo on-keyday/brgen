@@ -1,0 +1,27 @@
+{
+    "name": "ebm2nim",
+    "source_setup_command": [
+        "python",
+        "$WORK_DIR/script/unictest_setup.py",
+        "setup",
+        "ebm2nim"
+    ],
+    "run_command": [
+        "python",
+        "$WORK_DIR/script/unictest_setup.py",
+        "test",
+        "ebm2nim"
+    ],
+    "option_sets": [
+        {
+            "name": "default",
+            "setup_options": [],
+            "run_options": []
+        },
+        {
+            "name": "danger",
+            "setup_options": [],
+            "run_options": []
+        }
+    ]
+}

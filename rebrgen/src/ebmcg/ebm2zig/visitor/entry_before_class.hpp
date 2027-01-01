@@ -380,8 +380,9 @@ DEFINE_VISITOR(entry_before) {
             if (has_base) {
                 auto member_count = tags;
                 MAYBE(type_bits, get_type_size_bit(ectx, ectx.enum_decl.base_type));
-                // If member_count < 2^type_bits, not all values are covered
-                if (type_bits < 64 && member_count < (size_t(1) << type_bits)) {
+                // If member_count < 2^type_bits, not all values are covered. No count of members
+                // covers 64 bits or more (and a shift by 64 is undefined), so those always get `_`.
+                if (type_bits >= 64 || member_count < (std::uint64_t(1) << type_bits)) {
                     w.writeln("_,");
                 }
             }

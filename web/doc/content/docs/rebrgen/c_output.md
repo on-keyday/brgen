@@ -22,6 +22,13 @@ ebm2c -i frame.ebm --output-mode=header -o frame.h
 ebm2c -i frame.ebm --output-mode=source --include-header=frame.h -o frame.c
 ```
 
+生成された C は clang の `-Wall -Wextra` で warning を出さない(`example/` のすべてと unictest の C で確かめている。
+unictest は `-Werror` で compile する)。この format で使わない helper・写しの関数・定数には `EBM_MAYBE_UNUSED`
+(GCC と clang では `__attribute__((unused))`)が付き、使わない引数と値を置くだけの変数には `(void)` が付く。
+`.bgn` が書いた式そのものへの warning(`n == n` の `-Wtautological-compare` など)は残る。
+GCC の `-Wextra` では `-Wtype-limits` がまだ出る: `EBM_LENGTH_FITS` は size_t が 32 bit の環境のための比較で 64 bit では常に真になり、
+enum の値の範囲の確かめにも型の幅で常に偽になるものがある。
+
 ## decode
 
 `<format>_decode(<format>* self, DecoderInput* input)` は、成功で 0、失敗で 0 以外を返す。
