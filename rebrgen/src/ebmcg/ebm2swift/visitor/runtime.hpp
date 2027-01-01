@@ -8,7 +8,7 @@ namespace CODEGEN_NAMESPACE {
     // file of the same module). An integer in an expression is an Int (64 bits): a field, a
     // parameter and an element of an array have the type of their width, and are converted where
     // they are read and written. A u64 is its bits in an Int.
-    constexpr std::string_view swift_runtime = R"SWIFT(/// A failure of a decode or an encode (ADR 0074). A program tells failures apart by `kind`; the text can change.
+    constexpr std::string_view swift_runtime = R"SWIFT(/// A failure of a decode or an encode. A program tells failures apart by `kind`; the text can change.
 public struct BgnError: Error, CustomStringConvertible {
     public enum Kind: Sendable {
         /// not known
