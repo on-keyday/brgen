@@ -155,7 +155,7 @@ GNATprove で全部証明できた package について言えるのは、実行�
 - `Vector` などの中身。access 型を使うので `SPARK_Mode (Off)` で、契約だけを信じる。中身は `rebrgen/test/ada_runtime/run.py` が動かして試す。
 - memory が足りる事。
 
-試験用の 317 個の `.bgn` を、GNATprove 16.2.0 の `--level=1`、1 つ 300 秒までで測った結果 (2027-01-01、commit 17273a417):
+試験用の 317 個の `.bgn` を、GNATprove 16.2.0 の `--level=1`、1 つ 300 秒までで測った結果 (2026-12-29 から 30、commit de4e2e683 の生成器):
 
 | 結果 | 数 | 意味 |
 |---|---|---|
