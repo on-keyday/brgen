@@ -30,14 +30,17 @@ let object: {format_name}
 do {{
     object = try {format_name}.decode(input).value
 }} catch {{
-    FileHandle.standardError.write("Decode error: \\(error)\\n".data(using: .utf8)!)
+    // the kind is not in the text of a BgnError
+    let kind = (error as? BgnError).map {{ "\\($0.kind): " }} ?? ""
+    FileHandle.standardError.write("Decode error: \\(kind)\\(error)\\n".data(using: .utf8)!)
     exit(10)
 }}
 let encoded: [UInt8]
 do {{
     encoded = try object.encode()
 }} catch {{
-    FileHandle.standardError.write("Encode error: \\(error)\\n".data(using: .utf8)!)
+    let kind = (error as? BgnError).map {{ "\\($0.kind): " }} ?? ""
+    FileHandle.standardError.write("Encode error: \\(kind)\\(error)\\n".data(using: .utf8)!)
     exit(20)
 }}
 _ = FileManager.default.createFile(atPath: args[2], contents: Foundation.Data(encoded))

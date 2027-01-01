@@ -32,8 +32,8 @@ namespace CODEGEN_NAMESPACE {
                 r += '\\';
                 r += char(c);
             }
-            else if (c >= 0x20 && c < 0x7f) {
-                r += char(c);
+            else if ((c >= 0x20 && c < 0x7f) || c >= 0x80) {
+                r += char(c);  // a byte of UTF-8 as it is: the source is UTF-8 (a path of the .bgn may not be ASCII)
             }
             else {
                 r += std::format("\\u{{{:x}}}", c);
@@ -328,6 +328,91 @@ namespace CODEGEN_NAMESPACE {
             return std::nullopt;
         }
         return std::optional<SwiftScalarIO>(SwiftScalarIO{std::string(io->method()), io->bytes, io->order("true", "false", "Bgn.le()")});
+    }
+
+    // The kind of an error (ADR 0074), a case of BgnError.Kind
+    inline std::string_view swift_error_kind(ebm::ErrorKind kind) {
+        switch (kind) {
+            case ebm::ErrorKind::SHORT_INPUT:
+                return ".shortInput";
+            case ebm::ErrorKind::INVALID:
+                return ".invalid";
+            case ebm::ErrorKind::VALUE:
+                return ".value";
+            case ebm::ErrorKind::SHORT_OUTPUT:
+                return ".shortOutput";
+            case ebm::ErrorKind::UNSUPPORTED:
+                return ".unsupported";
+            default:
+                return ".unspecified";
+        }
+    }
+
+    // A failure (ADR 0074). what: an expression of Swift. The place comes from BgnError.placed(in:),
+    // where the error leaves the decode.
+    inline std::string swift_new_error(ebm::ErrorKind kind, std::string_view path, std::string_view what) {
+        return std::format("BgnError({}, {}, {})", swift_error_kind(kind), swift_string_literal(path), what);
+    }
+
+    // The path of the error of a range: that of the first read or write in it
+    expected<std::string> swift_range_path(auto&& ctx, const ebm::SubByteRange& range) {
+        std::vector<ebm::StatementRef> pending{range.io_statement};
+        while (!pending.empty()) {
+            const auto ref = pending.back();
+            pending.pop_back();
+            MAYBE(stmt, ctx.get(ref));
+            if (stmt.body.read_data() || stmt.body.write_data()) {
+                return ebmcodegen::util::io_error_path(ctx, ref);
+            }
+            if (auto block = stmt.body.block()) {
+                pending.insert(pending.end(), block->container.rbegin(), block->container.rend());
+            }
+        }
+        return std::string();
+    }
+
+    // The field whose bytes `input = data` reads, nil if they are not those of a field
+    ebm::StatementRef swift_range_source(auto&& ctx, const ebm::SubByteRange& range) {
+        auto bytes = range.expression();
+        if (!bytes || range.stream_type != ebm::StreamType::INPUT) {
+            return {};
+        }
+        auto id = ctx.template get_field<"member.body.id">(*bytes);
+        return id ? from_weak(*id) : ebm::StatementRef{};
+    }
+
+    // The variable with the place of the bytes of a field in the input
+    inline std::string swift_place_name(ebm::StatementRef field) {
+        return std::format("bgn_at{}", get_id(field));
+    }
+
+    // Whether another field is read from the bytes of this one
+    bool swift_is_range_source(auto&& ctx, ebm::StatementRef field) {
+        auto& sources = ctx.config().range_sources;
+        if (!sources) {
+            sources.emplace();
+            for (auto& stmt : ctx.module().module().statements) {
+                if (auto range = stmt.body.sub_byte_range()) {
+                    if (auto source = swift_range_source(ctx, *range); !is_nil(source)) {
+                        sources->insert(get_id(source));
+                    }
+                }
+            }
+        }
+        return !is_nil(field) && sources->contains(get_id(field));
+    }
+
+    // The place of an error (BgnError only: an error of a reader or a fn of the user keeps its type)
+    // and what it means for the one outside. method: placed(in:), inRange, inWholeInput or inEncode
+    inline void swift_write_guarded(CodeWriter& w, const CodeWriter& inner, std::string_view call) {
+        w.writeln("do {");
+        {
+            auto scope = w.indent_scope();
+            w.write(inner);
+        }
+        w.writeln("} catch let bgn_e as BgnError {");
+        w.indent_writeln("throw bgn_e.", call);
+        w.writeln("}");
     }
 
 }  // namespace CODEGEN_NAMESPACE
