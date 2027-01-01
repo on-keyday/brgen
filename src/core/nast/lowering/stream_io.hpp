@@ -30,7 +30,7 @@ namespace brgen::nast::lowering {
     Node<Expr> output_stream(Context& c, lexer::Loc loc);
 
     // stream から count バイト読んで buffer[offset..] に入れる形。
-    // count が定数なら並べ、そうでなければ回す。
+    // count が 16 までの定数なら並べ、そうでなければ回す。
     Node<Body> read_bytes(Context& c, Node<Expr> stream, Node<Expr> buffer, Node<Expr> offset,
                           Node<Expr> count);
 

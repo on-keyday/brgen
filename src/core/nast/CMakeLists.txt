@@ -354,6 +354,9 @@ foreach(backend nast2go nast2ts)
              COMMAND Python3::Interpreter ${NAST_DIR}/test/large_lengths_test.py $<TARGET_FILE:${backend}>
                      ${NAST_DIR}/testdata/large_lengths.bgn)
 endforeach()
+add_test(NAME nast2ir_large_lengths
+         COMMAND Python3::Interpreter ${NAST_DIR}/test/large_lengths_test.py ir $<TARGET_FILE:nast2ir>
+                 ${NAST_DIR}/testdata/large_lengths.bgn)
 
 # 値を捨てている式の warning と、その呼び出しが生成した code に残ること。
 foreach(backend nast2go nast2ts)
