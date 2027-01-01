@@ -206,6 +206,21 @@ namespace ebmgen {
         std::map<std::string, ast::Program*> owner;
         for (auto& module : modules) {
             for (auto& element : module.program->elements) {
+                auto import_ = ast::as<ast::Import>(element);
+                if (!import_ || !import_->import_desc) {
+                    continue;
+                }
+                for (auto& imported : import_->import_desc->elements) {
+                    auto format = ast::as<ast::Format>(imported);
+                    auto enum_ = ast::as<ast::Enum>(imported);
+                    if (auto ident = format ? format->ident : enum_ ? enum_->ident : nullptr) {
+                        ctx.state().add_type_without_module_name(ident->ident, import_->path.substr(import_->path.find_last_of("/\\") + 1));
+                    }
+                }
+            }
+        }
+        for (auto& module : modules) {
+            for (auto& element : module.program->elements) {
                 const ast::Ident* definition = nullptr;
                 if (auto fn = ast::as<ast::Function>(element)) {
                     definition = fn->ident.get();

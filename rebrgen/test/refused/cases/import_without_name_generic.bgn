@@ -1,0 +1,6 @@
+# The types of an imported file are found only through the name of the import.
+config.import("import_without_name_lib.bgn")
+
+format A:
+    n :u8
+    x :Box[u8]

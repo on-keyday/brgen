@@ -335,6 +335,7 @@ namespace ebmgen {
         std::shared_ptr<ast::Node> current_node;
         GenerateType current_generate_type = GenerateType::Normal;
         std::vector<std::string> source_files;
+        std::unordered_map<std::string, std::string> types_without_module_name;
         std::unordered_map<const ast::Ident*, std::string> local_names;
         std::unordered_map<VisitedKey, ebm::StatementRef> visited_nodes;
         std::unordered_map<std::shared_ptr<ast::Node>, FormatEncodeDecode> format_encode_decode;
@@ -602,6 +603,20 @@ namespace ebmgen {
             auto found = local_names.find(definition);
             return found == local_names.end() ? definition->ident : found->second;
         }
+        // The types of the files that are imported without a name: a use of them finds nothing
+        void add_type_without_module_name(const std::string& type, std::string file) {
+            types_without_module_name.emplace(type, std::move(file));
+        }
+
+        // The text of the error for a type that is not found
+        std::string undefined_type(const ast::Ident& ident) const {
+            auto text = std::format("{}:{}: type {} is not defined", get_source_file(ident.loc.file), ident.loc.line, ident.ident);
+            if (auto found = types_without_module_name.find(ident.ident); found != types_without_module_name.end()) {
+                text += std::format("; {} has one, but is imported without a name: write `name ::= config.import(...)` and `name.{}`", found->second, ident.ident);
+            }
+            return text;
+        }
+
         // The repository gets the names after the conversion; messages need them during it
         void set_source_files(const std::vector<std::string>& files) {
             source_files = files;

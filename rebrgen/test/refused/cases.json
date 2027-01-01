@@ -730,5 +730,26 @@
         "source": "cases/tail_branches_recursive_array.bgn",
         "tool": "ebmgen",
         "message": "where `[..]` ends is not known"
+    },
+    {
+        "name": "import_without_name",
+        "source": "cases/import_without_name.bgn",
+        "tool": "ebmgen",
+        "message": "type Pair is not defined; import_without_name_lib.bgn has one, but is imported without a name",
+        "line": 6
+    },
+    {
+        "name": "import_without_name_generic",
+        "source": "cases/import_without_name_generic.bgn",
+        "tool": "ebmgen",
+        "message": "type Box is not defined; import_without_name_lib.bgn has one, but is imported without a name",
+        "line": 6
+    },
+    {
+        "name": "undefined_type",
+        "source": "cases/undefined_type.bgn",
+        "tool": "ebmgen",
+        "message": "type Nowhere is not defined",
+        "line": 3
     }
 ]
