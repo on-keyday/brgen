@@ -1,0 +1,274 @@
+/*license*/
+#pragma once
+#include <string_view>
+
+namespace CODEGEN_NAMESPACE {
+
+    // What every generated file has before its formats (--no-runtime leaves it out). An integer in
+    // an expression is an int64: a field, a parameter and an element of an array have the type of
+    // their width, and are converted where they are read and written (bgnTo*). A u64 is its bits
+    // in an int64. Nothing here depends on a Defect: each check raises a BgnError first, so the
+    // code does the same with -d:danger.
+    constexpr std::string_view nim_runtime = R"NIM(type
+  BgnErrorKind* = enum
+    bekShortInput, bekInvalid, bekValue, bekShortOutput, bekUnsupported
+  BgnError* = object of CatchableError
+    kind*: BgnErrorKind
+    offset*: int64 ## where the input ends or the value is, -1 when not known
+    needed*: int64 ## the bytes that the input needs from offset, 0 when not known
+
+  BgnReader* = object
+    data: ptr UncheckedArray[byte]
+    len: int64
+    pos*: int64
+
+  BgnWriter* = object
+    data*: seq[byte]
+
+proc newBgnError*(kind: BgnErrorKind, msg: string, offset: int64 = -1, needed: int64 = 0): ref BgnError =
+  result = newException(BgnError, msg)
+  result.kind = kind
+  result.offset = offset
+  result.needed = needed
+
+proc bgnReader*(data: openArray[byte], pos: int64 = 0): BgnReader =
+  if pos < 0 or pos > int64(data.len):
+    raise newBgnError(bekInvalid, "the offset " & $pos & " is not in the data")
+  if data.len > 0:
+    result.data = cast[ptr UncheckedArray[byte]](unsafeAddr data[0])
+  result.len = int64(data.len)
+  result.pos = pos
+
+proc remaining*(r: BgnReader): int64 = r.len - r.pos
+
+template bgnId*(x: untyped): untyped = x
+
+## the reader of n bytes from the position, which the reader r keeps alive
+proc sub*(r: BgnReader, offset, n: int64): BgnReader =
+  if offset < 0 or n < 0 or offset > r.len - r.pos or n > r.len - r.pos - offset:
+    raise newBgnError(bekShortInput, "input ends: need " & $n & " bytes at " & $offset & " but got " & $(r.len - r.pos), r.pos + offset, n)
+  if n > 0:
+    result.data = cast[ptr UncheckedArray[byte]](addr r.data[r.pos + offset])
+  result.len = n
+
+## the reader of the next n bytes; r goes after them
+proc take*(r: var BgnReader, n: int64): BgnReader =
+  result = r.sub(0, n)
+  r.pos += n
+
+proc need(r: BgnReader, n: int64) =
+  if n < 0 or n > r.len - r.pos:
+    raise newBgnError(bekShortInput, "input ends: need " & $n & " bytes but got " & $(r.len - r.pos), r.pos, n)
+
+proc read*(r: var BgnReader, n: int64): seq[byte] =
+  r.need(n)
+  result = newSeq[byte](int(n))
+  for i in 0 ..< int(n):
+    result[i] = r.data[r.pos + int64(i)]
+  r.pos += n
+
+proc peek*(r: BgnReader, n: int64): seq[byte] =
+  r.need(n)
+  result = newSeq[byte](int(n))
+  for i in 0 ..< int(n):
+    result[i] = r.data[r.pos + int64(i)]
+
+## an unsigned integer of n bytes (1 to 8): one of 8 bytes is its bits
+proc readUint*(r: var BgnReader, n: int64, le: bool): int64 =
+  r.need(n)
+  var v: uint64 = 0
+  for i in 0 ..< n:
+    v = (v shl 8) or uint64(r.data[r.pos + (if le: n - 1 - i else: i)])
+  r.pos += n
+  cast[int64](v)
+
+proc readInt*(r: var BgnReader, n: int64, le: bool): int64 =
+  let v = r.readUint(n, le)
+  let unused = 64 - n * 8
+  ashr(v shl unused, unused)
+
+proc bgnToBits(v: int64, n: int64, le: bool, data: var seq[byte]) =
+  var x = cast[uint64](v)
+  let start = data.len
+  data.setLen(start + int(n))
+  for i in 0 ..< int(n):
+    data[start + (if le: i else: int(n) - 1 - i)] = uint8(x and 0xff)
+    x = x shr 8
+
+proc size*(w: BgnWriter): int64 = int64(w.data.len)
+
+proc write*(w: var BgnWriter, b: openArray[byte]) = w.data.add(b)
+
+## the low n bytes of v: encode has checked that the value of the field fits in them
+proc writeUint*(w: var BgnWriter, v: int64, n: int64, le: bool) = bgnToBits(v, n, le, w.data)
+
+proc bgnLe*(): bool = cpuEndian == littleEndian
+
+proc bgnLen*[T](a: openArray[T]): int64 = int64(a.len)
+
+proc bgnCheckIndex[T](a: openArray[T], i: int64) =
+  if i < 0 or i >= int64(a.len):
+    raise newBgnError(bekInvalid, "index " & $i & " is out of range: the length is " & $a.len)
+
+proc bgnAt*[T](a: openArray[T], i: int64): T =
+  bgnCheckIndex(a, i)
+  a[int(i)]
+
+## the index, to assign to the element
+proc bgnIdx*[T](a: openArray[T], i: int64): int =
+  bgnCheckIndex(a, i)
+  int(i)
+
+## the first n bytes, to write
+proc bgnHead*(a: openArray[byte], n: int64): seq[byte] =
+  if n < 0 or n > int64(a.len):
+    raise newBgnError(bekValue, "need " & $n & " bytes but the length is " & $a.len)
+  @(a.toOpenArray(0, int(n) - 1))
+
+proc bgnGet*[T](x: Option[T]): T =
+  if x.isNone:
+    raise newBgnError(bekInvalid, "the value is not set")
+  x.unsafeGet
+
+proc bgnMap*[T, U](x: Option[T], f: proc (x: T): U {.nimcall.}): Option[U] =
+  if x.isSome: some(f(x.unsafeGet)) else: none(U)
+
+proc bgnFill*[T](n: int, make: proc (): T): seq[T] =
+  result = newSeq[T](n)
+  for i in 0 ..< n:
+    result[i] = make()
+
+proc bgnMapSeq*[T, U](a: openArray[T], f: proc (x: T): U {.nimcall.}): seq[U] =
+  result = newSeq[U](a.len)
+  for i in 0 ..< a.len:
+    result[i] = f(a[i])
+
+## a copy of v, and of all that it holds: an object that holds itself is a ref
+proc bgnCopy*[T](v: T): T =
+  when T is ref:
+    if v == nil: return nil
+    result = new(typeof(v[]))
+    result[] = bgnCopy(v[])
+  elif T is seq:
+    result = newSeq[typeof(v[0])](v.len)
+    for i in 0 ..< v.len:
+      result[i] = bgnCopy(v[i])
+  elif T is object:
+    result = v
+    for a, b in fields(result, v):
+      a = bgnCopy(b)
+  else:
+    v
+
+proc bgnFmod*(a, b: float64): float64 = a mod b
+
+## / and % round to zero, as in C. low(int64) / -1 is low(int64)
+proc bgnDiv*(a, b: int64): int64 =
+  if b == 0:
+    raise newBgnError(bekInvalid, "division by zero")
+  if b == -1: return 0'i64 -% a
+  a div b
+
+proc bgnMod*(a, b: int64): int64 =
+  if b == 0:
+    raise newBgnError(bekInvalid, "division by zero")
+  if b == -1: return 0
+  a mod b
+
+## the order, the division and >> of two u64
+proc bgnUlt*(a, b: int64): bool = cast[uint64](a) < cast[uint64](b)
+
+proc bgnUdiv*(a, b: int64): int64 =
+  if b == 0:
+    raise newBgnError(bekInvalid, "division by zero")
+  cast[int64](cast[uint64](a) div cast[uint64](b))
+
+proc bgnUmod*(a, b: int64): int64 =
+  if b == 0:
+    raise newBgnError(bekInvalid, "division by zero")
+  cast[int64](cast[uint64](a) mod cast[uint64](b))
+
+## shifts of 64 or more bits give 0 (or the sign); a negative amount is as a large one
+proc bgnShl*(a, n: int64): int64 =
+  if n < 0 or n >= 64: 0'i64 else: a shl n
+
+proc bgnShr*(a, n: int64): int64 =
+  if n < 0 or n >= 64: 0'i64 else: cast[int64](cast[uint64](a) shr n)
+
+proc bgnSar*(a, n: int64): int64 =
+  if n < 0 or n >= 64: (if a < 0: -1'i64 else: 0'i64) else: ashr(a, n)
+
+## the integer of a float, toward zero
+proc bgnF2i*(x: float64): int64 =
+  if not (x >= -9.2233720368547758e18 and x < 9.2233720368547758e18):
+    raise newBgnError(bekValue, $x & " does not fit in 64 bits")
+  int64(x)
+
+proc bgnF2u*(x: float64): int64 =
+  if x >= 9.2233720368547758e18: bgnF2i(x - 9.2233720368547758e18) xor low(int64) else: bgnF2i(x)
+
+## the float of the bits of an f32 or an f64, and the bits of the float
+proc bgnF32*(bits: int64): float32 = cast[float32](uint32(bits and 0xffffffff))
+proc bgnF64*(bits: int64): float64 = cast[float64](bits)
+proc bgnF32bits*(v: float32): int64 = int64(cast[uint32](v))
+proc bgnF64bits*(v: float64): int64 = cast[int64](v)
+
+## the same for an f16
+proc bgnF16*(bits: int64): float32 =
+  let sign = (bits and 0x8000) shl 48
+  let exponent = (bits shr 10) and 0x1f
+  let fraction = bits and 0x3ff
+  if exponent == 0:
+    let value = float64(fraction) / 16777216.0
+    return float32(if sign == 0: value else: -value)
+  float32(bgnF64(sign or ((if exponent == 0x1f: 0x7ff'i64 else: exponent + 1008) shl 52) or (fraction shl 42)))
+
+## rounds to the nearest, and to even in the middle
+proc bgnF16bits*(v: float64): int64 =
+  let bits = bgnF64bits(v)
+  let sign = (bits shr 48) and 0x8000
+  var rest = bits and high(int64)
+  if rest > 0x7ff0000000000000'i64:
+    let fraction = (rest shr 42) and 0x3ff
+    return sign or 0x7c00 or (if fraction == 0: 0x200'i64 else: fraction)
+  if rest >= 0x40effe0000000000'i64:
+    return sign or 0x7c00
+  if rest <= 0x3e60000000000000'i64:
+    return sign
+  var shift = 42'i64
+  if rest >= 0x3f10000000000000'i64:
+    rest -= 0x3f00000000000000'i64
+  else:
+    shift = 1051 - (rest shr 52)
+    rest = (rest and 0xfffffffffffff'i64) or 0x10000000000000'i64
+  let odd = (rest shr shift) and 1
+  sign or ((rest + (1'i64 shl (shift - 1)) - 1 + odd) shr shift)
+
+proc bgnToF16*(v: float64): float64 = float64(bgnF16(bgnF16bits(v)))
+
+## the f32 nearest to v, and to an integer
+proc bgnToF32*(v: float64): float64 = float64(float32(v))
+proc bgnI2f32*(v: int64): float64 = float64(float32(v))
+proc bgnU2f32*(v: int64): float64 = float64(float32(cast[uint64](v)))
+
+## the float of a u64
+proc bgnU2f*(v: int64): float64 = float64(cast[uint64](v))
+
+## the value of an integer of an expression kept in a field of the type: its low bits. The only
+## place where an integer is cut to a width (the rule may change for all languages)
+template bgnKeep*(T: typedesc, v: int64): untyped =
+  when T is uint64: cast[uint64](v)
+  elif T is int64: v
+  elif T is uint8 or T is uint16 or T is uint32: T(v and int64(high(T)))
+  elif T is int8: cast[int8](uint8(v and 0xff))
+  elif T is int16: cast[int16](uint16(v and 0xffff))
+  elif T is int32: cast[int32](uint32(v and 0xffffffff))
+  else: {.error: "bgnKeep of an unknown type".}
+
+## the integer of an expression of a value kept in a field
+template bgnVal*(v: untyped): int64 =
+  when typeof(v) is uint64: cast[int64](v)
+  else: int64(v)
+)NIM";
+
+}  // namespace CODEGEN_NAMESPACE

@@ -2478,7 +2478,9 @@ namespace ebmcodegen::util {
     // their own, but their fields and functions become members of the format, next to its own fields and to those of
     // other matches. Two of them with one name do not compile, or the last one silently wins (Python, Ruby).
     // Like claim_function_name, this is an error and not a renaming.
-    ebmgen::expected<void> check_member_names(auto&& ctx, MemberFieldNames field_names) {
+    // normalize: the form in which two names are the same one in the language (Nim: the first letter
+    // and the rest without case and `_`). Empty: the names as they are.
+    ebmgen::expected<void> check_member_names(auto&& ctx, MemberFieldNames field_names, const std::function<std::string(std::string_view)>& normalize = {}) {
         struct Member {
             ebm::StatementRef ref;
             const char* what;
@@ -2513,18 +2515,19 @@ namespace ebmcodegen::util {
             if (!decl) {
                 continue;
             }
-            std::unordered_map<std::string, Member> members;
+            std::unordered_map<std::string, std::pair<Member, std::string>> members;
             auto claim = [&](const Member& member) -> ebmgen::expected<void> {
                 auto name = ctx.module().get_identifier(member.ref);
                 if (!name) {
                     return {};  // the storage of a union or of bit fields
                 }
-                auto [it, inserted] = members.try_emplace(name->body.data, member);
-                if (inserted || get_id(it->second.ref) == get_id(member.ref)) {
+                auto key = normalize ? normalize(name->body.data) : name->body.data;
+                auto [it, inserted] = members.try_emplace(key, member, name->body.data);
+                if (inserted || get_id(it->second.first.ref) == get_id(member.ref)) {
                     return {};
                 }
                 return ebmgen::unexpect_error("name collision: {} and {} are both members of {}; rename one of them",
-                                              describe(it->second, name->body.data), describe(member, name->body.data),
+                                              describe(it->second.first, it->second.second), describe(member, name->body.data),
                                               std::string(ctx.identifier(stmt.id)));
             };
             for (auto& ref : decl->fields.container) {
