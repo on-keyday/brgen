@@ -1019,7 +1019,36 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         const auto rs = runtime_state.to_string();
-        w.writeln(rs, ".whole_input = ", io_, ".bgnSub(0, ", io_, ".bgnRemaining())");
+        w.writeln(rs, ".whole_input = ", io_, ".bgnRest()");
+        return w;
+    };
+    // `x :T(input = data)`: the reader of the bytes. An end inside them is wrong data, unless they
+    // are the rest of an input that can grow (util::range_end)
+    config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result bytes, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        w.writeln("block:");
+        {
+            auto scope = w.indent_scope();
+            if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                std::string bounded = "true";
+                if (ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) != ebmcodegen::util::RangeEnd::fixed) {
+                    if (is_nil(ctx.sub_byte_range.parent_io_ref)) {
+                        bounded = "false";
+                    }
+                    else {
+                        bounded = std::format("{}.bgnBounded()", ctx.identifier(ctx.sub_byte_range.parent_io_ref));
+                    }
+                }
+                w.writeln("var ", io_, " = bgnRangeReader(", bytes.to_writer(), ", ", bounded, ")");
+                w.write(do_io.to_writer());
+            }
+            else {
+                w.writeln("var ", io_, " = BgnWriter()");
+                w.write(do_io.to_writer());
+                w.writeln(bytes.to_writer(), " = ", io_, ".data");
+            }
+        }
         return w;
     };
     config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
@@ -1034,7 +1063,8 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("let bgn_sub_len: int64 = ", length ? CODE(length->to_writer()) : CODE("bgn_sub_rest"));
             w.writeln("if bgn_sub_offset < 0 or bgn_sub_rest < 0 or bgn_sub_len < 0 or bgn_sub_len > bgn_sub_rest:");
             w.writeln("    raise newBgnError(bekShortInput, \"subrange out of the input: \" & $bgn_sub_len & \" bytes at offset \" & $bgn_sub_offset & \", but the input has \" & $bgn_whole.bgnRemaining(), bgn_sub_offset, bgn_sub_len)");
-            w.writeln("var ", io_, " = bgn_whole.bgnSub(bgn_sub_offset, bgn_sub_len)");
+            // a range of a known length ends where it ends; one up to the end of the input ends there
+            w.writeln("var ", io_, " = bgn_whole.bgnSub(bgn_sub_offset, bgn_sub_len, \"\", ", length ? "true" : "bgn_whole.bgnBounded()", ")");
             w.writeln("let rs_start = runtime_state.offset");
             w.writeln("runtime_state.offset = bgn_sub_offset");
             w.write(do_io.to_writer());

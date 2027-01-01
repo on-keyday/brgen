@@ -22,6 +22,7 @@ namespace CODEGEN_NAMESPACE {
     data: ptr UncheckedArray[byte]
     len: int64
     pos*: int64
+    bounded: bool ## the end is the end of a range of a known length: an input that ends in it is wrong
 
   BgnWriter* = object
     data*: seq[byte]
@@ -47,6 +48,12 @@ proc bgnReader*(data: openArray[byte], pos: int64 = 0): BgnReader =
   result.len = int64(data.len)
   result.pos = pos
 
+## the reader of bytes that were read (`x :T(input = data)`): bounded when more input cannot
+## change them (ADR 0074)
+proc bgnRangeReader*(data: openArray[byte], bounded: bool): BgnReader =
+  result = bgnReader(data)
+  result.bounded = bounded
+
 proc bgnRemaining*(r: BgnReader): int64 = r.len - r.pos
 
 proc bgnReader*(r: BgnReader): BgnReader = r
@@ -63,15 +70,16 @@ proc bgnDeref*[T](x: ref T): var T =
   x[]
 
 ## the reader of n bytes from the position, which the reader r keeps alive
-proc bgnSub*(r: BgnReader, offset, n: int64, path: string = ""): BgnReader =
+proc bgnSub*(r: BgnReader, offset, n: int64, path: string = "", bounded: bool = true): BgnReader =
   if offset < 0 or n < 0:
     raise bgnFail(bekInvalid, path, "a length is negative: " & $n, r.pos)
   if offset > r.len - r.pos or n > r.len - r.pos - offset:
     let left = max(0'i64, r.len - r.pos - offset)
-    raise bgnFail(bekShortInput, path, "input ends: the range needs " & bgnBytes(n) & ", " & $left & " left", r.pos + offset, n - left)
+    raise bgnFail((if r.bounded: bekInvalid else: bekShortInput), path, "input ends: the range needs " & bgnBytes(n) & ", " & $left & " left", r.pos + offset, (if r.bounded: 0'i64 else: n - left))
   if n > 0:
     result.data = cast[ptr UncheckedArray[byte]](addr r.data[r.pos + offset])
   result.len = n
+  result.bounded = bounded
 
 ## the reader of the next n bytes; r goes after them
 proc bgnTake*(r: var BgnReader, n: int64, path: string = ""): BgnReader =
@@ -83,7 +91,14 @@ proc bgnNeed(r: BgnReader, n: int64, path: string) =
     raise bgnFail(bekInvalid, path, "a length is negative: " & $n, r.pos)
   if n > r.len - r.pos:
     let left = r.len - r.pos
+    if r.bounded:
+      # more input does not help: the range has its length
+      raise bgnFail(bekInvalid, path, "the range ends early: " & bgnBytes(n) & " needed, " & $left & " left", r.pos)
     raise bgnFail(bekShortInput, path, "input ends: " & bgnBytes(n) & " needed, " & $left & " left", r.pos, n - left)
+
+## the rest of the input as a reader of its own (ADR 0061), which ends where r ends
+proc bgnRest*(r: BgnReader): BgnReader = r.bgnSub(0, r.bgnRemaining(), "", r.bounded)
+proc bgnBounded*(r: BgnReader): bool = r.bounded
 
 proc bgnRead*(r: var BgnReader, n: int64, path: string = ""): seq[byte] =
   r.bgnNeed(n, path)

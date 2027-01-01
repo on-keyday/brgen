@@ -29,13 +29,13 @@ var obj: {format_name}
 try:
     obj = {format_name}.decode(input)[0]
 except BgnError as e:
-    stderr.writeLine("Decode error: " & e.msg)
+    stderr.writeLine("Decode error: " & $e.kind & ": " & e.msg)
     quit(10)
 var encoded: seq[byte]
 try:
     encoded = obj.encode()
 except BgnError as e:
-    stderr.writeLine("Encode error: " & e.msg)
+    stderr.writeLine("Encode error: " & $e.kind & ": " & e.msg)
     quit(20)
 # writeFile of an empty seq[byte] fails in Nim 2.4.4 (it takes the address of the first byte)
 var output = newString(encoded.len)

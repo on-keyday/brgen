@@ -221,9 +221,9 @@ jobs:
               range_short/run.py -j 4 -l ebm2elixir,ebm2rattle,ebm2rust:std-io,ebm2rust:zero-copy,ebm2rust:async,ebm2rust:async-zero-copy
               range_short/failing_reader.py -l rust
           - name: range_short-3
-            deps: ebm2java
+            deps: ebm2java ebm2nim
             tests: |
-              range_short/run.py -j 4 -l ebm2java
+              range_short/run.py -j 4 -l ebm2java,ebm2nim:default,ebm2nim:danger
           - name: range_short-4
             # ebm2wuffs builds its compiler with go
             deps: ebm2wuffs ebm2go
