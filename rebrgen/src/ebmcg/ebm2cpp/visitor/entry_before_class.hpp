@@ -77,7 +77,7 @@ namespace CODEGEN_NAMESPACE {
     // The runtime of the errors (ADR 0074), once for all the generated files of a program.
     constexpr auto cpp_error_runtime = R"brgenrt(#ifndef BRGEN_RT_ERROR_DEFINED
 #define BRGEN_RT_ERROR_DEFINED
-// ADR 0074: a failure of the generated code is a ::futils::error::Error<> of Category::lib whose
+// A failure of the generated code is a ::futils::error::Error<> of Category::lib whose
 // sub_category is its kind (brgen::rt::error_kind). Its text is "<path>: <what>", with the names of
 // the .bgn.
 // Define BRGEN_ERROR_DETAIL before the first generated header to also get brgen::rt::ErrorDetail
