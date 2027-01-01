@@ -349,6 +349,9 @@ jobs:
         app:
           - name: respd
             deps: ebm2elixir
+          - name: certview
+            deps: ebm2java
+            java: 21
     steps:
       - name: Checkout repository
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -373,6 +376,15 @@ jobs:
         env:
           DEPS: ${{ matrix.app.deps }}
         run: python script/setup_check_deps.py $DEPS
+      # the image has several JDKs; the one on PATH may be older than the app needs
+      - name: Use a JDK of the image
+        if: matrix.app.java
+        env:
+          JDK: JAVA_HOME_${{ matrix.app.java }}_X64
+        run: |
+          [ -n "${!JDK}" ] || { echo "::error::the image has no $JDK"; exit 1; }
+          echo "${!JDK}/bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=${!JDK}" >> "$GITHUB_ENV"
       - name: Test
         env:
           APP: ${{ matrix.app.name }}
