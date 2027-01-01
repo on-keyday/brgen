@@ -2,6 +2,7 @@
 # Test logic for ebm2python
 import sys
 import os
+import shutil
 import subprocess as sp
 import json
 
@@ -71,6 +72,7 @@ def main():
             os.path.join("ebm_python_module", os.path.basename(TEST_TARGET_FILE)), "wb"
         ) as f_dst:
             f_dst.write(f_src.read())
+    copy_bytecode_once(TEST_TARGET_FILE)
     print(f"Created stub module in ebm_python_module/")
     # add test script file that uses the module
     with open("test_script.py", "w") as f:
@@ -153,6 +155,46 @@ def main():
         unictest_report.fail(phase, proc.stderr or proc.stdout, code=proc.returncode)
 
     sys.exit(proc.returncode)
+
+
+def copy_bytecode_once(target_file):
+    """Compile the generated module once for all the inputs that share it (unictest_compile),
+    and put the .pyc next to this input's copy of the module.
+
+    A module of some MB takes seconds to compile, and each input imports it in two
+    processes. The .pyc is of the checked-hash kind: the import compares it with the hash
+    of the source, not with the time of the file, so a copy made at any time is used, and
+    a .pyc of other source (the generated code changed) is not used but compiled again.
+    """
+    import pathlib
+    import py_compile
+    import unictest_compile
+
+    if sys.implementation.cache_tag is None:
+        return
+    source = pathlib.Path(target_file).resolve()
+    pyc_dir = source.parent / f"{source.stem}_python_pyc"
+    pyc_name = f"{source.stem}.{sys.implementation.cache_tag}.pyc"
+
+    def compile_module(pyc_dir):
+        try:
+            py_compile.compile(
+                str(source),
+                cfile=str(pyc_dir / pyc_name),
+                doraise=True,
+                invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH,
+            )
+        except py_compile.PyCompileError as e:
+            # the import of the test reports the error as before
+            return sp.CompletedProcess([], 1, "", str(e))
+        return sp.CompletedProcess([], 0, "", "")
+
+    result = unictest_compile.compile_once(pyc_dir, compile_module)
+    if result.returncode != 0:
+        return
+    cache_dir = os.path.join("ebm_python_module", "__pycache__")
+    os.makedirs(cache_dir, exist_ok=True)
+    shutil.copyfile(pyc_dir / pyc_name, os.path.join(cache_dir, pyc_name))
 
 
 def run_accessor_check(first_returncode, input_file, output_file):
