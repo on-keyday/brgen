@@ -434,6 +434,9 @@ if(NAST_GO)
     add_test(NAME nast2go_width
              COMMAND Python3::Interpreter ${NAST_DIR}/test/width_test.py go $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/width.bgn)
+    add_test(NAME nast2go_compute_width
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/compute_width_test.py go $<TARGET_FILE:nast2go>
+                     ${NAST_DIR}/testdata/compute_width.bgn)
     add_test(NAME nast2go_from_bytes
              COMMAND Python3::Interpreter ${NAST_DIR}/test/from_bytes_test.py go $<TARGET_FILE:nast2go>
                      ${NAST_DIR}/testdata/from_bytes.bgn)
@@ -484,6 +487,9 @@ if(NAST_NODE)
     add_test(NAME nast2ts_width
              COMMAND Python3::Interpreter ${NAST_DIR}/test/width_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/width.bgn)
+    add_test(NAME nast2ts_compute_width
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/compute_width_test.py ts $<TARGET_FILE:nast2ts>
+                     ${NAST_DIR}/testdata/compute_width.bgn)
     add_test(NAME nast2ts_from_bytes
              COMMAND Python3::Interpreter ${NAST_DIR}/test/from_bytes_test.py ts $<TARGET_FILE:nast2ts>
                      ${NAST_DIR}/testdata/from_bytes.bgn)

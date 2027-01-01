@@ -1559,6 +1559,17 @@ number で持つ 33〜64 ビットの `+ - *` を number のまま計算し、`s
 演算と同じ値で、外れたら正しい値が number で表せないか桁あふれで回ったかのどちらかなので throw する。
 ビット演算とシフトは ebm2ts と同じく bigint で計算して最後に戻す。
 
+計算する幅 (2027-01-02)。u4 や u24 の途中の値は型の幅で切らず、nast2go が使う Go の整数と同じ
+8 / 16 / 32 / 64 ビットで計算する。前は `u8(x * 4)` を 4 ビットで切っていて、x が 5 なら 4 になり
+(nast2go と ebm2ts は 20)、example/tcp_segment.bgn の TCP が読めなかった。変数、引数、戻り値も
+計算した値をそのまま持つ。`!x` と `-x` は nast2go と同じく型の幅で回す。入れ物の幅も超えた
+ときは nast2go と同じくそこで回る (ebm2ts は回さない。全体の決まりは未定)。
+検査は `test/compute_width_test.py`。
+
+number の既定では、2^53 を超える整数は `RangeError` になる。unictest の set `typescript` では
+34 入力 (18 source) がこれで失敗し、`typescript-bigint` では全て通る。ebm2ts の `typescript` と
+`javascript` も同じ 34 入力が `UNSUPPORTED` で失敗する。分かっている失敗として赤のまま残す。
+
 括弧は `backend/precedence.hpp` に JS の表 (`JsPrec`) を渡して決める。Go と違い .bgn の
 木から下へ Need を渡すのではなく、綴った値 (`Val`) が一番外側の演算子を持ち、置く側が
 `place(v, need)` で包むかを決める。number / bigint の変換 (`Number(..)`、`norm` の `>>> 0`

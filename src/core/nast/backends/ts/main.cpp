@@ -24,6 +24,7 @@
 // 整数 (ebm2ts と同じ意味):
 //   32 ビット以下      number。演算は int32 のまま行い、最後に型へ合わせる
 //                      (u32 は >>> 0、i32 は | 0、uN は & mask、iN は << k >> k)
+//                      u4 や u24 の + - * << / は、nast2go と同じく 8 / 16 / 32 ビットで計算する
 //   33 から 64 ビット  --use-bigint なら bigint。無ければ number で持ち、
 //                      2^53-1 を超える値は toNumber が throw する。ビット演算と
 //                      桁あふれしうる演算は bigint で計算し、最後に number へ戻す
@@ -238,6 +239,11 @@ namespace {
         // 無いものは、place が綴りを見て「原子でなければ包む」に倒す。
         std::optional<BinaryOp> top;
         bool unary = false;
+            std::size_t fits = 0;  // r.bits より狭い幅に収まると分かっている値の、その幅 (0 は分からない)
+            Val&& within(std::size_t bits) && {
+                fits = bits;
+                return std::move(*this);
+            }
     };
 
     // 値の決まった整数。負の値はリテラル (Repr::K::lit、符号を持たない) にせず、符号付きの数にする。
@@ -531,6 +537,20 @@ namespace {
             r.k = bits > 32 && use_bigint ? Repr::K::big : Repr::K::num;
             r.bits = bits;
             r.sign = sign;
+            return r;
+        }
+
+        // 計算する幅。u4 や u24 の途中の値は型の幅で切らず、nast2go が使う Go の整数と同じ
+        // 8 / 16 / 32 / 64 ビットで計算する (`u8(x * 4)` の x が u4 でも、5 * 4 は 20)。
+        static std::size_t compute_bits(std::size_t bits) {
+            return bits == 0 ? 0 : bits <= 8 ? 8 : bits <= 16 ? 16 : bits <= 32 ? 32 : 64;
+        }
+
+        // 変数・引数・戻り値の表し方。計算した値がそのまま入るので、型の幅を超える値もある。
+        static Repr computed(Repr r) {
+            if (r.is_int()) {
+                r.bits = compute_bits(r.bits);
+            }
             return r;
         }
 
@@ -1075,7 +1095,7 @@ namespace {
             if (inner.top || inner.unary) {
                 return inner;  // 括弧は置く場所が決める (place)
             }
-            return Val{operand(inner.text), inner.r};
+            return Val{operand(inner.text), inner.r}.within(inner.fits);
         }
         if (e.as_any<IntLiteral>() || e.as_any<CharLiteral>()) {
             std::uint64_t v = 0;
@@ -1142,10 +1162,10 @@ namespace {
                 return unexpect_loc_error(e, "uses constant {}, which was skipped", name);
             }
             if (target.as_any<VariableDefinition>()) {
-                return Val{names.of(name_of(a, target)), repr_of(e)};  // 使う所と違う綴りになりうる (separate_module_names)
+                return Val{names.of(name_of(a, target)), computed(repr_of(e))};  // 使う所と違う綴りになりうる (separate_module_names)
             }
             if (target.as_any<Parameter>() || target.as_any<StateVariable>()) {
-                return Val{names.of(name), repr_of(e)};
+                return Val{names.of(name), computed(repr_of(e))};
             }
             return unexpect_loc_error(e, "name referring to {}", kind_text(target.type()));
         }
@@ -1343,6 +1363,40 @@ namespace {
             }
             want.enum_name.clear();
             auto op = br->op;
+            auto value_bits = [](const Val& x) -> std::size_t {
+                return x.r.k == Repr::K::lit ? std::bit_width(x.r.value) : x.fits ? x.fits : x.r.bits;
+            };
+            // 結果が要りうる幅。型の幅に収まると分かれば、型の幅のままで同じ値になる。
+            const auto lbits = value_bits(l), rbits = value_bits(r);
+            auto needed = std::max(lbits, rbits);  // `& | ^ % >>` は両辺の幅を超えない
+            switch (op) {
+                case BinaryOp::add:
+                    needed += 1;
+                    break;
+                case BinaryOp::mul:
+                    needed = lbits + rbits;
+                    break;
+                case BinaryOp::left_logical_shift:
+                case BinaryOp::left_arithmetic_shift:
+                    needed = r.r.k == Repr::K::lit && r.r.value < 64 ? lbits + r.r.value : 64;
+                    break;
+                case BinaryOp::sub:
+                    needed = 64;  // 負になると、計算する幅で回る
+                    break;
+                case BinaryOp::bit_and:
+                    if (!l.r.sign && !r.r.sign) {
+                        needed = std::min(lbits, rbits);
+                    }
+                    break;
+                default:
+                    break;
+            }
+            // 符号付きの値は幅の見積もりをしない
+            const bool bounded = !want.sign && !l.r.sign && !r.r.sign;
+            if (!bounded || needed > want.bits) {
+                want.bits = compute_bits(want.bits);
+            }
+            const auto fits = bounded ? std::min(needed, want.bits) : 0;
             bool wide = want.bits > 32 || l.r.k == Repr::K::big || r.r.k == Repr::K::big;
             if (wide && !use_bigint && l.r.k != Repr::K::big && r.r.k != Repr::K::big &&
                 (op == BinaryOp::add || op == BinaryOp::sub || op == BinaryOp::mul || op == BinaryOp::mod)) {
@@ -1405,7 +1459,7 @@ namespace {
                     out.k = Repr::K::num;
                     return Val{std::format("Number({})", wrap_big(text, want.bits, want.sign)), out};
                 }
-                return Val{text, out};
+                return Val{text, out}.within(fits);
             }
             auto L = place(l, to_num(l), left_of(op));
             auto R = place(r, to_num(r), right_of(op));
@@ -1449,7 +1503,7 @@ namespace {
             if (want.bits != 0 && want.bits <= 32) {
                 top.reset();  // norm が括弧で包んだ
             }
-            return Val{text, out, top};
+            return Val{text, out, top}.within(fits);
         }
         if (auto u = e.as_any<Unary>()) {
             if (auto n = const_int(a, tables, e); n && n->negative && e.ref(a)->type.as_any<IntLiteralType>()) {
@@ -1653,6 +1707,7 @@ namespace {
             if (v.r.sign && to.sign && v.r.bits <= to.bits) {
                 changes = false;
             }
+            const auto fits = v.r.sign || to.sign ? 0 : v.fits ? v.fits : v.r.bits;
             if (to.bits > 32) {
                 if (!changes) {
                     Repr out = v.r;
@@ -1661,9 +1716,9 @@ namespace {
                     out.enum_name.clear();  // 綴りは number のまま。enum の型へは代入の所で as を付ける
                     if (to.k == Repr::K::big && v.r.k != Repr::K::big) {
                         out.k = Repr::K::big;
-                        return Val{to_big(v), out};
+                        return Val{to_big(v), out}.within(fits);
                     }
-                    return Val{v.text, out, v.top, v.unary};
+                    return Val{v.text, out, v.top, v.unary}.within(fits);
                 }
                 Repr out = to;
                 out.k = Repr::K::big;
@@ -1675,7 +1730,7 @@ namespace {
                 return Val{std::format("Number({})", wrap_big(v.text, to.bits, to.sign)), out};
             }
             if (!changes) {
-                return Val{v.text, out, v.top, v.unary};
+                return Val{v.text, out, v.top, v.unary}.within(fits);
             }
             if (to.bits == 0 || to.bits > 32) {
                 return Val{norm(v.text, to.bits, to.sign), out, v.top, v.unary};
@@ -1804,7 +1859,7 @@ namespace {
         called.insert(name);
         Repr r;
         if (auto rt = result_type(a, fn)) {
-            r = repr_of_type(rt);
+            r = computed(repr_of_type(rt));
         }
         return Val{out + ")", r};
     }
