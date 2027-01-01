@@ -7,7 +7,7 @@
 
 namespace CODEGEN_NAMESPACE {
 
-    // The fields that a call or a getter goes through (in a.b.f (), a and b). The results of the other
+    // The fields that a call or a getter goes through (in a.b.f (), a and b), and the getter. The results of the other
     // fields are of no use, and cost time in every proof.
     const std::unordered_set<std::uint64_t>& looked_into_fields(auto&& ctx) {
         auto& known = ctx.config().looked_into;
@@ -30,6 +30,10 @@ namespace CODEGEN_NAMESPACE {
             auto member = id ? ctx.get(from_weak(*id)) : decltype(ctx.get(ebm::StatementRef{})){};
             if (member && (member->body.func_decl() || member->body.property_decl())) {
                 through(*expr.body.base());
+                auto property = member->body.property_decl();
+                if (property && !ctx.is(ebm::ExpressionKind::SELF, *expr.body.base())) {
+                    known->insert(canonical_id(ctx, property->getter_function.id));
+                }
             }
         }
         return *known;
@@ -89,7 +93,12 @@ namespace CODEGEN_NAMESPACE {
                 written.insert(canonical_id(ctx, member));
                 return false;
             }
-            return !ctx.is(ebm::ExpressionKind::IDENTIFIER, target) && place_in_state(ctx, target);
+            // a variable or another parameter is not a part of Self
+            auto place = ctx.get(target);
+            while (place && (place->body.kind == ebm::ExpressionKind::MEMBER_ACCESS || place->body.kind == ebm::ExpressionKind::INDEX_ACCESS)) {
+                place = ctx.get(*place->body.base());
+            }
+            return !place || place->body.kind != ebm::ExpressionKind::IDENTIFIER;
         };
         auto inside = [&](ebm::StatementRef s) {
             return hides_something(ctx, s, written);
@@ -108,13 +117,22 @@ namespace CODEGEN_NAMESPACE {
             case ebm::StatementKind::ASSIGNMENT:
             case ebm::StatementKind::APPEND:
                 return writes(*body.target());
-            case ebm::StatementKind::READ_DATA:
-                return writes(body.read_data()->target);
+            case ebm::StatementKind::READ_DATA: {
+                // a read of some fields at once has no target of its own
+                auto lowered = body.read_data()->lowered_statement();
+                return is_nil(body.read_data()->target) && lowered ? inside(lowered->io_statement.id) : writes(body.read_data()->target);
+            }
+            case ebm::StatementKind::FIELD_STORE:
+                return writes(body.field_store()->target);
+            case ebm::StatementKind::ARRAY_TO_INT:
+            case ebm::StatementKind::INT_TO_ARRAY:
+                return writes(body.endian_convert()->target);
             case ebm::StatementKind::INIT_CHECK: {
                 const auto type = body.init_check()->init_check_type;
                 return type != ebm::InitCheckType::union_init_encode && type != ebm::InitCheckType::field_init_encode && writes(body.init_check()->target_field);
             }
             case ebm::StatementKind::VARIABLE_DECL:
+            case ebm::StatementKind::ENDIAN_VARIABLE:
             case ebm::StatementKind::WRITE_DATA:
             case ebm::StatementKind::ASSERT:
             case ebm::StatementKind::LENGTH_CHECK:
@@ -227,6 +245,21 @@ namespace CODEGEN_NAMESPACE {
                     if (!is_nil(need.getter) && std::ranges::find(getters, need.getter) == getters.end()) {
                         getters.push_back(need.getter);
                     }
+                }
+            }
+        }
+        // what the code of another format reads
+        if (auto properties = format->properties()) {
+            for (auto& ref : properties->container) {
+                auto property = ctx.template get_field<"property_decl">(ref);
+                if (!property || is_inner_anon_property(*property) || !looked_into_fields(ctx).contains(canonical_id(ctx, property->getter_function.id))) {
+                    continue;
+                }
+                const ebm::StatementRef getter = property->getter_function.id;
+                MAYBE(get, ctx.template get_field<"func_decl">(getter));
+                MAYBE(optional, gives_optional(ctx, get));
+                if (optional && get.params.container.empty() && std::ranges::find(getters, getter) == getters.end()) {
+                    getters.push_back(getter);
                 }
             }
         }

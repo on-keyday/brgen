@@ -84,7 +84,7 @@ GNATprove 16.2 (`--level=1`) で、小さい試作を実際に通して決めた
 - state を受け取る encode / decode は、必ず読む state の値が無ければ、始めに `St` の失敗にする (encode は `Bad_Value`、decode は `Invalid`)。
   `Pre` にすると、state を渡さない呼び出し (中で空の state を作る) が例外のまま残る。見るのは state が変わりうる所の手前まで。
 - encode / decode の `Post` に、成功した後にある物を書く (`(if St.Ok then Has_Value (Self))`)。`fn` の `Pre` が増えた分、
-  呼ぶ側の証明に要る。書くのは、形式の `fn` の前提に出る `Has_X` と、どこかで中を読む field の型の分だけ
+  呼ぶ側の証明に要る。書くのは、形式の `fn` の前提に出る `Has_X`、他の形式の code が直接読む getter の `Has_X`、どこかで中を読む field の型の分だけ
   (全部の field に書くと、field が 20 個の形式で証明が時間切れになった)。`-gnata` なら動かす時にも確かめられるので、
   本体と getter の分岐の条件が同じで、その後で書き換えず、途中で return しないと見て分かる時だけにする。
 - 配列に足す時は `Append (V, X, St)` を使う。数が上限に着いたら `St` で失敗するので、前提が要らない。
