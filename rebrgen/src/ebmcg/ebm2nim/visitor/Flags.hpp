@@ -27,3 +27,4 @@
 
 FILE_EXTENSIONS(".nim");
 DEFINE_BOOL_FLAG(no_runtime, false, "no-runtime", "Do not write the runtime (BgnReader, BgnWriter, BgnError and the bgn procs): for a second file that imports them");
+DEFINE_STRING_FLAG(runtime_module, "", "runtime-module", "Do not write the runtime, and import and export it from the module NAME (a file generated without --no-runtime): two files in one program have one runtime", "NAME");

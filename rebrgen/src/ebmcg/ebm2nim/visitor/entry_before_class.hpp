@@ -620,6 +620,9 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("proc decode*(T: typedesc[", name, "], data: openArray[byte], pos: int = 0", extra.first, "): (", name, ", int) =");
                 {
                     auto scope = w.indent_scope();
+                    // a proc with a typedesc is generic: its overloaded names would be looked up
+                    // where it is used too, where the runtime of another generated file may be
+                    w.writeln("bind bgnReader");
                     w.writeln("var r = bgnReader(data, int64(pos))");
                     MAYBE(obj_default, nim_struct_default(ctx, ctx.item_id, name));
                     w.writeln("var obj = ", obj_default);
@@ -872,7 +875,13 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("import std/options");
         w.writeln("import std/math");
         w.writeln();
-        if (!ctx.flags().no_runtime) {
+        if (!ctx.flags().runtime_module.empty()) {
+            // the runtime of another generated file: one BgnError for all the files of a program
+            w.writeln("import ", ctx.flags().runtime_module);
+            w.writeln("export ", ctx.flags().runtime_module);
+            w.writeln();
+        }
+        else if (!ctx.flags().no_runtime) {
             w.write_unformatted(std::string(nim_runtime));
             w.writeln();
         }

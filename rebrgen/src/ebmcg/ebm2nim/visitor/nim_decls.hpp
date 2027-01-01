@@ -362,12 +362,33 @@ namespace CODEGEN_NAMESPACE {
         w.writeln(head, " =");
         CodeWriter inner;
         {
+            // Nim passes a large value by reference: a function that changes self or a state may
+            // change what a parameter refers to (`g(self.d)` and `self.d[0] = 9` in g), so such a
+            // parameter is copied where the function starts
+            bool changes_other = changes_self;
+            for (const auto& param_ref : ctx.func_decl.params.container) {
+                if (auto param = ctx.template get_field<"param_decl">(param_ref); param && (param->is_state_variable() || param->is_runtime_state())) {
+                    changes_other = true;
+                }
+            }
             // a parameter is a value of an expression in the body
             for (const auto& param_ref : ctx.func_decl.params.container) {
                 MAYBE(param, ctx.template get_field<"param_decl">(param_ref));
                 MAYBE(info, nim_type_info(ctx, param.param_type));
                 auto pname = ctx.identifier(param_ref);
                 const bool is_stored = ebmcodegen::util::is_copied_parameter(ctx, param_ref);
+                if (changes_other && info.value == NimValue::other && !param.is_state_variable() && !param.is_runtime_state()) {
+                    MAYBE(ptype, ctx.get(param.param_type));
+                    if (ptype.body.kind == ebm::TypeKind::ARRAY || ptype.body.kind == ebm::TypeKind::VECTOR || ptype.body.kind == ebm::TypeKind::STRUCT) {
+                        // not `var p = p`: ARC makes a variable that is not changed a view of the
+                        // parameter (a cursor), which is the same reference
+                        if (is_stored) {
+                            ctx.config().variable_parameters.insert(get_id(param_ref));
+                        }
+                        inner.writeln(is_stored ? "var " : "let ", pname, " = bgnCopy(", pname, ")");
+                        continue;
+                    }
+                }
                 if (nim_same_as_value(info)) {
                     if (is_stored) {
                         ctx.config().variable_parameters.insert(get_id(param_ref));
