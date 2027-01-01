@@ -187,6 +187,7 @@ jobs:
               ocaml_errors/run.py
               ocaml_doc/run.py
               nim_doc/run.py
+              swift_errors/run.py
           # decode and encode of 1 MiB, compared with 16 KiB
           - name: large_array
             deps: ebm2go ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir ebm2ocaml ebm2nim
@@ -222,9 +223,9 @@ jobs:
               range_short/run.py -j 4 -l ebm2elixir,ebm2rattle,ebm2rust:std-io,ebm2rust:zero-copy,ebm2rust:async,ebm2rust:async-zero-copy
               range_short/failing_reader.py -l rust
           - name: range_short-3
-            deps: ebm2java ebm2nim
+            deps: ebm2java ebm2nim ebm2swift
             tests: |
-              range_short/run.py -j 4 -l ebm2java,ebm2nim:default,ebm2nim:danger
+              range_short/run.py -j 4 -l ebm2java,ebm2nim:default,ebm2nim:danger,ebm2swift
           - name: range_short-4
             # ebm2wuffs builds its compiler with go
             deps: ebm2wuffs ebm2go
