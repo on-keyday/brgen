@@ -4,7 +4,76 @@
 #include <gtest/gtest.h>
 #include <core/ast/json.h>
 #include <json/parse.h>
+#include <tool/src2json/test.h>
 using namespace brgen;
+
+namespace {
+    std::shared_ptr<ast::Program> parse_source(std::string_view source) {
+        FileSet files;
+        if (!files.add_special("input_source.bgn", source)) {
+            return nullptr;
+        }
+        return brgen::test::src2json(files);
+    }
+
+    std::string to_json(const std::shared_ptr<ast::Program>& prog) {
+        ast::JSONConverter c;
+        c.encode(prog);
+        return std::string(c.obj.out());
+    }
+
+    std::vector<std::shared_ptr<ast::FieldArgument>> arguments_of(const std::shared_ptr<ast::Node>& prog) {
+        std::vector<std::shared_ptr<ast::FieldArgument>> args;
+        for (auto& element : ast::as<ast::Format>(ast::as<ast::Program>(prog)->elements.at(0))->body->elements) {
+            if (auto field = ast::as<ast::Field>(element); field && field->arguments) {
+                args.push_back(field->arguments);
+            }
+        }
+        return args;
+    }
+}  // namespace
+
+// FieldArgument::sub_byte_expr is not in the JSON; the loader makes it again from the arguments
+TEST(FromJson, InputSourceOfField) {
+    auto prog = parse_source(
+        "format A:\n"
+        "    n :u8\n"
+        "    data :[n]u8\n"
+        "    a :u16(input = data)\n"
+        "    b :u16(input = input.subrange(2))\n"
+        "    c :u16(input.align = 32)\n"
+        "    d :u16(input.peek = true)\n");
+    auto json = futils::json::parse<ast::JSON>(to_json(prog));
+    ast::JSONConverter c;
+    auto loaded = c.decode(json);
+    ASSERT_TRUE(loaded);
+    auto before = arguments_of(prog), after = arguments_of(*loaded);
+    ASSERT_EQ(before.size(), 4);
+    ASSERT_EQ(after.size(), 4);
+    for (size_t i = 0; i < 4; i++) {
+        ASSERT_EQ(bool(before[i]->sub_byte_expr), i == 0);
+        ASSERT_EQ(bool(after[i]->sub_byte_expr), i == 0);
+    }
+    ASSERT_EQ(after[0]->sub_byte_expr, ast::as<ast::Binary>(after[0]->raw_arguments)->right);
+}
+
+// what the loader cannot make again is an error, not a field that is read from another place
+TEST(FromJson, InputSourceNotUnderstood) {
+    auto refused = [](auto&& change) {
+        auto prog = parse_source(
+            "format A:\n"
+            "    n :u8\n"
+            "    data :[n]u8\n"
+            "    a :u16(input = data)\n");
+        change(*arguments_of(prog)[0]);
+        auto json = futils::json::parse<ast::JSON>(to_json(prog));
+        ast::JSONConverter c;
+        return !c.decode(json);
+    };
+    ASSERT_FALSE(refused([](ast::FieldArgument&) {}));
+    ASSERT_TRUE(refused([](ast::FieldArgument& a) { a.collected_arguments.clear(); }));
+    ASSERT_TRUE(refused([](ast::FieldArgument& a) { ast::as<ast::Binary>(a.raw_arguments)->right = nullptr; }));
+}
 
 int main(int argc, char** argv) {
     set_test_handler([](auto a, auto in, auto fs) {

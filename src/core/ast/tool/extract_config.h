@@ -83,4 +83,27 @@ namespace brgen::ast::tool {
         return std::nullopt;
     }
 
+    // input.map(...) and input.subrange(...).map(...)
+    inline bool is_input_map(const std::shared_ptr<Expr>& expr) {
+        auto call = ast::as<Call>(expr);
+        auto callee = call ? ast::as<MemberAccess>(call->callee) : nullptr;
+        return callee && callee->member->ident == "map";
+    }
+
+    // The expr of `input = expr` among the arguments of a field: the bytes that the field is read from
+    // (FieldArgument::sub_byte_expr). nullptr for every other argument, and for input = input.subrange(...)
+    // and input = input.map(...). The type analysis and the loader of the JSON AST, which does not have
+    // sub_byte_expr, both ask here.
+    inline std::shared_ptr<Expr> extract_input_source(const std::shared_ptr<Expr>& argument) {
+        auto conf = extract_config(argument, ExtractMode::assign);
+        if (!conf || conf->name != "input") {
+            return nullptr;
+        }
+        auto& source = conf->arguments[0];
+        if (is_input_map(source) || extract_config(source, ExtractMode::call)) {
+            return nullptr;
+        }
+        return source;
+    }
+
 }  // namespace brgen::ast::tool

@@ -141,7 +141,7 @@ jobs:
           path: rebrgen/test_results.json
 
   # The checks of rebrgen/test/ that unictest does not do: what the generators refuse,
-  # comments, two formats in one program, values out of range, subranges, what an encode
+  # the same EBM from the JSON AST as from the .bgn, comments, two formats in one program, values out of range, subranges, what an encode
   # of `input = data` does to data, and the results of different languages for the same
   # bytes. Each test exits with 1 only
   # for a result that is not known (its known.json, or every case passed). Times on
@@ -159,6 +159,7 @@ jobs:
             deps: ebm2go ebm2cpp ebm2c ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2rust ebm2zig ebm2llvm ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir ebm2ada ebm2ocaml
             tests: |
               refused/run.py
+              json_ast/run.py
               ada_runtime/run.py
               generated_comments/run.py
               two_formats/run.py
