@@ -89,6 +89,18 @@ namespace CODEGEN_NAMESPACE {
         for (auto& ref : functions_outside_of_structs(ctx)) {
             set_ada_name(ctx, ref, claim_global(ctx, ada_case(raw_name(ctx, ref))));
         }
+        // The members of one name in branches of several types are put together in steps. Only the
+        // property of the last step is one of the format: the accessors of the others are not
+        // written and take no name.
+        std::unordered_set<std::uint64_t> written_properties;
+        for (auto& ref : config.structs) {
+            MAYBE(decl, ctx.template get_field<"struct_decl">(ref));
+            if (auto properties = decl.properties()) {
+                for (auto& property : properties->container) {
+                    written_properties.insert(canonical_id(ctx, property));
+                }
+            }
+        }
         std::unordered_map<std::uint64_t, std::unordered_set<std::string>> of_format;
         for (auto& stmt : module.statements) {
             auto fn = stmt.body.func_decl();
@@ -116,6 +128,10 @@ namespace CODEGEN_NAMESPACE {
                 used.insert(ada_lower(name));
                 config.method_names.insert(ada_lower(name));
                 set_ada_name(ctx, stmt.id, name);
+                continue;
+            }
+            if (auto property = fn->property(); property && ctx.is(ebm::StatementKind::PROPERTY_DECL, from_weak(*property)) &&
+                                                !written_properties.contains(canonical_id(ctx, from_weak(*property)))) {
                 continue;
             }
             if (is_getter_func(fn->kind)) {
