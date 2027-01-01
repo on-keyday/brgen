@@ -20,6 +20,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "copy.hpp"
 #include "ebm/extended_binary_module.hpp"
 DEFINE_VISITOR(Statement_RETURN) {
     using namespace CODEGEN_NAMESPACE;
@@ -35,6 +36,7 @@ DEFINE_VISITOR(Statement_RETURN) {
         return {};
     }
     MAYBE(val, ctx.visit(ctx.value));
+    MAYBE_VOID(owned, own_value(ctx, ctx.item_id, ctx.value));
     ctx.config().env.add_instruction(instr, std::format("return {}", val.str_repr));
     return {};
 }

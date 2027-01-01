@@ -37,6 +37,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "copy.hpp"
 DEFINE_VISITOR(Statement_FUNCTION_DECL) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
@@ -55,5 +56,15 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
     const auto restore = futils::helper::defer([&] {
         ctx.config().is_lvalue = current_lvalue;
     });
+    MAYBE(body, ctx.get(ctx.func_decl.body));
+    auto& copied = value_copies(ctx).parameters;
+    if (auto params = copied.find(get_id(body.id)); params != copied.end()) {
+        for (auto& ref : params->second) {
+            MAYBE(param, ctx.get_field<"param_decl">(ref));
+            auto& env = ctx.config().env;
+            env.add_param(ref);
+            env.add_instruction({.op = ebm::OpCode::NOP}, std::string(ctx.identifier(ref)), copy_parameter_flag | env.get_param(ref), param.param_type);
+        }
+    }
     return ctx.visit(ctx.func_decl.body);
 }

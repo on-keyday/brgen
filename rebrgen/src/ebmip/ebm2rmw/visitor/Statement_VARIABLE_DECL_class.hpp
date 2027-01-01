@@ -25,6 +25,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "copy.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "layout.hpp"
 DEFINE_VISITOR(Statement_VARIABLE_DECL) {
@@ -39,6 +40,9 @@ DEFINE_VISITOR(Statement_VARIABLE_DECL) {
     if (kind == ebm::TypeKind::DECODER_RETURN || kind == ebm::TypeKind::ENCODER_RETURN ||
         kind == ebm::TypeKind::DECODER_INPUT || kind == ebm::TypeKind::ENCODER_INPUT) {
         return {};
+    }
+    if (!ctx.var_decl.is_reference()) {
+        MAYBE_VOID(owned, own_value(ctx, ctx.item_id, ctx.var_decl.initial_value));
     }
     ebm::Instruction instr;
     instr.op = ebm::OpCode::STORE_LOCAL;
