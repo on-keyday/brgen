@@ -89,6 +89,9 @@
         },
         {
             "file": "$WORK_DIR/src/ebmcg/ebm2odin/unictest_runner.json"
+        },
+        {
+            "file": "$WORK_DIR/src/ebmcg/ebm2julia/unictest_runner.json"
         }
     ],
     "inputs": [

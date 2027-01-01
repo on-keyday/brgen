@@ -35,8 +35,8 @@ unictest は 1 入力ごとに julia を起動するので、setup で生成し�
 | 長さの変わる配列 | `Vector{T}`。append は `push!` | 見込み |
 | enum | `@enum` は名前の無い値を持てない (`Kind(7)` が `ArgumentError`、確かめた) ので、`struct Kind; value::UInt8; end` と定数 `Kind_text = Kind(1)` (isbits の値)。`==` と `Base.show` (名前があれば名前) を書く。Julia には型の中の名前空間が無いので、member は `<Enum>_<member>` (ebm2nim と同じ) | 確かめた (`@enum` の失敗) |
 | 共用体 | Julia の `Union{A,B}` の field は型が不安定で、同じ型の腕を区別できないので、ebm2nim、ebm2d と同じく `kind` と全部の腕 (具体的な型) を持つ mutable struct。腕の読みは `kind` を調べて `BgnError` | 見込み |
-| 条件の中の field | getter は module の関数 `a(m)` で、無い時は `nothing` (`Union{Nothing,T}`、小さい Union は Julia が速く扱う)、setter は `set_a!(m, x)::Bool` | 見込み |
-| 再帰 | `mutable struct` は参照なので、自分を含む format の field はそのまま `Union{Nothing,Chain}` (無い事は `nothing`)。pointer の型は要らない | 確かめた |
+| 条件の中の field | getter は module の関数 `a(m)` (export しない) で、無い時は `nothing` (`Union{Nothing,T}`、小さい Union は Julia が速く扱う)、setter は `set_a!(m, x)::Bool` | 見込み |
+| 再帰 | `mutable struct` は参照なので、自分を含む format の field はそのまま `Union{Nothing,Chain}` (無い事は `nothing`)。pointer の型は要らない。Julia には型の前方宣言が無く、型は field に使う前に定義する (型は持つ型の後に並べる)。互いに持つ format (union の腕の format が外の format を持つ時も) は、再帰に使われる format を `abstract type BgnAnyChain end` の subtype にし、型の定義の中の別の format の field だけ `Union{Nothing,BgnAnyChain}` にする (関数の引数と変数は具体的な型のまま) | 確かめた |
 | 型の安定 | decode は入力の型ごとに型が決まる (`@code_warntype decode(Message, ::Vector{UInt8}, ::Int)` の Body が `Tuple{Message, Int64}`、`Any` 無し)。field は全部具体的な型にし、`Union` は `Nothing` との 2 つだけ | 確かめた (手書きの形で) |
 | 名前 | 予約語 (`begin` `end` `function` `struct` `mutable` `type` `module` `baremodule` `quote` `macro` `do` `let` `local` `global` `const` `abstract` `primitive` `where` `isa` `in` `outer` `true` `false` など) と、生成した code が使う名前 (`decode` `encode` `encode!` `bgn` で始まる物) は後ろに `_`。`var"end"` でも書けるが、利用者が読み書きしにくいので使わない。重なりは ADR 0044 どおり error。Unicode の名前はそのまま使える (絵文字も識別子になる、確かめた)。**module の中で Base の名前を定義すると、それより前の呼び出しもその module の物になる** (module の中で `length(x) = 3` を定義すると、`length([1])` が 3 を返した) ので、生成した code は Base と Core の名前を必ず修飾して書く (`Base.length`、`Core.UInt8`)。こうすると format の名前が `String` や `Vector` でも、fn の名前が `length` でも壊れない。何も `export` しない (利用者は `Frame.decode`) | 確かめた |
 | 2 つの file | module ごとに runtime を持つと `BgnError` が 2 つになるので、ebm2nim、ebm2d と同じく `--runtime-module NAME` で、2 つ目からは 1 つ目の module の runtime を `using` する | 見込み |
@@ -61,10 +61,16 @@ unictest は 1 入力ごとに julia を起動するので、setup で生成し�
 - 1 source の全部の入力を 1 process で読む形は、unictest の runner の形 (1 入力 1 command) を変える事になるので取らない。pkgimage で 1 入力 0.2 s なら要らない見込み。
 - 全件の見込み: 約 650 source × 2 組の precompile (平均 2〜4 s) と 約 4800 入力 × 0.25 s を並列 2 で 40 分前後。CI は 3 つに分ける。
 
-## 問い (親の task に)
+## 親の task の答え (2027-01-02)
 
-1. `pos` と次の位置を Julia の添字 (1 始まり) にし、`BgnError.offset` は他の言語と同じ 0 始まりの byte 数にする案で良いか。揃えるなら、どちらも 1 始まりの添字にして `offset` の意味をこの言語だけ変える形もある。
-2. getter を関数 `Frame.a(m)` にするか、`Base.getproperty` を書いて `m.a` で読めるようにするか (Julia らしいが、field と getter の名前が同じ空間になり、生成が増える)。案は関数。
+1. `pos` と次の位置は Julia の添字 (1 始まり)。`BgnError.offset` は他の言語と同じ 0 始まりの byte 数で、field の説明と文書の表に「`data[offset + 1]`」と書く。
+2. getter は関数 (`getproperty` は型の安定と、普通の field との区別を崩す)。生成した関数 (`decode` `encode` `encode!`、getter、setter、.bgn の `fn`) は全部その module の物で、何も `export` しない。
+   .bgn の名前が Base の関数と同じ時 (`length` など) に export すると、利用者の `using .Frame` で曖昧になるため。利用者は `Frame.decode(Frame.Message, data)` と書き、要れば `using .Frame: Message` で型だけを取り込む。文書に書く。
+
+## 値の比べ方と enum
+
+- enum は `struct Kind; value::UInt8; end` (isbits の struct なので `==` と `hash` は値で比べる)。定数 `Kind_text` との比較 (`m.kind == Kind_text`)、`Int(k)` と `Integer(k)` (`Base.Int(k::Kind)` を定義)、`Kind(7)` (知らない値)、`Base.show` (名前があれば `Kind_text`、無ければ `Kind(7)`) を書く。
+- `mutable struct` の `==` は既定で同じ object かどうか (`===`) なので、生成した format と共用体の struct には field ごとに比べる `Base.:(==)` と、それに合う `Base.hash` を定義する (利用者と試験が「同じ値か」を期待する。`Dict` の key にも使えるが、値を変えると hash が変わる事を文書に書く)。float の field は `==` (NaN は等しくない、ebm2d と同じ) で比べる。
 
 ## 動機
 
