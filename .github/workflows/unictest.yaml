@@ -193,6 +193,7 @@ jobs:
               d_doc/run.py
               php_errors/run.py
               ts_errors/run.py
+              zig_errors/run.py
           # decode and encode of 1 MiB, compared with 16 KiB
           - name: large_array
             deps: ebm2go ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir ebm2ocaml ebm2nim ebm2d

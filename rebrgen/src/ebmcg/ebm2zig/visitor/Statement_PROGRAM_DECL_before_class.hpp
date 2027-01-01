@@ -171,6 +171,11 @@ const BrgenRangeReader = struct {
     }
 };
 // The reader of bytes that end where the bytes of `parent` end.
+// The error of a check of ebmgen that finds the end of the input (the fields after an array): more input
+// may help, but not in a range whose end is known.
+fn brgen_input_ends(comptime Reader: type) error{ EndOfStream, ValidationFailed } {
+    return if (Reader == BrgenRangeReader) error.ValidationFailed else error.EndOfStream;
+}
 fn brgen_reader_as(parent: anytype, stream: *std.io.FixedBufferStream([]const u8)) if (@TypeOf(parent) == BrgenRangeReader) BrgenRangeReader else std.io.FixedBufferStream([]const u8).Reader {
     return .{ .context = stream };
 }

@@ -490,6 +490,7 @@ DEFINE_VISITOR(entry_before) {
         ctx.config().function_parent = is_nil(ctx.func_decl.parent_format) ? 0 : get_id(ctx.func_decl.parent_format);
         ctx.config().function_peeks = false;
         ctx.config().current_function_kind = ctx.func_decl.kind;
+        ctx.config().function_reader = ctx.func_decl.kind == ebm::FunctionKind::DECODE && !ctx.func_decl.params.container.empty() ? std::string(ctx.identifier(ctx.func_decl.params.container[0])) : "";
         if (ctx.func_decl.kind == ebm::FunctionKind::DECODE) {
             bool peeks = false;
             auto finder = make_visitor<void>(ctx.visitor)
@@ -997,6 +998,11 @@ DEFINE_VISITOR(entry_before) {
     config.error_report_visitor = [&](Context_Statement_ERROR_REPORT& rctx) -> expected<Result> {
         MAYBE(err_msg_text, error_text(rctx, rctx.error_report));  // ADR 0074: <path>: <what>
         auto escaped = futils::escape::escape_str<std::string>(err_msg_text);
+        // the input ends (the fields after an array): more input may help, except in a range whose end is known
+        if (rctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && !rctx.config().function_reader.empty()) {
+            rctx.config().use_range_reader = true;
+            return CODELINE("return brgen_input_ends(@TypeOf(", rctx.config().function_reader, ")); // ", escaped);
+        }
         return CODELINE("return error.ValidationFailed; // ", escaped);
     };
 
@@ -1139,9 +1145,10 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("{");
         {
             auto scope = w.indent_scope();
-            w.writeln("const sub_offset = std.math.cast(usize, ", offset.to_writer(), ") orelse return error.EndOfStream;");
+            // an offset or a length that is no size of memory is wrong data
+            w.writeln("const sub_offset = std.math.cast(usize, ", offset.to_writer(), ") orelse return error.ValidationFailed;");
             if (length) {
-                w.writeln("const sub_len = std.math.cast(usize, ", length->to_writer(), ") orelse return error.EndOfStream;");
+                w.writeln("const sub_len = std.math.cast(usize, ", length->to_writer(), ") orelse return error.ValidationFailed;");
             }
             w.writeln("const sub_buf = try runtime_state.whole_input.copyAt(allocator, sub_offset, ", length ? "sub_len" : "null", ");");
             w.writeln("defer allocator.free(sub_buf);");

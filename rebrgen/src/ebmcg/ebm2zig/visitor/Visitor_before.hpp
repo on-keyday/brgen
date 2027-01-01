@@ -26,6 +26,9 @@ ebm::FunctionKind current_function_kind = ebm::FunctionKind::NORMAL;
 bool use_read_list_helper = false;
 // some data is found by its offset: the file needs BrgenWholeInput
 bool use_range_reader = false;
+// the reader parameter of the decode being emitted ("" in another function): a check of ebmgen that finds
+// the end of the input asks its type whether more input may help
+std::string function_reader;
 bool use_whole_input = false;
 // the reader parameter that the function being emitted has put into a BrgenWholeInput
 std::string whole_input_reader;
