@@ -227,6 +227,10 @@ jobs:
             deps: ebm2java ebm2nim ebm2swift
             tests: |
               range_short/run.py -j 4 -l ebm2java,ebm2nim:default,ebm2nim:danger,ebm2swift
+          - name: range_short-5
+            deps: ebm2kotlin ebm2scala ebm2csharp
+            tests: |
+              range_short/run.py -j 4 -l ebm2kotlin,ebm2scala,ebm2csharp
           - name: range_short-4
             # ebm2wuffs builds its compiler with go
             deps: ebm2wuffs ebm2go

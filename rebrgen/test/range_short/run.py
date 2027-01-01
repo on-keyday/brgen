@@ -107,12 +107,16 @@ KINDS = {
     "ebm2elixir": (r"^(Decode error: )?short_input: ", r"^(Decode error: )?invalid: "),
     "ebm2java": (r"^(Decode error: )?SHORT_INPUT: ", r"^(Decode error: )?INVALID: "),
     "ebm2swift": (r"^(Decode error: )?shortInput: ", r"^(Decode error: )?invalid: "),
+    "ebm2kotlin": (r"^(Decode error: )?SHORT_INPUT: ", r"^(Decode error: )?INVALID: "),
+    "ebm2scala": (r"^(Decode error: )?SHORT_INPUT: ", r"^(Decode error: )?INVALID: "),
+    "ebm2csharp": (r"^(Decode error: )?SHORT_INPUT: ", r"^(Decode error: )?INVALID: "),
     "ebm2wuffs": (r"unexpected short read", r": validation failed"),
     "ebm2nim": (r"^(Decode error: )?bekShortInput: ", r"^(Decode error: )?bekInvalid: "),
 }
 NOT_SUPPORTED = {"ebm2wuffs": ("from_bytes.bgn", "at_offset.bgn")}
 RUNNERS = [
-    "ebm2python", "ebm2ruby", "ebm2zig", "ebm2elixir", "ebm2java", "ebm2swift", "ebm2wuffs:default", "ebm2wuffs:chunked",
+    "ebm2python", "ebm2ruby", "ebm2zig", "ebm2elixir", "ebm2java", "ebm2kotlin", "ebm2scala", "ebm2csharp", "ebm2swift",
+    "ebm2wuffs:default", "ebm2wuffs:chunked",
     "ebm2rust:std-io", "ebm2rust:zero-copy", "ebm2rust:async", "ebm2rust:async-zero-copy",
     "ebm2rattle", "ebm2go:std-io", "ebm2go:slice-io", "ebm2go:append-io", "ebm2go:bit-stream",
     "ebm2nim:default", "ebm2nim:danger",
