@@ -19,6 +19,8 @@
 #include "../codegen.hpp"
 #include "ebmcodegen/stub/accessor_collect.hpp"
 #include "ada_declarations.hpp"
+#include "ada_requirements.hpp"
+#include "ada_results.hpp"
 #include "runtime.hpp"
 
 DEFINE_VISITOR(entry_before) {

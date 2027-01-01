@@ -183,6 +183,7 @@ jobs:
               c_error_info/run.py
               c_output_doc/run.py
               ada_errors/run.py
+              ada_preconditions/run.py
               ocaml_errors/run.py
               ocaml_doc/run.py
               nim_doc/run.py

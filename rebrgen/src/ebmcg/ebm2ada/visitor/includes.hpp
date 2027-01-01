@@ -39,6 +39,16 @@ namespace CODEGEN_NAMESPACE {
         std::unordered_map<std::uint64_t, std::string> data;   // a reader -> the array of bytes it reads
         std::vector<std::pair<std::string, std::string>> cursors;  // the arrays of bytes and the readers that can be used here
         std::vector<std::vector<std::string>> scopes;          // the declarations of the blocks around
+        bool state_at_start = false;                           // entry_value: a state variable has its value at the start
+        bool self_at_start = true;                             // entry_value: Self has, too
+        bool self_plain = false;                               // entry_value: of Self only what can be read without a condition
+    };
+
+    // A part of the precondition of a function of a format
+    struct Requirement {
+        std::string text;
+        bool self_only = false;  // it is of Self, and not of another parameter
+        ebm::StatementRef getter;  // the getter, if it is a Has_ of Self itself
     };
 
 }  // namespace CODEGEN_NAMESPACE
