@@ -354,52 +354,9 @@ namespace CODEGEN_NAMESPACE {
         return std::format("BgnError({}, {}, {})", swift_error_kind(kind), swift_string_literal(path), what);
     }
 
-    // The path of the error of a range: that of the first read or write in it
-    expected<std::string> swift_range_path(auto&& ctx, const ebm::SubByteRange& range) {
-        std::vector<ebm::StatementRef> pending{range.io_statement};
-        while (!pending.empty()) {
-            const auto ref = pending.back();
-            pending.pop_back();
-            MAYBE(stmt, ctx.get(ref));
-            if (stmt.body.read_data() || stmt.body.write_data()) {
-                return ebmcodegen::util::io_error_path(ctx, ref);
-            }
-            if (auto block = stmt.body.block()) {
-                pending.insert(pending.end(), block->container.rbegin(), block->container.rend());
-            }
-        }
-        return std::string();
-    }
-
-    // The field whose bytes `input = data` reads, nil if they are not those of a field
-    ebm::StatementRef swift_range_source(auto&& ctx, const ebm::SubByteRange& range) {
-        auto bytes = range.expression();
-        if (!bytes || range.stream_type != ebm::StreamType::INPUT) {
-            return {};
-        }
-        auto id = ctx.template get_field<"member.body.id">(*bytes);
-        return id ? from_weak(*id) : ebm::StatementRef{};
-    }
-
-    // The variable with the place of the bytes of a field in the input
-    inline std::string swift_place_name(ebm::StatementRef field) {
-        return std::format("bgn_at{}", get_id(field));
-    }
-
-    // Whether another field is read from the bytes of this one
-    bool swift_is_range_source(auto&& ctx, ebm::StatementRef field) {
-        auto& sources = ctx.config().range_sources;
-        if (!sources) {
-            sources.emplace();
-            for (auto& stmt : ctx.module().module().statements) {
-                if (auto range = stmt.body.sub_byte_range()) {
-                    if (auto source = swift_range_source(ctx, *range); !is_nil(source)) {
-                        sources->insert(get_id(source));
-                    }
-                }
-            }
-        }
-        return !is_nil(field) && sources->contains(get_id(field));
+    // The variable of Swift with the place of the bytes of a field in the input (util::RangeSourcePlaces)
+    inline std::string swift_place_variable(std::string_view variable) {
+        return std::format("bgn{}", variable);
     }
 
     // The place of an error (BgnError only: an error of a reader or a fn of the user keeps its type)

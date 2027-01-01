@@ -15,7 +15,4 @@ std::unordered_map<std::string, std::uint64_t> declared_names;
 bool as_place = false;
 // a format of the file has a decode: the head of the file says what its arguments are
 bool has_decode = false;
-// the fields that another field reads from (`input = data`), found at the first question
-std::optional<std::unordered_set<std::uint64_t>> range_sources;
-// the variables of the function that is generated: where the bytes of such a field start in the input
-std::vector<std::string> known_places;
+

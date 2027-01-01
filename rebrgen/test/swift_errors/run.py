@@ -58,7 +58,7 @@ DECODE = [
     ("Body", "aa05 04 010203", "shortInput", 2, 1, "Body.body: input ends: 5 bytes needed, 4 left"),
     ("Body", "aa04 03 010203", "invalid", 5, 0, "Leaf.b: input ends: 2 bytes needed, 1 left"),
     ("Body", "aa05 04 01020900", "invalid", 5, 0, "Leaf.b: check failed: b != 0x900"),
-    ("List", "02 aa050401020304 aa050401020900", "invalid", 13, 0, "Leaf.b: check failed: b != 0x900"),
+    ("Bodies", "02 aa050401020304 aa050401020900", "invalid", 13, 0, "Leaf.b: check failed: b != 0x900"),
     # data up to the end of the input ends with it
     ("Rest", "aa 0102 03", "shortInput", 3, 1, "Leaf.b: input ends: 2 bytes needed, 1 left"),
     ("RestIn", "04 aa 0102 03", "invalid", 4, 0, "Leaf.b: input ends: 2 bytes needed, 1 left"),

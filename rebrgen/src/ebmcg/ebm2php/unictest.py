@@ -38,17 +38,22 @@ if ($class === null) {
     fwrite(STDERR, "the file has no format $format_name\n");
     exit(1);
 }
+// the kind of a BgnError (ADR 0074), which is in the namespace of the file
+function kind_of(\Throwable $e): string
+{
+    return $e instanceof \RuntimeException && method_exists($e, 'kind') ? $e->kind() . ': ' : '';
+}
 $data = file_get_contents($input_path);
 try {
     $object = $class::decode($data);
 } catch (\Throwable $e) {
-    fwrite(STDERR, "Decode error: " . $e . "\n");
+    fwrite(STDERR, "Decode error: " . kind_of($e) . $e . "\n");
     exit(10);
 }
 try {
     $encoded = $object->encode();
 } catch (\Throwable $e) {
-    fwrite(STDERR, "Encode error: " . $e . "\n");
+    fwrite(STDERR, "Encode error: " . kind_of($e) . $e . "\n");
     exit(20);
 }
 file_put_contents($output_path, $encoded);

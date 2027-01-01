@@ -601,15 +601,15 @@ DEFINE_VISITOR(entry_before) {
                 }
                 inner.writeln(is_stored ? "var " : "let ", pname, " = ", v);
             }
-            auto outer_places = std::exchange(ctx.config().known_places, {});
+            auto outer_places = std::exchange(ctx.config().range_source_places.variables, {});
             MAYBE(body, ctx.visit(ctx.func_decl.body));
-            auto places = std::exchange(ctx.config().known_places, std::move(outer_places));
+            auto places = std::exchange(ctx.config().range_source_places.variables, std::move(outer_places));
             // ADR 0074: where an error leaves a decode it gets its place, and one of an encode is a value
             // that cannot be written
             const bool decode = ctx.func_decl.kind == ebm::FunctionKind::DECODE;
             if ((decode || ctx.func_decl.kind == ebm::FunctionKind::ENCODE) && !ctx.func_decl.params.container.empty()) {
                 for (auto& place : places) {
-                    inner.writeln("var ", place, " = -1");
+                    inner.writeln("var ", swift_place_variable(place), " = -1");
                 }
                 swift_write_guarded(inner, body.to_writer(), decode ? std::format("placed(in: {})", ctx.identifier(ctx.func_decl.params.container[0])) : "inEncode()");
             }
@@ -744,13 +744,8 @@ DEFINE_VISITOR(entry_before) {
         {
             auto indent = w.indent_scope();
             if (ctx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
-                // the path is the format: the holder of a union has no name of the .bgn
-                std::string path;
-                if (auto holder = ctx.template get_field<"member.body.id.field_decl">(ctx.init_check.target_field)) {
-                    MAYBE(format_path, error_path(ctx, from_weak(holder->parent_struct)));
-                    path = std::move(format_path);
-                }
-                w.writeln("throw ", swift_new_error(ebm::ErrorKind::VALUE, path, swift_string_literal("the union holds another case than its condition chooses")));
+                MAYBE(path, ebmcodegen::util::union_error_path(ctx, ctx.init_check));
+                w.writeln("throw ", swift_new_error(ebm::ErrorKind::VALUE, path, swift_string_literal(ebmcodegen::util::union_error_text)));
             }
             else if (ctx.init_check.init_check_type == ebm::InitCheckType::union_get) {
                 w.writeln("return nil");
@@ -867,14 +862,11 @@ fileprivate func bgnCopy<T>(_ v: T) -> T {
         CodeWriter w;
         // another field is read from these bytes (`input = data`): where they start in the input
         auto keep_place = [&] {
-            const auto field = from_weak(ctx.read_data.field);
-            if (!ctx.read_data.attribute.is_peek() && swift_is_range_source(ctx, field)) {
-                auto place = swift_place_name(field);
-                auto& places = ctx.config().known_places;
-                if (std::ranges::count(places, place) == 0) {
-                    places.push_back(place);
-                }
-                w.writeln(place, " = ", io_, ".at()");
+            if (ctx.read_data.attribute.is_peek()) {
+                return;
+            }
+            if (auto place = ebmcodegen::util::keep_range_source_place(ctx, from_weak(ctx.read_data.field))) {
+                w.writeln(swift_place_variable(*place), " = ", io_, ".at()");
             }
         };
         if (auto dyn = ctx.read_data.size.ref(); dyn && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
@@ -937,7 +929,7 @@ fileprivate func bgnCopy<T>(_ v: T) -> T {
     };
     config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(path, swift_range_path(ctx, ctx.sub_byte_range));
+        MAYBE(path, ebmcodegen::util::range_error_path(ctx, ctx.sub_byte_range));
         CodeWriter w;
         w.writeln("do {");
         {
@@ -955,7 +947,7 @@ fileprivate func bgnCopy<T>(_ v: T) -> T {
     // a range of the next n bytes: too few bytes inside it are wrong data (ADR 0074)
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length, Result do_io, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(path, swift_range_path(ctx, ctx.sub_byte_range));
+        MAYBE(path, ebmcodegen::util::range_error_path(ctx, ctx.sub_byte_range));
         CodeWriter w;
         w.writeln("do {");
         {
@@ -991,10 +983,8 @@ fileprivate func bgnCopy<T>(_ v: T) -> T {
         {
             auto scope = w.indent_scope();
             if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-                const auto source = swift_range_source(ctx, ctx.sub_byte_range);
-                const auto place = swift_place_name(source);
-                const bool known = !is_nil(source) && std::ranges::count(ctx.config().known_places, place) != 0;
-                w.writeln("let ", io_, " = BgnReader(", bytes.to_writer(), ", base: ", known ? place : "-1", ")");
+                const auto place = ebmcodegen::util::range_source_place(ctx, ctx.sub_byte_range);
+                w.writeln("let ", io_, " = BgnReader(", bytes.to_writer(), ", base: ", place ? swift_place_variable(*place) : "-1", ")");
                 const bool fixed = ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) == ebmcodegen::util::RangeEnd::fixed;
                 swift_write_guarded(w, do_io.to_writer(), fixed ? std::format("inRange({})", io_) : std::format("placed(in: {})", io_));
             }

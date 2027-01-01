@@ -190,6 +190,7 @@ jobs:
               nim_doc/run.py
               swift_errors/run.py
               d_doc/run.py
+              php_errors/run.py
           # decode and encode of 1 MiB, compared with 16 KiB
           - name: large_array
             deps: ebm2go ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir ebm2ocaml ebm2nim ebm2d
@@ -229,9 +230,9 @@ jobs:
             tests: |
               range_short/run.py -j 4 -l ebm2java,ebm2nim:default,ebm2nim:danger,ebm2swift
           - name: range_short-5
-            deps: ebm2kotlin ebm2scala ebm2csharp
+            deps: ebm2kotlin ebm2scala ebm2csharp ebm2php
             tests: |
-              range_short/run.py -j 4 -l ebm2kotlin,ebm2scala,ebm2csharp
+              range_short/run.py -j 4 -l ebm2kotlin,ebm2scala,ebm2csharp,ebm2php
           - name: range_short-6
             deps: ebm2d
             tests: |
