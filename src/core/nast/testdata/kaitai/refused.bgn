@@ -57,6 +57,26 @@ format ReadsUntilEither: # = repeat-until: _.kind == 0 or _.v == 1
             if b.v == 1:
                 break
 
+format NamedCondition: # = repeat-until: _.kind == 0
+    items :[]Item
+    fn decode():
+        for:
+            b ::= input.get(Item)
+            last ::= b.kind == 0
+            items[items.length] = b
+            if last:
+                break
+
+format NamedLength:
+    items :[]Item
+    fn decode():
+        for:
+            b := input.get(Item)
+            n := items.length # ! items in a condition that ends it
+            items[items.length] = b
+            if n == 3:
+                break
+
 # One more or one different statement, and it is not that shape.
 format ReadsAndChecks:
     items :[]Item
@@ -308,3 +328,118 @@ format SameNameInstance: # = -orig-id: value
         value :u8
     else:
         value :u16
+
+# A fn decode that goes straight on, and sets each field once on every path, is the items that it
+# reads, with the fields that it calculates as instances.
+format StraightLength: # = value: ((first & 0x7f) << 8) | second
+    length :u16
+    fn decode():
+        first := input.get(u8)
+        if first < 0x80:
+            length = first
+        else:
+            second := input.get(u8)
+            length = (u16(first & 0x7f) << 8) | second
+
+format StraightArms: # = value: '(first < 0x80 ? length_first_128 : length_else)'
+    length :u16
+    fn decode():
+        first := input.get(u8)
+        if first < 0x80:
+            length = first
+        else:
+            length = 0
+
+format StraightCast: # = value: x_read & 0xf
+    x :u4
+    fn decode():
+        x = u4(input.get(u8))
+
+format StraightReturn: # = if: not (kind == 1)
+    kind :u8
+    value :u16
+    fn decode():
+        kind = input.get(u8)
+        if kind == 1:
+            value = 1
+            return
+        value = input.get(u16)
+
+format StraightFails: # = if: not (kind == 1)
+    kind :u8
+    value :u16
+    fn decode():
+        kind = input.get(u8)
+        if kind == 1:
+            error("no value")
+        else:
+            value = input.get(u16)
+
+# The shapes that are almost the same are not guessed at.
+format NotOnEveryPath:
+    kind :u8
+    value :u8
+    fn decode(): # ! format NotOnEveryPath has its own fn decode, and a .ksy cannot run statements
+        kind = input.get(u8)
+        if kind == 1:
+            value = input.get(u8)
+
+format SetTwice:
+    value :u8
+    fn decode(): # ! format SetTwice has its own fn decode, and a .ksy cannot run statements
+        value = input.get(u8)
+        value = input.get(u8)
+
+format SetAgain:
+    value :u8
+    fn decode(): # ! format SetAgain has its own fn decode, and a .ksy cannot run statements
+        value = input.get(u8)
+        value += 1
+
+format UsedBefore:
+    value :u8
+    other :u8
+    fn decode(): # ! format UsedBefore has its own fn decode, and a .ksy cannot run statements
+        other = value
+        value = input.get(u8)
+
+format UsedBeforeByFn:
+    value :u8
+    other :u8
+    fn twice() -> u8:
+        return value & 0x7f
+    fn decode(): # ! format UsedBeforeByFn has its own fn decode, and a .ksy cannot run statements
+        other = twice()
+        value = input.get(u8)
+
+format ReadInCondition:
+    value :u8
+    fn decode(): # ! format ReadInCondition has its own fn decode, and a .ksy cannot run statements
+        if input.get(u8) == 1:
+            value = 1
+        else:
+            value = 2
+
+format TwoReadsInOne:
+    value :u16
+    fn decode(): # ! format TwoReadsInOne has its own fn decode, and a .ksy cannot run statements
+        value = (u16(input.get(u8)) << 8) | input.get(u8)
+
+format ChangedVariable:
+    value :u8
+    fn decode(): # ! format ChangedVariable has its own fn decode, and a .ksy cannot run statements
+        x := input.get(u8)
+        x = x & 0x7f
+        value = x
+
+format SameNameAsField:
+    value :u8
+    fn decode(): # ! format SameNameAsField has its own fn decode, and a .ksy cannot run statements
+        value := input.get(u8)
+        self.value = value
+
+format DoesNotFit:
+    value :u8
+    fn decode():
+        x := input.get(u16)
+        value = x # ! the value assigned to value may not fit in u8

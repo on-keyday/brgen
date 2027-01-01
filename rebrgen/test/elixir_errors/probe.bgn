@@ -79,3 +79,19 @@ format TailRun:
     body :[..]u8
     last :u16
     zeros :[..]u8(0)
+
+# structs in a struct, in an array and in an arm, which a value written as %Nested{} does not have
+format Deep:
+    inner :Inner
+    after :u8
+
+format Nested:
+    head :Inner
+    deep :Deep
+    list :[2]Inner
+    if head.x == 1:
+        body :[deep.after]u8
+    elif head.x == 2:
+        part :Deep
+    fn total() -> u16:
+        return head.x + deep.inner.x

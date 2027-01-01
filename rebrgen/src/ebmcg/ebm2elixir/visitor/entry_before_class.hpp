@@ -72,6 +72,20 @@ namespace CODEGEN_NAMESPACE {
         config.fail_kind = decl.kind == ebm::FunctionKind::ENCODE || is_setter_func(decl.kind) ? ":value" : ":invalid";
         MAYBE(function_path, error_path(ctx, stmt.id));
         config.function_path = std::move(function_path);
+        // a decode starts from new(), where every struct is there
+        config.checks_structs = decl.kind != ebm::FunctionKind::DECODE;
+        config.struct_params.clear();
+        if (config.checks_structs && !is_nil(decl.parent_format)) {
+            config.struct_params.emplace_back(config.self_value, from_weak(decl.parent_format));
+        }
+        for (auto& param : decl.params.container) {
+            MAYBE(param_decl, ctx.template get_field<"param_decl">(param));
+            auto type = ctx.get(param_decl.param_type);
+            if (type && type->body.kind == ebm::TypeKind::STRUCT && !arm_of_type(ctx, param_decl.param_type)) {
+                MAYBE(root, flow.root_of_declaration(param));
+                config.struct_params.emplace_back(root_name(ctx, root), from_weak(*type->body.id()));
+            }
+        }
         auto writer = ctx.add_writer();
 
         std::vector<std::string> params;
@@ -136,7 +150,37 @@ namespace CODEGEN_NAMESPACE {
                 out += "@doc false\n";
             }
         }
-        out += std::format("def {}({}) do\n{}\nend\n\n", name, code::join(params, ", "), code::indent(text.empty() ? ":ok" : text));
+        std::string otherwise;
+        std::vector<std::string> places;
+        auto given = params;
+        for (auto& param : given) {
+            std::string pattern;
+            for (auto& [holder, format] : config.struct_params) {
+                if (holder != param) {
+                    continue;
+                }
+                MAYBE(structs, nested_structs_in(ctx, param, format, text));
+                for (auto& s : structs) {
+                    places.push_back(std::format("{{{}, [:{}], {}}}", param, code::join(s.keys, ", :"), elixir_string(s.path)));
+                }
+                if (!structs.empty()) {
+                    pattern = nested_pattern(structs);
+                }
+            }
+            auto& written = params[&param - given.data()];
+            if (pattern.empty()) {
+                param = "_";
+            }
+            else {
+                written = pattern + " = " + written;
+            }
+        }
+        if (!places.empty()) {
+            const bool getter = decl.kind == ebm::FunctionKind::PROPERTY_GETTER || decl.kind == ebm::FunctionKind::COMPOSITE_GETTER;
+            otherwise = getter ? std::format("def {}({}), do: nil\n", name, code::join(std::vector<std::string>(params.size(), "_"), ", "))
+                               : std::format("def {}({}), do: Runtime.missing([{}])\n", name, code::join(given, ", "), code::join(places, ", "));
+        }
+        out += std::format("def {}({}) do\n{}\nend\n{}\n", name, code::join(params, ", "), code::indent(text.empty() ? ":ok" : text), otherwise);
         if (auto wrapper = decl.wrapper_function(); wrapper && !is_nil(*wrapper)) {
             return emit_function(ctx, *wrapper, out);
         }
@@ -844,6 +888,11 @@ DEFINE_VISITOR(entry_before) {
             return Result(std::string(ctx.identifier(from_weak(*id))));
         }
         MAYBE(base, member_base(ctx, ctx.base, ctx.member));
+        MAYBE(base_type, effective_type(ctx, ctx.base));
+        if (ctx.is(ebm::TypeKind::STRUCT, base_type)) {
+            MAYBE(there, struct_there(ctx, ctx.base, std::move(base)));
+            base = std::move(there);
+        }
         return Result(std::format("{}.{}", base, ctx.identifier(from_weak(*id))));
     };
     config.call_custom = [](Context_Expression_CALL& ctx) -> expected<Result> {

@@ -224,6 +224,16 @@ defmodule @M@.Runtime do
   def unwrap(nil), do: fail(:invalid, "the value is not set")
   def unwrap(v), do: v
 
+  # A struct that is used: nil is what a struct written as %Format{} has in the place of another one
+  def there(v, _) when is_map(v), do: v
+  def there(_, path), do: fail(:value, path, "the value is not set")
+
+  # Which of the structs is not there: the keys from a parameter of the function to each, and its path
+  def missing(structs) do
+    {_, _, path} = Enum.find(structs, {nil, [], ""}, fn {v, keys, _} -> not is_map(Enum.reduce(keys, v, &(is_map(&2) && Map.get(&2, &1)))) end)
+    fail(:value, path, "the value is not set")
+  end
+
   # An integer that is written has to fit in its field
   def check_uint(v, bits, _) when is_integer(v) and v >= 0 and v < Bitwise.bsl(1, bits), do: :ok
   def check_uint(v, bits, path), do: out_of_bits(v, bits, path)

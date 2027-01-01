@@ -57,6 +57,16 @@ CASES = [
     ("Probe.TailRun.decode(<<7, 0>>)", "short_input", "TailRun.body: Input is too short for the fields after the array", 0, 1),
     ("Probe.TailRun.decode(<<7, 0, 7>>)", "ok", ""),
     ("Probe.TailRange.decode(<<1, 7, 7>>)", "invalid", "Tail.body: Input is too short for the fields after the array", 1, None),
+    # a struct that is not there: in a field, in a field of it, in an array, in an arm
+    ("Probe.Nested.encode(%Probe.Nested{})", "value", "Nested.deep: the value is not set"),
+    ("Probe.Nested.encode(%{Probe.Nested.new() | head: nil})", "value", "Nested.head: the value is not set"),
+    ("Probe.Nested.encode(%{Probe.Nested.new() | deep: %Probe.Deep{}})", "value", "Deep.inner: the value is not set"),
+    ("Probe.Nested.encode(%{Probe.Nested.new() | list: [Probe.Inner.new(), nil]})", "value", "Nested.list: the value is not set"),
+    ("Probe.Nested.encode(Probe.Nested.set_part(%{Probe.Nested.new() | head: %Probe.Inner{x: 2}}, nil))", "value", "Nested.part: the value is not set"),
+    ("Probe.Nested.encode(Probe.Nested.new())", "ok", ""),
+    ("raised.(fn -> Probe.Nested.set_body(%Probe.Nested{}, \"a\") end)", "value", "Nested.deep: the value is not set"),
+    ("raised.(fn -> Probe.Nested.total(%Probe.Nested{head: %Probe.Inner{}}) end)", "value", "Nested.deep: the value is not set"),
+    ("if(Probe.Nested.body(%Probe.Nested{}) == nil, do: :ok)", "ok", ""),
     ("Probe.U1f385u30b5u30f3u30bf.decode(<<1, 2, 3, 4>>)", "ok", ""),
     ("Probe.U1f385u30b5u30f3u30bf.decode(<<1, 2, 5, 4>>)", "invalid", "🎅サンタ.decode: check failed: 合計() != 9"),
 ]
@@ -74,6 +84,7 @@ def main() -> int:
             sp.run([WORK_DIR / "tool" / "ebmgen", "-i", WORK_DIR / source, "-o", work / "a.ebm"], check=True, capture_output=True)
             (work / f"{name}.ex").write_bytes(sp.run([WORK_DIR / "tool" / "ebm2elixir", "-i", work / "a.ebm", "--module-name", name], check=True, capture_output=True).stdout)
         lines = ["show = fn", "  {:error, e} -> IO.puts(\"CASE #{e.kind} #{inspect(e.offset)} #{inspect(e.needed)} #{e.message}\")", "  _ -> IO.puts(\"CASE ok\")", "end"]
+        lines += ["raised = fn f -> try do f.() rescue e in Probe.Error -> {:error, e} end end"]
         (work / "main.exs").write_text("\n".join(lines + [f"show.({e})" for e, *_ in CASES]) + "\n")
         sp.run(["elixirc", "--warnings-as-errors", *[f"{name}.ex" for name in SOURCES]], check=True, cwd=work)
         r = sp.run(["elixir", "main.exs"], cwd=work, capture_output=True, text=True)

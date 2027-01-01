@@ -376,6 +376,10 @@ foreach(backend nast2go nast2ts)
                      ${NAST_DIR}/testdata/generics)
 endforeach()
 
+# 文の終わり (`return  # comment` など)。src2json の test と同じ script を、こちらの parser で流す。
+add_test(NAME nast_statement_end
+         COMMAND Python3::Interpreter ${NAST_DIR}/../../test/core/statement_end_test.py $<TARGET_FILE:nast_dump>)
+
 # 言語内テストを、test を知らない経路で流せる形へ包む道具。
 add_test(NAME nast_wrap_tests
          COMMAND Python3::Interpreter ${NAST_DIR}/test/wrap_tests_test.py $<TARGET_FILE:nast_wrap_tests>

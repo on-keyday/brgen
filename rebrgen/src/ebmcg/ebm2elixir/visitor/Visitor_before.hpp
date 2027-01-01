@@ -37,6 +37,10 @@ std::string current_module;
 std::string fail_kind = ":invalid";
 // the path of the function that is written, for an error that no field names (ADR 0074)
 std::string function_path;
+// the parameters that hold a struct, with its type: the pattern of each checks the structs in it that are used
+std::vector<std::pair<std::string, ebm::StatementRef>> struct_params;
+// other structs (in an array or in an arm) are checked where they are used; not in a decode, which makes them
+bool checks_structs = false;
 ebm::TypeRef return_type;
 // the modules that are written already
 std::unordered_set<std::uint64_t> written_modules;

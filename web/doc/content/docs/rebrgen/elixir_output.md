@@ -93,6 +93,9 @@ format Message:
 
 `decode` と `encode` は値で返す。getter、`set_`、.bgn の `fn` を直接呼んだ時の失敗は、同じ struct の例外になる。
 
+値を作る時は `Message.new()` から始める。`%Message{}` と書くと、中の struct の field は `nil` になる (module どうしが compile の時に待ち合わないため)。
+`nil` のまま `encode` すると `:value` の error になり、`path` がその field を指す (`"Message.header: the value is not set"`)。`set_` と `fn` は同じ内容の例外、getter は `nil`。
+
 ## 続きを待つ (TCP の stream)
 
 `:short_input` の時は、byte を捨てずに取っておき、届いた分を後ろに足して、もう一度 decode する。

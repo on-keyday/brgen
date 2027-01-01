@@ -336,6 +336,51 @@ jobs:
           cd rebrgen
           python test/kaitai_decode/run.py
 
+  # The programs of rebrgen/sample_app, on the code that the generators of this commit write.
+  # An app brings a ci.sh that generates, builds and tests it in about a minute, without the network.
+  apps:
+    name: apps (${{ matrix.app.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          - name: respd
+            deps: ebm2elixir
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Install libc++-dev and libc++abi-dev
+        run: sudo apt-get update && sudo apt-get install libc++-dev libc++abi-dev -y
+      - name: Install mise
+        uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
+        with:
+          install: false
+      - name: Download rebrgen tool
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: rebrgen-native-tool
+          path: rebrgen/tool
+      - name: Download brgen tool
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: brgen-linux-llvm
+          path: .
+      - name: Install runner deps
+        working-directory: rebrgen
+        env:
+          DEPS: ${{ matrix.app.deps }}
+        run: python script/setup_check_deps.py $DEPS
+      - name: Test
+        env:
+          APP: ${{ matrix.app.name }}
+        run: |
+          chmod -R +x tool/ rebrgen/tool/
+          export LD_LIBRARY_PATH=$(pwd)/tool:$(pwd)/rebrgen/tool:$LD_LIBRARY_PATH
+          cp ./tool/libs2j.so ./rebrgen/tool/libs2j.so
+          bash rebrgen/sample_app/$APP/ci.sh
+
   unictest-merge:
     needs: unictest-shard
     runs-on: ubuntu-latest
