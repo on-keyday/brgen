@@ -103,6 +103,14 @@ DEFINE_VISITOR(entry_before) {
         // not a seq: a field default of a seq is broken in Nim 2.4.4 (a seq of such objects
         // crashes when it is copied), and the length is a part of the type
         MAYBE(elem, ctx.visit(ctx.element_type));
+        // a large one is on the stack where it is a variable (or in one): say so once
+        if (ctx.config().large_array_warned.insert(get_id(ctx.item_id)).second) {
+            auto bytes = nim_array_bytes(ctx, ctx.item_id);
+            if (bytes > 65536) {
+                futils::wrap::cerr_wrap() << "ebm2nim: warning: a fixed length array of " << bytes << " bytes (array[" << ctx.length.value() << ", " << elem.to_string()
+                                          << "]) is a value in Nim: a variable that holds it is on the stack, where 1 MiB can overflow the stack of a thread\n";
+            }
+        }
         return CODE("array[", std::to_string(ctx.length.value()), ", ", elem.to_writer(), "]");
     };
     config.vector_type_wrapper = [](Context_Type_VECTOR& ctx) -> expected<Result> {

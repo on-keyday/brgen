@@ -340,6 +340,50 @@ namespace CODEGEN_NAMESPACE {
     template <typename Ctx>
     expected<std::string> nim_place(Ctx& ctx, const ebm::ExpressionRef& target);
 
+    // The bytes that a value of the type takes in Nim, about (0 where it is not known: a seq, a ref,
+    // a format of a dynamic size)
+    template <typename Ctx>
+    std::uint64_t nim_array_bytes(Ctx& ctx, const ebm::TypeRef& type_ref) {
+        auto type = ctx.get(type_ref);
+        if (!type) {
+            return 0;
+        }
+        switch (type->body.kind) {
+            case ebm::TypeKind::INT:
+            case ebm::TypeKind::UINT:
+            case ebm::TypeKind::FLOAT: {
+                auto size = type->body.size();
+                return size ? std::max<std::uint64_t>(1, (size->value() + 7) / 8) : 8;
+            }
+            case ebm::TypeKind::BOOL:
+                return 1;
+            case ebm::TypeKind::ARRAY: {
+                auto length = type->body.length();
+                auto elem = type->body.element_type();
+                return length && elem ? length->value() * nim_array_bytes(ctx, *elem) : 0;
+            }
+            case ebm::TypeKind::STRUCT: {
+                auto id = type->body.id();
+                if (!id) {
+                    return 0;
+                }
+                auto decl = ctx.template get_field<"struct_decl">(from_weak(*id));
+                if (!decl) {
+                    return 0;
+                }
+                auto size = decl->size();
+                if (size && size->unit == ebm::SizeUnit::BYTE_FIXED) {
+                    if (auto v = size->size()) {
+                        return v->value();
+                    }
+                }
+                return 0;
+            }
+            default:
+                return 0;
+        }
+    }
+
     // A fixed length array is an `array[N, T]`: a value that may be a seq (what is read, a vector,
     // a mapped array) is made one with the number of elements checked
     template <typename Ctx>

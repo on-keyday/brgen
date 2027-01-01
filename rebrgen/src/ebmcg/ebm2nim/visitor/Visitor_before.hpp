@@ -39,3 +39,5 @@ bool getter_var_failed = false;
 std::string getter_var_type;
 // the recursive formats whose value is being made: one inside of itself is made empty
 std::set<std::uint64_t> making_default;
+// the fixed length arrays whose size was looked at (a large one is warned about)
+std::set<std::uint64_t> large_array_warned;

@@ -174,6 +174,17 @@ namespace CODEGEN_NAMESPACE {
                 return i;
             }
         }
+        // a member that is a group of integers kept in a common one (u8 | u16 as u32)
+        for (size_t i = 0; i < ms.size(); i++) {
+            MAYBE(t, ctx.get(ms[i]));
+            if (auto vd = t.body.variant_desc(); vd && t.body.kind == ebm::TypeKind::VARIANT && !is_nil(vd->common_type)) {
+                for (auto& inner : vd->members.container) {
+                    if (get_id(inner) == get_id(member)) {
+                        return i;
+                    }
+                }
+            }
+        }
         // the same format by another type reference
         MAYBE(m, ctx.get(member));
         if (auto id = m.body.id()) {
@@ -196,7 +207,12 @@ namespace CODEGEN_NAMESPACE {
         if (m.body.kind == ebm::TypeKind::UINT || m.body.kind == ebm::TypeKind::INT) {
             for (int pass_ = 0; pass_ < 2; pass_++) {
                 for (size_t i = 0; i < ms.size(); i++) {
-                    MAYBE(t, ctx.get(ms[i]));
+                    MAYBE(t0, ctx.get(ms[i]));
+                    ebm::TypeRef t_ref = ms[i];
+                    if (auto vd = t0.body.variant_desc(); vd && t0.body.kind == ebm::TypeKind::VARIANT && !is_nil(vd->common_type)) {
+                        t_ref = vd->common_type;
+                    }
+                    MAYBE(t, ctx.get(t_ref));
                     if ((t.body.kind == m.body.kind || (pass_ == 1 && (t.body.kind == ebm::TypeKind::UINT || t.body.kind == ebm::TypeKind::INT))) &&
                         t.body.size() && m.body.size() && t.body.size()->value() >= m.body.size()->value()) {
                         return i;
