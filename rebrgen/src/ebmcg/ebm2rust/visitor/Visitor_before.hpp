@@ -24,6 +24,9 @@ std::map<std::uint64_t, bool> recursive_mutable_contexts;  // recursive struct f
 // offset 変数名は `<io>_off` で io 名から機械的に導出する (ebm2rust::offset_var helper 参照)。
 bool in_direct_decode = false;
 
+// The fields of a fixed size that another field is read from (`input = data`, ADR 0070)
+std::optional<std::unordered_set<std::uint64_t>> fixed_range_sources;
+
 // BrgenPeekReader is used, and by a function that takes BufRead, and by one that takes Seek
 bool needs_peek_reader = false;
 // getter / setter of a field of a bit group wider than 64 bits → the field

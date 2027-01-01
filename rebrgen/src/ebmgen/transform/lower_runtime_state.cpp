@@ -1,4 +1,5 @@
 /*license*/
+#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -28,6 +29,8 @@ namespace ebmgen {
     //   4. create public wrappers for gated functions lacking one (signature keep)
     //   5. patch call sites: pass the companion down (INOUT), wrappers seed a local
     //   6. lower GET_STREAM_OFFSET: lowered_expr = MEMBER_ACCESS(runtime_state, offset|bit_offset)
+    //   7. `input = data` (ADR 0070): the bytes of another field are an input of their own. The
+    //      position starts at 0 in them, and is the one from before again after them
     //
     // If some subrange has an offset (ADR 0061), the struct also has `whole_input`: the input from
     // where the public decode was called. The wrapper sets it, and the generators read the
@@ -278,6 +281,11 @@ namespace ebmgen {
         };
         std::vector<CallPatch> call_patches;
         std::vector<OffsetPatch> offset_patches;
+        struct OwnInputPatch {
+            ebm::StatementRef range;
+            ebm::StatementRef enclosing_fn;
+        };
+        std::vector<OwnInputPatch> own_input_patches;
         std::unordered_map<std::uint64_t, std::uint64_t> seen_exprs;  // expr id -> enclosing fn id
 
         visitor::BaseVisitor visitor{to_mapping_table(tctx)};
@@ -346,6 +354,9 @@ namespace ebmgen {
                     return traverse_children<void>(self, vctx);
                 })
                 .on([&](auto&& self, visitor::Context_Statement_SUB_BYTE_RANGE& vctx) -> expected<void> {
+                    if (vctx.sub_byte_range.range_type == ebm::SubByteRangeType::expression && fn_to_param.contains(get_id(current_fn))) {
+                        own_input_patches.push_back({vctx.item_id, current_fn});
+                    }
                     const bool at_offset = vctx.sub_byte_range.range_type == ebm::SubByteRangeType::seek_bytes;
                     offset_depth += at_offset;
                     auto result = traverse_children<void>(self, vctx);
@@ -495,7 +506,54 @@ namespace ebmgen {
             offset_expr.body.lowered_expr(ebm::LoweredExpressionRef{member_access});
         }
 
-        // --- 7. fail-loud invariant check over the flat expression table:
+        // --- 7. the bytes of another field have positions of their own ---
+        // around the range and not in it: what the range holds keeps its form
+        // (find_whole_subrange_check)
+        for (auto& patch : own_input_patches) {
+            MAYBE(rs_expr, companion_expr_of(patch.enclosing_fn));
+            EBMU_INT_LITERAL(zero, 0);
+            MAYBE(zero_expr, ctx.repository().get_expression(zero));
+            EBM_CAST(zero_count, counter_type, zero_expr.body.type, zero);
+            std::vector<ebm::StatementRef> around;
+            std::vector<ebm::StatementRef> restores;
+            for (auto& field_ref : {offset_field_ref, bit_offset_field_ref}) {
+                if (is_nil(field_ref)) {
+                    continue;
+                }
+                EBM_IDENTIFIER(field_expr, field_ref, counter_type);
+                EBM_MEMBER_ACCESS(position, counter_type, rs_expr, field_expr);
+                EBM_DEFINE_ANONYMOUS_VARIABLE(outside, counter_type, position);
+                around.push_back(outside_def);
+                EBM_ASSIGNMENT(start, position, zero_count);
+                around.push_back(start);
+                EBM_ASSIGNMENT(restore, position, outside);
+                restores.push_back(restore);
+            }
+            around.push_back(patch.range);
+            around.insert(around.end(), restores.begin(), restores.end());
+            bool placed = false;
+            for (auto& stmt : tctx.statement_repository().get_all()) {
+                auto* block = stmt.body.block();
+                if (!block) {
+                    continue;
+                }
+                auto& children = block->container;
+                auto at = std::find_if(children.begin(), children.end(), [&](auto& child) { return get_id(child) == get_id(patch.range); });
+                if (at == children.end()) {
+                    continue;
+                }
+                at = children.erase(at);
+                children.insert(at, around.begin(), around.end());
+                MAYBE(new_len, varint(children.size()));
+                block->len = new_len;
+                placed = true;
+            }
+            if (!placed) {
+                return unexpect_error("lower_runtime_state: the range {} of `input = <bytes>` is not in a block", get_id(patch.range));
+            }
+        }
+
+        // --- 8. fail-loud invariant check over the flat expression table:
         //        every call to a gated function must carry the companion argument,
         //        and every GET_STREAM_OFFSET must have been lowered. This catches
         //        containers the structural traversal above failed to reach.

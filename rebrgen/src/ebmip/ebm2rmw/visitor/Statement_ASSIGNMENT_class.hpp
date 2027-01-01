@@ -25,6 +25,9 @@ DEFINE_VISITOR(Statement_ASSIGNMENT) {
     if (whole_input_init(ctx, ctx.target, ctx.value)) {
         return {};  // the interpreter has the whole input itself
     }
+    if (is_runtime_position(ctx, ctx.target)) {
+        return {};  // the interpreter counts the position itself (PUSH_SUB_INPUT, PUSH_SUB_OUTPUT)
+    }
     /*here to write the hook*/
     auto current_lvalue = ctx.config().is_lvalue;
     ctx.config().is_lvalue = false;

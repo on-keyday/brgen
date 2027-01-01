@@ -18530,6 +18530,78 @@
         "hex": true
     },
     {
+        "name": "input_from_bytes_offset_after",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes_offset/after.dat",
+        "format_name": "OffsetAfterBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes_offset.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_offset_after_long",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes_offset/after_long.dat",
+        "format_name": "OffsetAfterBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes_offset.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_offset_inside",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes_offset/inside.dat",
+        "format_name": "OffsetInsideBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes_offset.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_offset_nested",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes_offset/nested.dat",
+        "format_name": "OffsetNestedBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes_offset.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_offset_branch",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes_offset/branch.dat",
+        "format_name": "OffsetBranchBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes_offset.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_offset_branch_none",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes_offset/branch_none.dat",
+        "format_name": "OffsetBranchBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes_offset.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_offset_branch_other",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes_offset/branch_other.dat",
+        "format_name": "OffsetBranchBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes_offset.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_offset_align",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes_offset/align.dat",
+        "format_name": "OffsetAlignBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes_offset.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "input_from_bytes_offset_long",
+        "binary": "$WORK_DIR/test/binary_data/input_from_bytes_offset/long.dat",
+        "format_name": "OffsetLongBytes",
+        "source": "$WORK_DIR/src/test/input_from_bytes_offset.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
         "name": "elf_entries_little64_gnu",
         "binary": "$WORK_DIR/test/binary_data/elf_entries/little64_gnu.dat",
         "format_name": "ElfEntries",

@@ -314,6 +314,7 @@ namespace ebm2rmw {
         size_t saved_output_len;
         size_t expected_length;
         std::string_view str_repr;
+        size_t saved_output_base = 0;  // for the bytes of `input = data`, which have positions of their own
     };
 
     struct RuntimeEnv {
@@ -321,6 +322,7 @@ namespace ebm2rmw {
         size_t input_pos = 0;
         size_t input_base = 0;  // where input starts in the whole input: not 0 in a subrange
         std::vector<std::uint8_t> output_buf;
+        size_t output_base = 0;  // where position 0 of the output is
         std::vector<SubInputContext> sub_input_stack;
         std::vector<SubOutputContext> sub_output_stack;
         std::vector<std::vector<std::uint8_t>> state_buffers;
@@ -644,6 +646,7 @@ namespace ebm2rmw {
                 return ebmgen::unexpect_error("no decoded self available for encode (decode must run first)");
             }
             output_buf.clear();
+            output_base = 0;
             output_buf.reserve(decoded_self_bytes.size());
             is_encoding = true;
             size_t ip = 0;
@@ -1066,7 +1069,8 @@ namespace ebm2rmw {
                     }
                     case ebm::OpCode::PUSH_SUB_OUTPUT: {
                         if (instr.scratch & from_bytes_flag) {
-                            sub_output_stack.push_back({output_buf.size(), 0, instr.str_repr});
+                            sub_output_stack.push_back({output_buf.size(), 0, instr.str_repr, output_base});
+                            output_base = output_buf.size();
                             break;
                         }
                         if (stack.empty()) {
@@ -1105,6 +1109,7 @@ namespace ebm2rmw {
                             }
                             std::copy(output_buf.begin() + saved.saved_output_len, output_buf.end(), byte_array.begin());
                             output_buf.resize(saved.saved_output_len);
+                            output_base = saved.saved_output_base;
                             break;
                         }
                         size_t written = output_buf.size() - saved.saved_output_len;
@@ -1361,7 +1366,7 @@ namespace ebm2rmw {
                         break;
                     }
                     case ebm::OpCode::GET_OFFSET: {
-                        stack_push(Value{static_cast<std::uint64_t>(is_encoding ? output_buf.size() : input_base + input_pos)});
+                        stack_push(Value{static_cast<std::uint64_t>(is_encoding ? output_buf.size() - output_base : input_base + input_pos)});
                         break;
                     }
                     case ebm::OpCode::READ_BYTE: {

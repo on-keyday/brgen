@@ -1625,9 +1625,16 @@ DEFINE_VISITOR(entry_before) {
             else {
                 // the length of x is known only after it is written: a DataView out of its end
                 // throws RangeError, and the write is tried again with twice the room
+                const bool has_position = has_absolute_offset(sctx, sctx.sub_byte_range.io_ref);
+                if (has_position) {
+                    w.writeln("const _sub_start = runtime_state.offset;");
+                }
                 w.writeln("for (let _sub_size = 16; ; _sub_size *= 2) {");
                 {
                     auto s2 = w.indent_scope();
+                    if (has_position) {
+                        w.writeln("runtime_state.offset = _sub_start;  // a try before this one moved it");
+                    }
                     w.writeln("const ", io_, " = { view: new DataView(new ArrayBuffer(_sub_size)), offset: 0 };");
                     w.writeln("try {");
                     {

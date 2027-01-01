@@ -1484,6 +1484,10 @@ DEFINE_VISITOR(entry_before) {
             }
             else {
                 if (direct) {
+                    if (auto slice = ebm2rust::fixed_source_slice(ctx, ctx.read_data.target)) {
+                        // what is read from these bytes later borrows from the input, not from the array: remember where they are
+                        w.writeln("let ", *slice, "_at = ", off_ref, ";");
+                    }
                     w.writeln("{");
                     w.writeln("let _n = ", target.to_writer(), ".len();");
                     emit_direct_bounds_check("_n");

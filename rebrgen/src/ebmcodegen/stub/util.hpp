@@ -881,6 +881,21 @@ namespace ebmcodegen::util {
         return name && parent_name && name->body.data == "whole_input" && parent_name->body.data == "RuntimeState";
     }
 
+    // `runtime_state.offset` or `runtime_state.bit_offset`
+    bool is_runtime_position(auto&& ctx, ebm::ExpressionRef ref) {
+        const ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+        auto access = mapping.get_expression(ref);
+        auto member = access && access->body.kind == ebm::ExpressionKind::MEMBER_ACCESS ? mapping.get_expression(*access->body.member()) : nullptr;
+        if (!member || member->body.kind != ebm::ExpressionKind::IDENTIFIER) {
+            return false;
+        }
+        const auto field = from_weak(*member->body.id());
+        auto decl = ctx.template get_field<"field_decl">(field);
+        auto parent = decl ? ctx.template get_field<"struct_decl">(from_weak(decl->parent_struct)) : nullptr;
+        auto parent_name = parent ? ctx.get(parent->name) : nullptr;
+        return parent_name && parent_name->body.data == "RuntimeState" && !is_whole_input_field(ctx, field);
+    }
+
     struct WholeInputInit {
         ebm::ExpressionRef runtime_state;
         ebm::StatementRef io;

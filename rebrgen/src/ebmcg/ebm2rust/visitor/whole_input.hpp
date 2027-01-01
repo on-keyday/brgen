@@ -4,6 +4,35 @@
 #include "ebmcodegen/stub/util.hpp"
 
 namespace ebm2rust {
+    // A name for the bytes of `target` in the input, if it is an array of a fixed size that another
+    // field is read from (`x :T(input = data)`, ADR 0070): such an array is a copy, and x can borrow
+    // only from the input.
+    std::optional<std::string> fixed_source_slice(auto&& ctx, ebm::ExpressionRef target) {
+        auto field = ctx.template get_field<"member.body.id">(target);
+        if (!field) {
+            return std::nullopt;
+        }
+        auto& sources = ctx.config().fixed_range_sources;
+        if (!sources) {
+            sources.emplace();
+            for (auto& stmt : ctx.module().module().statements) {
+                auto range = stmt.body.sub_byte_range();
+                if (!range || range->range_type != ebm::SubByteRangeType::expression || range->stream_type != ebm::StreamType::INPUT) {
+                    continue;
+                }
+                auto kind = ctx.template get_field<"body.type.body.kind">(*range->expression());
+                auto source = ctx.template get_field<"member.body.id">(*range->expression());
+                if (kind && *kind == ebm::TypeKind::ARRAY && source) {
+                    sources->insert(get_id(*source));
+                }
+            }
+        }
+        if (!sources->contains(get_id(*field))) {
+            return std::nullopt;
+        }
+        return std::format("tmp{}_bytes", get_id(*field));
+    }
+
     // The input as a subrange with an offset needs it (ADR 0061): a slice for the *_direct functions,
     // and what was read so far for the functions that take a reader.
 

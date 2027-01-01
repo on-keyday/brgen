@@ -30,6 +30,9 @@
 DEFINE_VISITOR(Statement_VARIABLE_DECL) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
+    if (!is_nil(ctx.var_decl.initial_value) && is_runtime_position(ctx, ctx.var_decl.initial_value)) {
+        return {};  // kept only to set the position again, which the interpreter does itself
+    }
     MAYBE(initial_value, ctx.visit(ctx.var_decl.initial_value));
     auto identifier = ctx.identifier();
     auto kind = ctx.get_kind(ctx.var_decl.var_type);
