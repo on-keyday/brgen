@@ -207,11 +207,12 @@ jobs:
             tests: |
               large_array/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go,elixir,ocaml,nim,d,odin,julia
               array_copy/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go,elixir,ocaml,nim,d,odin,julia
+              eval_order/run.py -l ts,java,scala,csharp,dart,kotlin,lua,python,ruby,php,swift,go,elixir,ocaml,nim,d,odin,julia
           - name: array_copy
-            deps: ebm2cpp ebm2rust ebm2zig ebm2llvm ebm2ada
+            deps: ebm2c ebm2cpp ebm2rust ebm2zig ebm2llvm ebm2ada
             tests: |
               array_copy/run.py -l cpp,rust,rust-zero-copy,zig,llvm,rmw,ada
-              eval_order/run.py -l ada
+              eval_order/run.py -l c,cpp,rust,rust-zero-copy,zig,llvm,rmw,ada
           - name: cross_language
             deps: ebm2go ebm2python ebm2ts ebm2cpp
             tests: |

@@ -355,6 +355,12 @@ namespace ebmgen {
         // functions whose call can fail, with the reason
         std::unordered_map<const ast::Function*, std::string> failing_functions;
         bool current_function_can_fail = false;
+        // functions whose call changes something that the caller can see
+        std::unordered_set<const ast::Function*> changing_functions;
+        std::unordered_set<const ast::Node*> function_parameters;
+        bool in_order = false;
+        // the index of a place that is evaluated already -> its variable
+        std::unordered_map<const ast::Expr*, ebm::ExpressionRef> settled_indices;
         const ast::Call* statement_call = nullptr;
         std::shared_ptr<ast::Expr> union_read;
         const ast::Expr* assign_target = nullptr;
@@ -876,6 +882,54 @@ namespace ebmgen {
             failing_functions[fn] = std::move(reason);
         }
 
+        void add_function_parameter(const ast::Node* field) {
+            function_parameters.insert(field);
+        }
+
+        bool is_function_parameter(const ast::Node* field) const {
+            return function_parameters.contains(field);
+        }
+
+        void set_changing_function(const ast::Function* fn) {
+            changing_functions.insert(fn);
+        }
+
+        bool has_changing_functions() const {
+            return !changing_functions.empty();
+        }
+
+        bool is_changing_function(const ast::Function* fn) const {
+            return changing_functions.contains(fn);
+        }
+
+        // The expression is taken apart: each call in it that changes something is moved in front of
+        // the statement
+        [[nodiscard]] auto set_in_order(bool value) {
+            auto old = in_order;
+            in_order = value;
+            return futils::helper::defer([this, old]() {
+                in_order = old;
+            });
+        }
+
+        bool is_in_order() const {
+            return in_order;
+        }
+
+        void set_settled_index(const ast::Expr* index, std::optional<ebm::ExpressionRef> value) {
+            if (value) {
+                settled_indices[index] = *value;
+            }
+            else {
+                settled_indices.erase(index);
+            }
+        }
+
+        std::optional<ebm::ExpressionRef> get_settled_index(const ast::Expr* index) const {
+            auto it = settled_indices.find(index);
+            return it == settled_indices.end() ? std::nullopt : std::optional(it->second);
+        }
+
         bool has_failing_functions() const {
             return !failing_functions.empty();
         }
@@ -1231,6 +1285,49 @@ namespace ebmgen {
     expected<void> hoist_failing_call(ConverterContext& ctx, const std::shared_ptr<ast::Call>& node, const std::shared_ptr<ast::Function>& fn, ebm::ExpressionBody& body);
     // a variable that has the value, defined in front of the statement
     expected<ebm::ExpressionRef> hoist_value(ConverterContext& ctx, ebm::ExpressionRef value);
+    // convert/expression.cpp
+    std::shared_ptr<ast::Expr> strip_paren(std::shared_ptr<ast::Expr> e);
+    // `=`, `+=` and the like, and not `:=`
+    bool is_reassignment(ast::BinaryOp op);
+
+    // convert/evaluation_order.cpp
+
+    // marks the functions whose call changes something that the caller can see
+    void find_changing_functions(ConverterContext& ctx, const std::shared_ptr<ast::Node>& root);
+    // a call of such a function
+    bool is_changing_call(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node);
+    bool has_changing_call(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node);
+    // Whether the operands have such a call and another part that it could change.
+    // reads_object: what the operands belong to reads the object that they are in
+    bool needs_order(ConverterContext& ctx, const std::vector<std::shared_ptr<ast::Expr>>& operands, bool reads_object = false);
+    // The value of node, in a variable if an operand after it changes something
+    expected<ebm::ExpressionRef> keep_before(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& node, ebm::ExpressionRef value, bool changing_after);
+
+    // Indices that are evaluated before the place that they are in is converted
+    struct SettledIndices {
+       private:
+        ConverterState& state;
+        std::vector<const ast::Expr*> indices;
+
+       public:
+        explicit SettledIndices(ConverterState& state)
+            : state(state) {}
+        SettledIndices(const SettledIndices&) = delete;
+
+        void add(const ast::Expr* index, ebm::ExpressionRef value) {
+            state.set_settled_index(index, value);
+            indices.push_back(index);
+        }
+
+        ~SettledIndices() {
+            for (auto index : indices) {
+                state.set_settled_index(index, std::nullopt);
+            }
+        }
+    };
+    // `a[i].b[j]` stays a place, with a variable for each index that can change or changes something
+    expected<void> settle_place(ConverterContext& ctx, std::shared_ptr<ast::Expr> place, SettledIndices& settled);
+
     // `f(x)` as a statement, if f can fail; false: it is something else, and body is not changed
     expected<bool> convert_failing_call_statement(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& node, ebm::StatementBody& body);
 

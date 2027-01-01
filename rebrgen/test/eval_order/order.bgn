@@ -252,3 +252,88 @@ format ObjectOfCall:
         return r
     a :u8
     a == f()
+
+# an assignment: the index of the target, and then the value. The index of += is evaluated once
+format Store:
+    c :u8
+    d :[4]u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        d[c] = bump() * 10
+        d[bump()] = c
+        d[bump() - 4] += 5
+        r := d[0] + d[1] * 2 + d[2] * 3 + d[3] * 4 + c
+        c = 1
+        d[0] = 1
+        d[1] = 1
+        d[3] = 1
+        return r
+    a :u8
+    a == f()
+
+# the calls are in a side of ?: and in the right side of &&, and a value is to the left of them
+format OneSide:
+    c :u8
+    z :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        r := c + (z == 0 ? bump() : 50) * 10 + c
+        s := c + (z == 1 ? bump() : 5) * 10 + c
+        b := c == 2 && bump() == 3 && c == 3
+        n := b ? r + s : 200
+        c = 1
+        return n
+    a :u8
+    a == f()
+
+# the target is the field that the call changes
+format StoreResult:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c * 10
+    fn f() -> u8:
+        c = 1
+        c = bump()
+        r := c
+        c += bump()
+        r = r + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+# a method of an element, and the index is a call
+format CallOnElement:
+    c :u8
+    xs :[3]Counter
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 0
+        r := xs[bump()].bump() * 10 + xs[c].c
+        s := xs[c].reset(5)
+        c = 1
+        return r + s
+    a :u8
+    a == f()
+
+# Not for C: a function of C cannot return an array (run.py cuts the file here)
+format StoreArray:
+    d :[2]u8
+    fn swap() -> [2]u8:
+        r := d
+        d[0] = 9
+        return r
+    fn f() -> u8:
+        d = swap()
+        return d[0] * 10 + d[1]
+    a :u8
+    a == f()

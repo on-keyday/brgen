@@ -23,6 +23,12 @@
 #include <type_traits>
 
 namespace ebmgen {
+    bool is_reassignment(ast::BinaryOp op) {
+        return op == ast::BinaryOp::assign ||
+               (op != ast::BinaryOp::define_assign && op != ast::BinaryOp::const_assign && op != ast::BinaryOp::comma &&
+                ast::BinaryOp::define_assign <= op && op <= ast::BinaryOp::append_assign);
+    }
+
     namespace {
         // Whether `define` is a variable local to a format (as opposed to a
         // program-level constant, which every function can refer to).
@@ -37,12 +43,6 @@ namespace ebmgen {
                 }
             }
             return false;
-        }
-
-        bool is_reassignment(ast::BinaryOp op) {
-            return op == ast::BinaryOp::assign ||
-                   (op != ast::BinaryOp::define_assign && op != ast::BinaryOp::const_assign &&
-                    ast::BinaryOp::define_assign <= op && op <= ast::BinaryOp::append_assign);
         }
 
         // Whether the variable defined by `define` (`name := ...`) is assigned again
@@ -984,6 +984,9 @@ namespace ebmgen {
         if (auto field = ctx.state().get_union_store_field(node.get())) {
             return *field;
         }
+        if (auto index = ctx.state().get_settled_index(node.get())) {
+            return *index;
+        }
         if (auto constant = ast::tool::imported_constant(node)) {
             return convert_expr(constant);
         }
@@ -1519,14 +1522,18 @@ namespace ebmgen {
             body.bool_value(*result ? 1 : 0);
             return {};
         }
+        const bool is_logical = node->op == ast::BinaryOp::logical_and || node->op == ast::BinaryOp::logical_or;
+        const auto _order = ctx.state().set_in_order(ctx.state().is_in_order() || (!is_logical && needs_order(ctx, {node->left, node->right})));
         EBMA_CONVERT_EXPRESSION(left_ref, node->left);
         ebm::ExpressionRef right_ref;
-        if (node->op == ast::BinaryOp::logical_and || node->op == ast::BinaryOp::logical_or) {
+        if (is_logical) {
             // the right side is evaluated only when the left side is true (&&) or false (||)
             MAYBE(r, convert_conditional_operand(ctx, node->left, left_ref, node->right, node->op == ast::BinaryOp::logical_and));
             right_ref = r;
         }
         else {
+            MAYBE(kept, keep_before(ctx, node->left, left_ref, has_changing_call(ctx, node->right)));
+            left_ref = kept;
             EBMA_CONVERT_EXPRESSION(r, node->right);
             right_ref = r;
         }
@@ -1661,6 +1668,11 @@ namespace ebmgen {
 
     expected<void> ExpressionConverter::convert_expr_impl(const std::shared_ptr<ast::Index>& node, ebm::ExpressionBody& body) {
         body.kind = ebm::ExpressionKind::INDEX_ACCESS;
+        const auto _order = ctx.state().set_in_order(ctx.state().is_in_order() || needs_order(ctx, {node->expr, node->index}));
+        SettledIndices settled(ctx.state());
+        if (has_changing_call(ctx, node->index)) {
+            MAYBE_VOID(ok, settle_place(ctx, node->expr, settled));
+        }
         EBMA_CONVERT_EXPRESSION(base_ref, node->expr);
         EBMA_CONVERT_EXPRESSION(index_ref, node->index);
         body.base(base_ref);
@@ -2021,6 +2033,12 @@ namespace ebmgen {
         }
         EBMA_CONVERT_STATEMENT(conditional_stmt_ref, node);
         body.conditional_stmt(conditional_stmt_ref);
+        if (ctx.state().is_in_order() && ctx.state().can_hoist() && has_changing_call(ctx, node)) {
+            EBMA_ADD_EXPR(value, ebm::ExpressionBody(body));
+            MAYBE(variable, hoist_value(ctx, value));
+            MAYBE(variable_expr, ctx.repository().get_expression(variable));
+            body = variable_expr.body;
+        }
 
         return {};
     }
@@ -2633,12 +2651,28 @@ namespace ebmgen {
     expected<void> ExpressionConverter::convert_expr_impl(const std::shared_ptr<ast::Call>& node, ebm::ExpressionBody& body) {
         body.kind = ebm::ExpressionKind::CALL;
         ebm::CallDesc call;
+        auto after = [&](size_t i) {
+            return std::any_of(node->arguments.begin() + i, node->arguments.end(), [&](auto& arg) { return has_changing_call(ctx, arg); });
+        };
+        auto called = called_function(node->callee);
+        auto member = ast::as<ast::MemberAccess>(strip_paren(node->callee));
+        auto operands = node->arguments;
+        if (member) {
+            operands.push_back(member->target);
+        }
+        const bool is_method = called && ast::as<ast::Format>(called->belong.lock());
+        const auto _order = ctx.state().set_in_order(ctx.state().is_in_order() || needs_order(ctx, operands, is_method && after(0)));
+        SettledIndices settled(ctx.state());
+        if (member && after(0)) {
+            MAYBE_VOID(ok, settle_place(ctx, member->target, settled));
+        }
         EBMA_CONVERT_EXPRESSION(callee, node->callee);
         call.callee = callee;
         MAYBE(callee_params, resolve_callee_params(ctx, callee));
         std::size_t arg_idx = 0;
         for (const auto& arg : node->arguments) {
-            EBMA_CONVERT_EXPRESSION(arg_ref, arg);
+            EBMA_CONVERT_EXPRESSION(arg_value, arg);
+            MAYBE(arg_ref, keep_before(ctx, arg, arg_value, after(arg_idx + 1)));
             MAYBE(expr, ctx.repository().get_expression(arg_ref));
             ebm::StatementRef param_ref{};
             if (callee_params.has_value() && arg_idx < callee_params->size()) {
@@ -2652,10 +2686,11 @@ namespace ebmgen {
         if (ctx.state().is_statement_call(node.get())) {
             return {};
         }
-        if (auto fn = called_function(node->callee); fn && ctx.state().get_fail_reason(fn.get())) {
-            return hoist_failing_call(ctx, node, fn, body);
+        if (called && ctx.state().get_fail_reason(called.get())) {
+            return hoist_failing_call(ctx, node, called, body);
         }
-        if (ctx.state().should_hoist_all() && !ast::as<ast::VoidType>(node->expr_type)) {
+        const bool moves = ctx.state().is_in_order() && ctx.state().can_hoist() && is_changing_call(ctx, node);
+        if ((ctx.state().should_hoist_all() || moves) && !ast::as<ast::VoidType>(node->expr_type)) {
             const auto type = body.type;
             EBMA_ADD_EXPR(value, std::move(body));
             MAYBE(variable, hoist_value(ctx, value));

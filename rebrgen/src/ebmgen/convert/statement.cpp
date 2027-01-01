@@ -467,6 +467,7 @@ namespace ebmgen {
         // the guards of this statement's own expressions go to the scope its caller gave
         // (nullptr: nowhere, so that they do not move out of a statement converted on the way)
         const auto _guard_scope = ctx.state().enter_guard_scope(ctx.state().take_pending_guard_scope());
+        const auto _order = ctx.state().set_in_order(false);
         ebm::StatementBody body;
         expected<void> result = unexpect_error("Unsupported statement type: {}", node_type_to_string(node->node_type));
 
@@ -3523,6 +3524,15 @@ namespace ebmgen {
             if (auto member = union_member_of_store(node->left)) {
                 return convert_union_store(ctx, node, member, body);
             }
+        }
+        // An assignment goes from left to right, too: the indices of the target, and then the value
+        const auto place = node->op == ast::BinaryOp::append_assign && ast::as<ast::Index>(node->left) ? ast::as<ast::Index>(node->left)->expr : node->left;
+        const bool value_changes = node->op != ast::BinaryOp::define_assign && node->op != ast::BinaryOp::const_assign && has_changing_call(ctx, node->right);
+        const bool target_changes = is_reassignment(node->op) && has_changing_call(ctx, node->left);
+        const auto _order = ctx.state().set_in_order(target_changes || (value_changes && !ast::as<ast::Ident>(strip_paren(node->left))));
+        SettledIndices settled(ctx.state());
+        if (is_reassignment(node->op) && (value_changes || target_changes)) {
+            MAYBE_VOID(ok, settle_place(ctx, place, settled));
         }
         if (node->op == ast::BinaryOp::assign) {
             body.kind = ebm::StatementKind::ASSIGNMENT;
