@@ -98,7 +98,7 @@ EBM では `TYPE_CAST` のままで、`CastType` に数の変換の `FLOAT_TO_IN
 - **`from_bits` と `to_bits` で、NaN の bit が必ず残る、という意味ではない。** float を f64 でしか持たない言語では、
   f32 と f16 の signalling NaN が quiet に変わる。field の読み書きで起きる事と同じで、許す。
   該当するのは Python、Ruby、Lua、PHP、TypeScript、JavaScript、Dart。Ruby では f32 の NaN の符号と中身も失われる。
-  f16 を持つ型が無い言語は f16 をより広い float で持つので、Java などでも配列を通ると変わる事がある。
+  f16 を持つ型が無い言語は f16 をより広い float で持つので、f64 で持つ Nim と D でも変わる。
 - **`fn` と getter の中で範囲外が失敗になる、という意味ではない。** 値だけを返す `fn` には失敗を返す道が無いので、
   今は各言語の動きのままになる。`fn` の失敗を伝える仕組み (ADR 0057) が入れば、失敗にできる。
 - **float の field の byte 順が変わる、という意味ではない。** `x :fl32` は今までどおり書ける。

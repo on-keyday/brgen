@@ -71,7 +71,7 @@ format Message:
 |---|---|
 | 符号無し整数 | 入る幅の `uint8` `uint16` `uint32` `uint64` (u24 は `uint32`)。encode の時に幅に入るかを調べる |
 | 符号付き整数 | `int8` `int16` `int32` `int64` |
-| 浮動小数点 | f16 と f32 は `float32`、f64 は `float64`。f32 の signaling NaN の bit は読み書きで残る |
+| 浮動小数点 | f32 は `float32`、f16 と f64 は `float64`。f32 の signaling NaN の bit は読み書きで残る |
 | 固定長の配列 `[4]u8` | `array[4, uint8]` (値として object の中に入る。要素の合計が 64 KiB を超える物は、生成の時に warning が出る。thread の stack を超えうるため) |
 | 長さの変わる配列 | `seq[T]` |
 | enum | `distinct` の整数型 (`Kind`)。member は定数 `Kind_text`。名前の無い値も持てる (`Kind(7)`)。`==` と `$` がある |

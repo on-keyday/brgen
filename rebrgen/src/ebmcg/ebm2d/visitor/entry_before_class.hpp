@@ -524,7 +524,11 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value_expr, ctx.get(ctx.value));
         auto elem = element_type_of(ctx, target_expr.body.type);
         std::string v = value.to_string();
-        if (elem) {
+        if (d_is_f32_element(ctx, ctx.value) && elem && ctx.is(ebm::TypeKind::FLOAT, *elem)) {
+            MAYBE(kept, d_place(ctx, ctx.value));
+            v = std::move(kept);
+        }
+        else if (elem) {
             MAYBE(k, d_to_kept(ctx, value_expr.body.type, *elem, v));
             v = std::move(k);
         }
@@ -759,6 +763,9 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(v, d_to_value(ctx, ctx.type, std::string(ctx.identifier(from_weak(ctx.id)))));
             return Result(v);
         }
+        if (auto var = ctx.template get_field<"var_decl">(from_weak(ctx.id)); var && d_is_f32_element(ctx, *var) && !ctx.config().as_place) {
+            return CODE(std::format("cast(double) ({})", ctx.identifier(from_weak(ctx.id))));
+        }
         return pass;
     };
 
@@ -827,6 +834,9 @@ DEFINE_VISITOR(entry_before) {
         }
         const bool global = ctx.config().global_variables.contains(get_id(ctx.item_id));
         MAYBE(type, d_value_type(ctx, ctx.var_decl.var_type));
+        if (d_is_f32_element(ctx, ctx.var_decl)) {
+            type = "float";
+        }
         std::string value;
         CodeWriter before;
         if (is_nil(ctx.var_decl.initial_value)) {
@@ -943,7 +953,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(path, d_io_path(ctx, ctx.read_data.field));
         std::string read;
         if (io->method == "float") {
-            read = std::format("cast(double) bgnF{}({}.bgnReadUint({}, {}{}))", io->bytes * 8, io_, io->bytes, io->little, path);
+            read = std::format("bgnF{}({}.bgnReadUint({}, {}{}))", io->bytes * 8, io_, io->bytes, io->little, path);
         }
         else {
             read = std::format("{}.bgnRead{}({}, {}{})", io_, io->method == "int" ? "Int" : "Uint", io->bytes, io->little, path);

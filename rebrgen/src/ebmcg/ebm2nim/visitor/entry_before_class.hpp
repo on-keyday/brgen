@@ -546,7 +546,11 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value_expr, ctx.get(ctx.value));
         auto elem = element_type_of(ctx, target_expr.body.type);
         std::string v = value.to_string();
-        if (elem) {
+        if (nim_is_f32_element(ctx, ctx.value) && elem && ctx.is(ebm::TypeKind::FLOAT, *elem)) {
+            MAYBE(kept, nim_place(ctx, ctx.value));
+            v = std::move(kept);
+        }
+        else if (elem) {
             MAYBE(k, nim_to_kept(ctx, value_expr.body.type, *elem, v));
             v = std::move(k);
         }
@@ -764,6 +768,9 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(v, nim_to_value(ctx, ctx.type, std::string(ctx.identifier(from_weak(ctx.id)))));
             return Result(v);
         }
+        if (auto var = ctx.template get_field<"var_decl">(from_weak(ctx.id)); var && nim_is_f32_element(ctx, *var) && !ctx.config().as_place) {
+            return CODE(std::format("float64({})", ctx.identifier(from_weak(ctx.id))));
+        }
         return pass;
     };
 
@@ -830,6 +837,9 @@ DEFINE_VISITOR(entry_before) {
         }
         const bool global = ctx.config().global_variables.contains(get_id(ctx.item_id));
         MAYBE(type, nim_value_type(ctx, ctx.var_decl.var_type));
+        if (nim_is_f32_element(ctx, ctx.var_decl)) {
+            type = "float32";
+        }
         std::string value;
         CodeWriter before;
         if (is_nil(ctx.var_decl.initial_value)) {

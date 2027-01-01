@@ -33,16 +33,16 @@
             "variants": ["ruby"]
         },
         {
-            "reason": "the bits of a NaN are not kept in an array of f16, as in one of f32: an element passes through an f64 in Java and an array of numbers in JavaScript, which makes a signalling NaN quiet",
+            "reason": "the bits of a NaN of an f16 are not kept: Nim and D hold it as an f64, and an array of it in JavaScript is one of numbers, which makes a signalling NaN quiet",
             "source": "f16_fields.bgn",
             "kinds": ["encoded bytes"],
-            "variants": ["java", "ts", "ts-bigint", "nast-ts", "nast-ts-bigint"]
+            "variants": ["ts", "ts-bigint", "nim", "d", "nast-ts", "nast-ts-bigint"]
         },
         {
-            "reason": "the bits of a NaN are not kept in an array of f16, as in one of f32: an element passes through an f64 in Java and an array of numbers in JavaScript, which makes a signalling NaN quiet",
+            "reason": "the bits of a NaN of an f16 are not kept: Nim and D hold it as an f64, and an array of it in JavaScript is one of numbers, which makes a signalling NaN quiet",
             "source": "f16_values.bgn",
             "kinds": ["encoded bytes"],
-            "variants": ["java", "ts", "ts-bigint", "nast-ts", "nast-ts-bigint"]
+            "variants": ["ts", "ts-bigint", "nim", "d", "nast-ts", "nast-ts-bigint"]
         },
         {
             "reason": "the rule for arithmetic that does not fit in the type of its operands is not decided: Go wraps, Python and TypeScript do not, C++ depends on the integer promotion",
