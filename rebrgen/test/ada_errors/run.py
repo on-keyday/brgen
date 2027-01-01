@@ -53,6 +53,13 @@ RANGES = [
     ("AtOffsetInRange", "020303000100", "Invalid Pair.b: "),
     ("AtOffsetToEndInRange", "010200010002", "ok"),
     ("AtOffsetToEndInRange", "0102000100", "Short_Input Pair.b: "),
+    ("Tail", "01", "Short_Input Tail.body: Input is too short for the fields after the array: 2 bytes needed at offset 0, 1 left"),
+    ("Tail", "0102", "ok"),
+    ("TailInRange", "0207", "Short_Input TailInRange.t: input ends: 2 bytes needed at offset 1, 1 left"),
+    ("TailInRange", "010707", "Invalid Tail.body: Input is too short for the fields after the array: 2 bytes needed at offset 1, 1 left"),
+    ("TailCount", "000000000000000301", "Short_Input TailCount.body: Input is too short for the fields after the array: 3 bytes needed at offset 8, 1 left"),
+    # more than a U64 has
+    ("TailCount", "ffffffffffffffff01", "Short_Input TailCount.body: Input is too short for the fields after the array: 18446744073709551615 bytes needed at offset 8, 1 left"),
 ]
 ENCODE = """
       declare

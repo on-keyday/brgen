@@ -620,6 +620,12 @@ is
    --  The first Length bytes of V, which has to have as many
    procedure Write_Bytes (Output : in out Byte_Vector; V : Byte_Vector; Length : U64; St : out Status);
 
+   --  The failure of a decode that needs Missing bytes more than Input has left, or more than that
+   function Input_Lacks (Input : Cursor; Missing : U64) return Status
+   with
+     Pre  => Input.Pos <= Input.Limit,
+     Post => not Input_Lacks'Result.Ok;
+
    --  Sub is the next Length bytes of Input, and Input is after them
    procedure Sub_Range (Input : in out Cursor; Length : U64; Sub : out Cursor; St : out Status)
    with
@@ -1070,6 +1076,10 @@ is
         Left    => Remaining (Input),
         Offset  => U64 (Input.Pos)))
    with Pre => Input.Pos <= Input.Limit;
+
+   --  Input has Missing bytes too few, or more
+   function Input_Lacks (Input : Cursor; Missing : U64) return Status
+   is (Input_Ends (Input, (if Missing > U64'Last - Remaining (Input) then U64'Last else Remaining (Input) + Missing)));
 
    --  Output cannot have as many bytes more as Needed
    function Output_Full (Output : Byte_Vector; Needed : U64) return Status

@@ -840,7 +840,29 @@ DEFINE_VISITOR(entry_before) {
         auto& report = ctx.error_report;
         MAYBE(path, ebmcodegen::util::error_path(ctx, from_weak(report.related_field)));
         MAYBE(text, ebmcodegen::util::error_text(ctx, report));
-        MAYBE(fail, fail_with(ctx, report.kind, path, path.empty() ? text : text.substr(path.size() + 2)));
+        const auto message = path.empty() ? text : text.substr(path.size() + 2);
+        if (const auto& arguments = report.arguments.container; report.kind == ebm::ErrorKind::SHORT_INPUT && !arguments.empty()) {
+            // how many bytes are missing at least, and how many are left: the runtime has the second from the input,
+            // and knows if more input can come
+            const auto& cursors = ctx.config().fn.cursors;
+            if (arguments.size() != 2 || cursors.empty() || ctx.config().fn.mode != FnMode::codec) {
+                return unexpect_error("ebm2ada: a report of SHORT_INPUT with {} arguments in a function with {} inputs", arguments.size(), cursors.size());
+            }
+            const auto input = cursors.back().second;
+            CodeWriter w;
+            auto add = ctx.add_writer();
+            MAYBE(missing, ctx.visit(arguments[0]));
+            MAYBE(got, ctx.get_writer());
+            w.write(std::move(got.get()));
+            w.writeln("St := Bgn.Input_Lacks (", input, ", ", no_paren(missing.to_string()), ");");
+            if (!path.empty()) {
+                w.writeln("St.Path := ", error_constant(ctx, path), ";");
+            }
+            w.writeln("St.Message := ", error_constant(ctx, message), ";");
+            w.writeln("return;");
+            return Result(std::move(w));
+        }
+        MAYBE(fail, fail_with(ctx, report.kind, path, message));
         return Result(std::move(fail));
     };
 
