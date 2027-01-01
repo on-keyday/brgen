@@ -217,28 +217,9 @@ DEFINE_VISITOR(entry_before) {
         switch (ctx.bop) {
             case ebm::BinaryOp::logical_and:
             case ebm::BinaryOp::logical_or: {
-                const bool is_and = ctx.bop == ebm::BinaryOp::logical_and;
                 MAYBE(left, ctx.visit(ctx.left));
-                MAYBE(right, visit_apart(ctx, [&]() -> expected<std::string> {
-                          MAYBE(r, ctx.visit(ctx.right));
-                          return r.to_string();
-                      }));
-                if (right.before.empty()) {
-                    return infix(left.to_string(), is_and ? "and then" : "or else", right.text);
-                }
-                // what the right side needs is done only if the right side is evaluated
-                MAYBE(holds, keep(ctx, "Holds", "Boolean", left.to_string()));
-                CodeWriter w;
-                w.writeln("if ", is_and ? "" : "not ", holds, " then");
-                {
-                    auto scope = w.indent_scope();
-                    w.write(right.before);
-                    w.writeln(holds, " := ", no_paren(right.text), ";");
-                }
-                w.writeln("end if;");
-                MAYBE(out, ctx.get_writer());
-                out.get().write(w);
-                return Result(holds);
+                MAYBE(right, ctx.visit(ctx.right));
+                return infix(left.to_string(), ctx.bop == ebm::BinaryOp::logical_and ? "and then" : "or else", right.to_string());
             }
             case ebm::BinaryOp::equal:
             case ebm::BinaryOp::not_equal:
@@ -247,12 +228,12 @@ DEFINE_VISITOR(entry_before) {
             case ebm::BinaryOp::greater:
             case ebm::BinaryOp::greater_or_eq: {
                 const std::string op = ctx.bop == ebm::BinaryOp::equal ? "=" : ctx.bop == ebm::BinaryOp::not_equal ? "/=" : std::string(to_string(ctx.bop));
+                MAYBE(left_result, ctx.visit(ctx.left));
+                MAYBE(right_result, ctx.visit(ctx.right));
+                auto left = left_result.to_string();
+                auto right = right_result.to_string();
                 MAYBE(left_name, ada_type(ctx, left_ref));
                 MAYBE(right_name, ada_type(ctx, right_ref));
-                MAYBE(left_result, ctx.visit(ctx.left));
-                MAYBE(left, keep_before(ctx, ctx.left, ctx.right, left_name, left_result.to_string()));
-                MAYBE(right_result, ctx.visit(ctx.right));
-                auto right = right_result.to_string();
                 if (left_type.is_int() && right_type.is_int()) {
                     auto fits = [](const std::string& literal, const ValueType& type) {
                         const auto v = int128_of(literal);
@@ -304,8 +285,7 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(type, value_type(ctx, ctx.type));
         MAYBE(name, ada_type(ctx, ctx.type));
-        MAYBE(left_value, visit_as(ctx, ctx.left, ctx.type));
-        MAYBE(left, keep_before(ctx, ctx.left, ctx.right, name, left_value));
+        MAYBE(left, visit_as(ctx, ctx.left, ctx.type));
         if (ctx.bop == ebm::BinaryOp::left_shift || ctx.bop == ebm::BinaryOp::right_shift) {
             MAYBE(amount, visit_as_u64(ctx, ctx.right));
             return call(ctx.bop == ebm::BinaryOp::left_shift ? "Bgn.Shift_Left" : "Bgn.Shift_Right", typed(left, name), amount);
@@ -478,22 +458,15 @@ DEFINE_VISITOR(entry_before) {
 
     config.index_access_custom = [](Context_Expression_INDEX_ACCESS& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(base, visit_object(ctx, ctx.base, has_effect(ctx, ctx.index)));
-        const bool keep_index = std::exchange(ctx.config().fn.keep_index, false);
-        auto visited_index = visit_as_u64(ctx, ctx.index);
-        ctx.config().fn.keep_index = keep_index;
-        MAYBE(index, std::move(visited_index));
-        if (keep_index && !is_literal_text(index) && can_be_changed(ctx, ctx.index)) {
-            MAYBE(kept, keep(ctx, "Index", "Bgn.U64", index));
-            index = kept;
-        }
+        MAYBE(base, ctx.visit(ctx.base));
+        MAYBE(index, visit_as_u64(ctx, ctx.index));
         MAYBE(package, package_of_base(ctx, ctx.base));
-        if (!package || base.starts_with("Bgn.Bytes'")) {
-            return Result(std::format("{} ({})", base, natural(index)));
+        if (!package || base.to_string().starts_with("Bgn.Bytes'")) {
+            return Result(std::format("{} ({})", base.to_string(), natural(index)));
         }
         MAYBE(value, value_type(ctx, ctx.type));
         const bool flat = value.kind != ValueKind::other;
-        return Result(std::format("{}.{} ({}, {}){}", *package, flat ? "Element" : "Ref", base, index, flat ? "" : ".all"));
+        return Result(std::format("{}.{} ({}, {}){}", *package, flat ? "Element" : "Ref", base.to_string(), index, flat ? "" : ".all"));
     };
 
     config.array_size_visitor = [](Context_Expression_ARRAY_SIZE& ctx) -> expected<Result> {
@@ -519,29 +492,10 @@ DEFINE_VISITOR(entry_before) {
     config.conditional_visitor = [](Context_Expression_CONDITIONAL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(cond, ctx.visit(ctx.condition));
-        MAYBE(then, visit_apart(ctx, [&] { return visit_as(ctx, ctx.then, ctx.type); }));
-        MAYBE(els, visit_apart(ctx, [&] { return visit_as(ctx, ctx.else_, ctx.type); }));
+        MAYBE(then, visit_as(ctx, ctx.then, ctx.type));
+        MAYBE(els, visit_as(ctx, ctx.else_, ctx.type));
         MAYBE(name, ada_type(ctx, ctx.type));
-        if (then.before.empty() && els.before.empty()) {
-            return Result(std::format("(if {} then {} else {})", no_paren(cond.to_string()), typed(then.text, name), els.text));
-        }
-        // what a side needs is done only if that side is the value
-        const auto chosen = new_local(ctx, "Chosen");
-        MAYBE_VOID(declared, declare_local(ctx, std::format("{} : {};", chosen, name)));
-        CodeWriter w;
-        auto side = [&](const Apart& value) {
-            auto scope = w.indent_scope();
-            w.write(value.before);
-            w.writeln(chosen, " := ", no_paren(value.text), ";");
-        };
-        w.writeln("if ", no_paren(cond.to_string()), " then");
-        side(then);
-        w.writeln("else");
-        side(els);
-        w.writeln("end if;");
-        MAYBE(out, ctx.get_writer());
-        out.get().write(w);
-        return Result(chosen);
+        return Result(std::format("(if {} then {} else {})", no_paren(cond.to_string()), typed(then, name), els));
     };
 
     config.is_little_endian_visitor = [](Context_Expression_IS_LITTLE_ENDIAN& ctx) -> expected<Result> {
@@ -663,22 +617,17 @@ DEFINE_VISITOR(entry_before) {
         auto add = [&](const std::string& arg) {
             args += (args.empty() ? "" : ", ") + arg;
         };
-        const auto& arguments = ctx.call_desc.arguments.container;
-        auto effect_from = [&](size_t first) {
-            return std::any_of(arguments.begin() + std::min(first, arguments.size()), arguments.end(), [&](auto& arg) { return has_effect(ctx, arg); });
-        };
-        const bool changes = changes_something(ctx, *fd);
         if (!is_nil(fd->parent_format)) {
             if (base) {
-                MAYBE(self, visit_object(ctx, *base, effect_from(0)));
-                add(self);
+                MAYBE(self, ctx.visit(*base));
+                add(self.to_string());
             }
             else {
                 add("Self");
             }
         }
         size_t i = 0;
-        for (auto& arg : arguments) {
+        for (auto& arg : ctx.call_desc.arguments.container) {
             if (i >= fd->params.container.size()) {
                 return unexpect_error("too many arguments for {}", ctx.identifier(function.id));
             }
@@ -691,15 +640,16 @@ DEFINE_VISITOR(entry_before) {
                 continue;
             }
             MAYBE(value, visit_as(ctx, arg, param.param_type));
-            const bool passed_in = !param.is_state_variable() && !param.is_runtime_state() && !ctx.is(ebm::TypeKind::ENCODER_INPUT, param.param_type);
-            if (passed_in && !is_setter_func(fd->kind) && !is_literal_text(value) && can_be_changed(ctx, arg)) {
-                // an array or a record is not copied for a call: the function could change it
-                MAYBE(type, value_type(ctx, param.param_type));
-                if (effect_from(i) || (changes && type.kind == ValueKind::other)) {
-                    MAYBE(type_name, ada_type(ctx, param.param_type));
-                    MAYBE(kept, keep(ctx, "Argument", type_name, value));
-                    value = kept;
-                }
+            MAYBE(type, value_type(ctx, param.param_type));
+            const bool is_value = !param.is_state_variable() && !param.is_runtime_state() && !ctx.is(ebm::TypeKind::ENCODER_INPUT, param.param_type);
+            if (is_value && type.kind == ValueKind::other && !is_setter_func(fd->kind) && !is_literal_text(value) && changes_something(ctx, *fd)) {
+                // Ada does not copy an array or a record for a call: a function that changes the field
+                // that the argument is would change its parameter, too
+                MAYBE(type_name, ada_type(ctx, param.param_type));
+                const auto kept = new_local(ctx, "Argument");
+                MAYBE_VOID(declared, declare_local(ctx, std::format("{} : {};", kept, type_name)));
+                MAYBE_VOID(written, before_statement(ctx, kept, " := ", no_paren(std::move(value)), ";"));
+                value = kept;
             }
             add(value);
         }
@@ -740,11 +690,6 @@ DEFINE_VISITOR(entry_before) {
         if (is_nil(fd->return_type) || ctx.is(ebm::TypeKind::VOID, fd->return_type)) {
             MAYBE_VOID(written, before_statement(ctx, call_with(""), ";"));
             return Result{};
-        }
-        if (changes) {
-            MAYBE(type, ada_type(ctx, fd->return_type));
-            MAYBE(got, keep(ctx, "Got", type, call_with("")));
-            return Result(got);
         }
         return Result(call_with(""));
     };
@@ -818,9 +763,7 @@ DEFINE_VISITOR(entry_before) {
     config.assignment_custom = [](Context_Statement_ASSIGNMENT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(target_type, ctx.get_field<"type">(ctx.target));
-        MAYBE(name, ada_type(ctx, target_type));
-        MAYBE(read, visit_as(ctx, ctx.value, target_type));
-        MAYBE(value, keep_before(ctx, ctx.value, ctx.target, name, read));
+        MAYBE(value, visit_as(ctx, ctx.value, target_type));
         MAYBE(store, assign(ctx, ctx.target, value));
         return Result(std::move(store));
     };
@@ -833,10 +776,9 @@ DEFINE_VISITOR(entry_before) {
             return unexpect_error("append to something that is not a vector");
         }
         MAYBE(package, vector_package(ctx, *element));
-        MAYBE(element_name, ada_type(ctx, *element));
-        MAYBE(read, visit_as(ctx, ctx.value, *element));
-        MAYBE(value, keep_before(ctx, ctx.value, ctx.target, element_name, read));
+        MAYBE(value, visit_as(ctx, ctx.value, *element));
         MAYBE(target, ctx.visit(ctx.target));
+        MAYBE(element_name, ada_type(ctx, *element));
         CodeWriter w;
         const auto mode = ctx.config().fn.mode;
         const bool with_status = !ctx.config().recursive_packages.contains(package) && (mode == FnMode::codec || mode == FnMode::fallible);
