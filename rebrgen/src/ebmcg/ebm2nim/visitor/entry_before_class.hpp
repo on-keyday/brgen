@@ -503,11 +503,12 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         const bool as_place = ctx.config().as_place;
         ctx.config().as_place = false;
-        MAYBE(base, ctx.visit(ctx.base));
         MAYBE(index, ctx.visit(ctx.index));
         if (as_place) {
-            return Result(std::format("{0}[bgnIdx({0}, {1})]", base.to_string(), index.to_string()));
+            MAYBE(place, nim_place(ctx, ctx.base));
+            return Result(std::format("{0}[bgnIdx({0}, {1})]", place, index.to_string()));
         }
+        MAYBE(base, ctx.visit(ctx.base));
         MAYBE(v, nim_to_value(ctx, ctx.type, std::format("bgnAt({}, {})", base.to_string(), index.to_string())));
         return Result(v);
     };

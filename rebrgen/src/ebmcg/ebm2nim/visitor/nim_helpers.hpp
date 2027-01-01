@@ -475,8 +475,14 @@ namespace CODEGEN_NAMESPACE {
             MAYBE(base, expr.body.base());
             MAYBE(index, expr.body.index());
             MAYBE(place, nim_place(ctx, base));
-            MAYBE(index_str, ctx.visit(index));
-            return std::format("{0}[bgnIdx({0}, {1})]", place, index_str.to_string());
+            // the index itself is a value
+            const bool saved = std::exchange(ctx.config().as_place, false);
+            auto index_str = ctx.visit(index);
+            ctx.config().as_place = saved;
+            if (!index_str) {
+                return unexpect_error(std::move(index_str.error()));
+            }
+            return std::format("{0}[bgnIdx({0}, {1})]", place, index_str->to_string());
         }
         if (expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS || expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
             auto saved = ctx.config().as_place;
