@@ -154,6 +154,7 @@ add_library(ebmgen_lib STATIC
     "src/ebmgen/transform/flatten_io_expression.cpp"
     "src/ebmgen/transform/add_cast_func.cpp"
     "src/ebmgen/transform/array_setter.cpp"
+    "src/ebmgen/transform/propagate_mutable.cpp"
     "src/ebmgen/transform/derive_encode_decode_wrapper.cpp"
     "src/ebmgen/transform/propagate_io_input_desc.cpp"
     "src/ebmgen/transform/lower_runtime_state.cpp"
