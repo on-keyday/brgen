@@ -650,7 +650,12 @@ namespace ebm2c {
                 union_fields.emplace_back(stmt.id, field);
             }
         }
-        std::ranges::sort(union_fields, {}, [](auto& f) { return get_id(f.first); });
+        // in the order of the .bgn, not of the ids: a name that two cases would share goes to the
+        // first one written (ADR 0083)
+        std::ranges::sort(union_fields, {}, [&](auto& f) {
+            auto order = ctx.module().location_order(get_id(f.second->field_type));
+            return std::pair{order ? *order : SIZE_MAX, get_id(f.first)};
+        });
         for (auto& [ref, field] : union_fields) {
             auto desc = ctx.get(field->field_type)->body.struct_union_desc();
             auto format = format_of_struct(ctx, from_weak(field->parent_struct));
@@ -703,6 +708,19 @@ namespace ebm2c {
                 continue;
             }
             for (size_t i = 0; i < cases.size(); i++) {
+                // the name of the place of the case (ADR 0083) without the name of its format:
+                // Http2Frame_CASE_header_type_HEADERS for the struct Http2Frame_header_type_HEADERS
+                auto type = ctx.get(cases[i]);
+                auto id = type ? type->body.id() : nullptr;
+                auto place = id ? ctx.module().location_name(get_id(*id)) : nullptr;
+                if (place) {
+                    auto suffix = std::string_view(*place);
+                    if (suffix.starts_with(format_name + "_")) {
+                        suffix.remove_prefix(format_name.size() + 1);
+                    }
+                    tag.cases.push_back(unique_name(std::format("{}_CASE_{}", format_name, suffix), taken));
+                    continue;
+                }
                 auto& g = tag.first[i];
                 auto n = std::to_string(i + 1);
                 auto name = g.empty() ? std::format("{}_CASE_{}", format_name, n)
