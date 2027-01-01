@@ -926,6 +926,12 @@ DEFINE_VISITOR(entry_before) {
             case ebm::CastType::FLOAT_TO_FLOAT:
                 return CODE("@as(", target_type.to_writer(), ", @floatCast(", source_expr.to_writer(), "))");
             case ebm::CastType::ENUM_TO_INT:
+                // the enum of an int literal (`Type(0x00)` in a range of a match) is written as the
+                // literal, above: it is the int already
+                if (auto inner = tctx.get_field<"type_cast_desc.source_expr">(tctx.type_cast_desc.source_expr);
+                    inner && tctx.is(ebm::ExpressionKind::TYPE_CAST, tctx.type_cast_desc.source_expr) && is_int_literal(ctx.get_kind(*inner))) {
+                    return source_expr;
+                }
                 // Zig: @intFromEnum(expr)
                 if (auto base = ctx.template get_field<"base_type">(tctx.type_cast_desc.from_type); !base || is_nil(*base)) {
                     // The tag type of an enum without a base type is u64
