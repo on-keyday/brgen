@@ -1,0 +1,33 @@
+# import した file の型が、この file の型や別の file の型と同じ名前を持つ。取り違えない。
+
+lib ::= config.import("import_types/lib.bgn")
+other ::= config.import("import_types/other/lib.bgn")
+
+enum Kind:
+    :u8
+    large = 3
+
+# 付け替えた名前の候補を先に使っている format。
+format lib_Part:
+    q :u16
+
+format Part:
+    k :u8
+    if k == 1:
+        inner :format:
+            y :u8
+
+format Root:
+    own :Part
+    part :lib.Part
+    third :other.Part
+    taken :lib_Part
+    mine :Kind
+    mine == Kind.large
+    kind :lib.Kind
+    kind == lib.Kind.large
+    cast :lib.Kind
+    cast == lib.Kind(1)
+    only :lib.Only
+    only == lib.Only.one
+    list :[own.k]lib.Part

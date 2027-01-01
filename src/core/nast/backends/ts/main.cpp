@@ -1200,11 +1200,8 @@ namespace {
             auto mr = m.ref(a);
             auto base = strip_paren(a, mr->base);
             auto member = ident_text(a, mr->member);
-            if (auto br = base.as_any<Reference>()) {
-                auto* res = tables.table<Resolution>().get(br.ref(a)->name);
-                if (res && res->target.as_any<Enum>()) {
-                    return Val{type_name_of(name_of(a, res->target)) + "." + sanitize(member), repr_of_type(e.ref(a)->type)};
-                }
+            if (auto en = enum_named_by(a, tables, base)) {
+                return Val{type_name_of(name_of(a, en)) + "." + sanitize(member), repr_of_type(e.ref(a)->type)};
             }
             if (auto sp = base.as_any<SpecialLiteral>()) {
                 if (sp.ref(a)->kind == SpecialLiteralKind::input_ && member == "offset" && stream_position) {
@@ -1566,12 +1563,10 @@ namespace {
             cast_args = c.ref(a)->arguments;
         }
         else if (auto c = e.as_any<Call>()) {
-            auto ref = strip_paren(a, c.ref(a)->callee).as_any<Reference>();
-            auto* res = ref ? tables.table<Resolution>().get(ref.ref(a)->name) : nullptr;
-            if (res && res->target.as_any<Enum>() && e.ref(a)->type) {
+            if (auto en = enum_named_by(a, tables, c.ref(a)->callee); en && e.ref(a)->type) {
                 cast_type = e.ref(a)->type;
                 cast_args = c.ref(a)->arguments;
-                cast_enum = res->target.as_any<Enum>();
+                cast_enum = en;
             }
         }
         if (cast_type) {
@@ -5105,6 +5100,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
             lowering::Context lc{a, tables};
             lowering::pick_implicit_ints(lc, m);
         }
+        separate_module_types(a, tables, modules, [](std::string_view name) { return std::string(type_name_of(name)); });
         for (auto m : modules) {
             auto top = a.make<Body>(m.ref(a).loc());
             top->statements = m.ref(a)->statements;

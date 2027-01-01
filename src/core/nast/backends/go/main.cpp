@@ -995,11 +995,8 @@ namespace {
             auto mr = m.ref(a);
             auto base = strip_paren(a, mr->base);
             auto member = ident_text(a, mr->member);
-            if (auto br = base.as_any<Reference>()) {
-                auto* res = tables.table<Resolution>().get(br.ref(a)->name);
-                if (res && res->target.as_any<Enum>()) {
-                    return decl_name(name_of(a, res->target)) + camel(member);
-                }
+            if (auto en = enum_named_by(a, tables, base)) {
+                return decl_name(name_of(a, en)) + camel(member);
             }
             if (auto sp = base.as_any<SpecialLiteral>()) {
                 if (auto at = sp.ref(a)->kind == SpecialLiteralKind::input_ && member == "offset" && stream_position ? stream_position() : std::string{}; !at.empty()) {
@@ -1251,9 +1248,7 @@ namespace {
         if (auto c = e.as_any<Call>()) {
             // `Enum(x)`: 型付けは呼び出しの型を enum にしている (typer の call_to_cast)。
             // Go の型変換で綴る。値の範囲は確かめない (Cast と同じ)。
-            auto ref = strip_paren(a, c.ref(a)->callee).as_any<Reference>();
-            auto* res = ref ? tables.table<Resolution>().get(ref.ref(a)->name) : nullptr;
-            if (auto en = res ? res->target.as_any<Enum>() : Node<Enum>{}) {
+            if (auto en = enum_named_by(a, tables, c.ref(a)->callee)) {
                 auto args = c.ref(a)->arguments.ref(a);
                 if (!args || args->arguments.size() != 1) {
                     return unexpect_loc_error(e, "conversion with other than one argument");
@@ -5387,6 +5382,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
             lowering::Context lc{a, tables};
             lowering::pick_implicit_ints(lc, m);
         }
+        separate_module_types(a, tables, modules, [](std::string_view name) { return std::string(decl_name(name)); });
         for (auto m : modules) {
             auto top = a.make<Body>(m.ref(a).loc());
             top->statements = m.ref(a)->statements;

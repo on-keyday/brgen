@@ -577,6 +577,11 @@ nast2go と nast2ts で共通)。鍵の id は file 全体の通し番号で、�
 - 綴る所は `names.of(鍵)` を引く。木に入れる参照は鍵のまま (綴りは関数ごとに違う)
 - 利用者の局所変数と定数の名前は `local_name` で、予約語などと重なれば `_` を付ける。
   利用者の名前どうしの重なり (`len` は `len_` になるので、`len_` もある場合) はまだ見ていない
+- import した file の物は、import する側と同じ 1 つの名前空間に出る。別の file の物と綴りが
+  同じになる物だけ、file の名前を頭に付ける (`lib.bgn` の Part は lib_Part。それも使われていれば
+  番号を足す。ebmgen と同じ)。根の file が元の名前を持つ。format / enum / state は
+  `separate_module_types`、fn と定数は `separate_module_names`。1 つの file の中で重なる物は
+  断るまま (ctest の values の `import_types` / `import_names` / `inline_format`)
 - 試験: ctest `nast2go_local_names` / `nast2ts_local_names` (わざと重ねた入力の値と、関係の無い
   format を足しても既存の宣言の code が変わらないこと)
 
