@@ -23,7 +23,7 @@ ARC / ORC (Nim 2 の既定) と `--mm:refc` のどちらでも、値の意味は
 | u64 | `int64` にその bit を持つ。比較 (`bgnUlt`)、割り算と余り (`bgnUdiv` `bgnUmod`)、右 shift (`bgnShr`)、float への変換 (`bgnU2f`) は符号なしで行う。unsigned_length_compare、signed_unsigned_compare、unary_u64、division の入力で見る | 確かめた (unictest) |
 | 型の変換 | 狭める変換は `bgnKeep` (mask して `cast`)。範囲を調べる所 (encode) は生成した code が比べ、`Value` の失敗にする | 確かめた (`uint8(300)` は検査なしで 44) |
 | 失敗 | `BgnError = object of CatchableError` に `kind` (`ShortInput` `Invalid` `Value` `ShortOutput` `Unsupported`、ADR 0074)、`path`、`offset` (無い時 -1)、`needed` (無い時 0)。`msg` は ADR 0074 の文 (`Message.body: input ends: 5 bytes needed, 1 left`)。`needed` は足りない byte 数 (読みの大きさでなく)。生成 code の中で `raise` し、公開の `decode` / `encode` もそのまま投げる (Nim の標準の流儀) | 確かめた |
-| Defect | 正しさを頼らない。添字、長さ、0 割り、variant の腕、shift の量、変換の範囲は、生成した code が先に調べて `BgnError` を投げる。試験は `-d:danger` でも通す (Defect が消えても同じ結果になる事を見る) | 下の表 |
+| Defect | 正しさを頼らない。添字、長さ、0 割り、variant の腕、shift の量、変換の範囲は、生成した code が先に調べて `BgnError` を投げる。試験は `-d:danger` でも通す (Defect が消えても同じ結果になる事を見る) | 確かめた (unictest の danger の組 2286 件。壊した入力 11364 件 (8 file の 35 format の正しい入力を全部の長さで切り、1〜3 byte を変えた物) で、既定は 0/10/20 以外で終わらず、-d:danger と終わり方と出力が同じ) |
 | 共用体 (format の union) | `<Format><Field>Union = object` に `kind: int` (0 は無い、i + 1 は腕 i) と全部の腕 `m0` `m1` … を持つ。腕は `u.arm0` (kind を調べて `BgnError`、var の版もある)。腕を変える時は値ごと作り直す (`u = U(kind: 2)`)。Nim の variant object は、腕を変えるのに値ごと作り直す事と、違う腕の読みが `FieldDefect` (`-d:danger` で消える) である事から使わない。腕の全部を持つので大きさは腕の和 | 確かめた |
 | 共用体 (共通の型の無い値) | 同じ形の object (field か property の名前から `<Format><Name>Union`、無ければ `BgnUnion<id>`) | 確かめた |
 | 写し | `object`、`seq`、`string` の代入は写し (ARC は動かせる所だけ動かす)。代入 = 写しを言語がそのまま満たす | 確かめた |
