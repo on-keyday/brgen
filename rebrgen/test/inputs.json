@@ -17052,6 +17052,94 @@
         "hex": true
     },
     {
+        "name": "bgp_update_as4_path",
+        "binary": "$WORK_DIR/test/binary_data/bgp_session/bgp_update_as4_path.dat",
+        "format_name": "BGPPacketInSession",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_update_as2_in_session",
+        "binary": "$WORK_DIR/test/binary_data/bgp_session/bgp_update_as2_in_session.dat",
+        "format_name": "BGPPacketInSession",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_update_as4_path_as2_session",
+        "binary": "$WORK_DIR/test/binary_data/bgp_session/bgp_update_as4_path_as2_session.dat",
+        "format_name": "BGPPacketInSession",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bgp_session_flag_2",
+        "binary": "$WORK_DIR/test/binary_data/bgp_session/bgp_session_flag_2.dat",
+        "format_name": "BGPPacketInSession",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bgp_as4_path_attribute",
+        "binary": "$WORK_DIR/test/binary_data/bgp_session/bgp_as4_path_attribute.dat",
+        "format_name": "PathAttribute",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_as4_aggregator_attribute",
+        "binary": "$WORK_DIR/test/binary_data/bgp_session/bgp_as4_aggregator_attribute.dat",
+        "format_name": "PathAttribute",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_as4_aggregator_short",
+        "binary": "$WORK_DIR/test/binary_data/bgp_session/bgp_as4_aggregator_short.dat",
+        "format_name": "PathAttribute",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "bgp_route_refresh",
+        "binary": "$WORK_DIR/test/binary_data/bgp_session/bgp_route_refresh.dat",
+        "format_name": "BGPPacket",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_unknown_type",
+        "binary": "$WORK_DIR/test/binary_data/bgp_session/bgp_unknown_type.dat",
+        "format_name": "BGPPacket",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_open_capabilities",
+        "binary": "$WORK_DIR/test/binary_data/bgp_session/bgp_open_capabilities.dat",
+        "format_name": "BGPPacket",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "bgp_open_route_refresh_cap_len1",
+        "binary": "$WORK_DIR/test/binary_data/bgp_session/bgp_open_route_refresh_cap_len1.dat",
+        "format_name": "BGPPacket",
+        "source": "$WORK_DIR/../example/bgp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "failing_function_call_ok",
         "binary": "$WORK_DIR/test/binary_data/failing_function/call_ok.dat",
         "format_name": "FailCall",

@@ -1,0 +1,2 @@
+# in a session without the 4-octet AS capability: an UPDATE whose AS_PATH (65000 65001) and AGGREGATOR have 2-octet ASes (RFC 4271 4.3)
+00 ffffffffffffffffffffffffffffffff 0036 02 0000 001d 40010100 400206 02 02 fde8 fde9 4003047f000001 c00706 fde8 c0000201 080a

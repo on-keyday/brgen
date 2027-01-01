@@ -6,6 +6,14 @@ enum BGPType:
     update = 2
     notification = 3
     keepalive = 4
+    route_refresh = 5 # RFC 2918 3
+
+# what the two speakers agreed on in their OPEN messages, which a message does not tell
+state BGPSessionState:
+    # both speakers sent the 4-octet AS number capability: an AS in AS_PATH and AGGREGATOR is 4 octets (RFC 6793 4.1)
+    four_octet_as :bool
+
+bgp_session :BGPSessionState
 
 format BGPHeader:
     marker :"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF"
@@ -20,6 +28,15 @@ format BGPPacket:
         BGPType.update => update :Update(input=input.subrange(header.length-19))
         BGPType.notification => notification :Notification(input=input.subrange(header.length-19))
         BGPType.keepalive => header.length == 19
+        BGPType.route_refresh => route_refresh :RouteRefresh(input=input.subrange(header.length-19))
+        # a type that is not known: the body is kept, so that nothing is skipped (the receiver answers with Bad Message Type, RFC 4271 6.1)
+        .. => unknown :[..]u8(input=input.subrange(header.length-19))
+
+# RFC 2918 3. RFC 7313 3 uses the reserved octet as the message subtype of the enhanced route refresh
+format RouteRefresh:
+    afi :AFI
+    reserved :u8
+    safi :SAFI
 
 format Open:
     version :u8
@@ -38,6 +55,8 @@ enum BGPOptionType:
 enum CapabilityCode:
     :u8
     multiprotocol = 1
+    route_refresh = 2 # RFC 2918 2
+    four_octet_as = 65 # RFC 6793 3
 
 format MultiProtocolCapability:
     afi :AFI
@@ -49,6 +68,8 @@ format Capability:
     len  :u8
     match code:
         CapabilityCode.multiprotocol => multi_protocol :MultiProtocolCapability(input=input.subrange(len))
+        CapabilityCode.route_refresh => len == 0 # RFC 2918 2
+        CapabilityCode.four_octet_as => four_octet_as :u32(input=input.subrange(len)) # the AS of the speaker (RFC 6793 3)
         .. => data :[len]u8
 
 format BGPOption:
@@ -149,6 +170,8 @@ format PathAttribute:
         AttributeCode.LOCAL_PREF => local_pref :u32(input=input.subrange(len_tmp))
         AttributeCode.ATOMIC_AGGREGATE => len_tmp == 0
         AttributeCode.AGGREGATOR => aggregator :Aggregator(input=input.subrange(len_tmp))
+        AttributeCode.AS4_PATH => as4_path :As4Path(input=input.subrange(len_tmp)) # RFC 6793 3
+        AttributeCode.AS4_AGGREGATOR => as4_aggregator :As4Aggregator(input=input.subrange(len_tmp)) # RFC 6793 3
         AttributeCode.COMMUNITIES => communities :[..]u32(input=input.subrange(len_tmp))
         AttributeCode.EXTENDED_COMMUNITIES => extended_communities :[..]ExtendedCommunity(input=input.subrange(len_tmp))
         # the BGP-LS Attribute is a set of TLVs (RFC 9552 5.3)
@@ -168,9 +191,17 @@ enum AsPathSegmentType:
 
 
 format Aggregator:
-    # the AS is 2 octets here; it is 4 octets between speakers that both support 4-octet AS numbers (RFC 6793), which the message does not tell
-    as :u16
+    # the AS is 4 octets between speakers that both support 4-octet AS numbers (RFC 6793 4.1), which the message does not tell
+    if bgp_session.four_octet_as:
+        as4 :u32
+    else:
+        as :u16
     addr :[..]u8
+
+# always 4-octet ASes (RFC 6793 3)
+format As4Aggregator:
+    as :u32
+    addr :[4]u8
 
 enum Origin:
     :u8
@@ -182,10 +213,29 @@ format AsPath:
     segments :[..]AsPathSegment
 
 format AsPathSegment:
-    # an AS is 2 octets here; it is 4 octets between speakers that both support 4-octet AS numbers (RFC 6793), which the message does not tell
+    # an AS is 4 octets between speakers that both support 4-octet AS numbers (RFC 6793 4.1), which the message does not tell
     type :AsPathSegmentType
     len  :u8
-    data :[len]u16
+    if bgp_session.four_octet_as:
+        data4 :[len]u32
+    else:
+        data :[len]u16
+
+# always 4-octet ASes (RFC 6793 3)
+format As4Path:
+    segments :[..]As4PathSegment
+
+format As4PathSegment:
+    type :AsPathSegmentType
+    len  :u8
+    data :[len]u32
+
+# for tests: the session state first, then a packet (four_octet_as: 0 or 1)
+format BGPPacketInSession:
+    four_octet_as :u8
+    four_octet_as <= 1
+    bgp_session.four_octet_as = four_octet_as == 1
+    packet :BGPPacket
 
 format NetWorkReachabilityInfo:
     prefix_len :u8 # in bits
