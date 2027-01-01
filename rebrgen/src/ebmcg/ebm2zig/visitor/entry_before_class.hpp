@@ -160,11 +160,141 @@ DEFINE_VISITOR(entry_before) {
     config.alt_binary_op[ebm::BinaryOp::logical_and] = "and";
     config.alt_binary_op[ebm::BinaryOp::logical_or] = "or";
 
+    // The bits of the magnitude that a value can have, and whether it can be negative: an int
+    // literal has the bits of its value, a cast that widens keeps those of its source.
+    struct ValueBits {
+        size_t bits = 0;
+        bool is_signed = false;
+    };
+    auto value_bits = [&](auto&& self, ebm::ExpressionRef ref) -> expected<std::optional<ValueBits>> {
+        MAYBE(expr, ctx.get(ref));
+        if (auto value = expr.body.int_value()) {
+            return ValueBits{size_t(std::bit_width(value->value())), false};
+        }
+        if (auto value = expr.body.int64_value()) {
+            return ValueBits{size_t(std::bit_width(*value)), false};
+        }
+        auto kind = ctx.get_kind(expr.body.type);
+        if (kind != ebm::TypeKind::UINT && kind != ebm::TypeKind::INT) {
+            return std::nullopt;
+        }
+        MAYBE(bits, get_type_size_bit(ctx, expr.body.type));
+        ValueBits own{kind == ebm::TypeKind::INT ? bits - 1 : bits, kind == ebm::TypeKind::INT};
+        // x % 4 is below 4, x & 0x1f is at most 0x1f
+        if (auto bop = expr.body.bop(); bop && kind == ebm::TypeKind::UINT && (*bop == ebm::BinaryOp::mod || *bop == ebm::BinaryOp::bit_and)) {
+            MAYBE(right_ref, expr.body.right());
+            MAYBE(right, ctx.get(right_ref));
+            std::optional<std::uint64_t> literal;
+            if (auto value = right.body.int_value()) {
+                literal = value->value();
+            }
+            else if (auto value = right.body.int64_value()) {
+                literal = *value;
+            }
+            if (literal && *bop == ebm::BinaryOp::mod && *literal != 0) {
+                return ValueBits{std::min(own.bits, size_t(std::bit_width(*literal - 1))), false};
+            }
+            if (literal && *bop == ebm::BinaryOp::bit_and) {
+                return ValueBits{std::min(own.bits, size_t(std::bit_width(*literal))), false};
+            }
+        }
+        if (auto cast = expr.body.type_cast_desc(); cast && expr.body.kind == ebm::ExpressionKind::TYPE_CAST) {
+            MAYBE(source, self(self, cast->source_expr));
+            if (source && source->bits <= own.bits && (!source->is_signed || own.is_signed)) {
+                return source;
+            }
+        }
+        return own;
+    };
+    // Whether a value can come from the input: a field, a parameter or a variable of the format. The
+    // variables without a name are the counters of ebmgen (of a loop, of the bits of a read), whose
+    // range ebmgen knows.
+    auto from_input = [&](auto&& self, ebm::ExpressionRef ref) -> expected<bool> {
+        MAYBE(expr, ctx.get(ref));
+        switch (expr.body.kind) {
+            case ebm::ExpressionKind::LITERAL_INT:
+            case ebm::ExpressionKind::LITERAL_INT64:
+            case ebm::ExpressionKind::LITERAL_BOOL:
+                return false;
+            case ebm::ExpressionKind::IDENTIFIER: {
+                MAYBE(decl, ctx.get(from_weak(*expr.body.id())));
+                if (auto var = decl.body.var_decl()) {
+                    return !is_nil(var->name);
+                }
+                return true;
+            }
+            case ebm::ExpressionKind::BINARY_OP: {
+                MAYBE(left, self(self, *expr.body.left()));
+                if (left) {
+                    return true;
+                }
+                return self(self, *expr.body.right());
+            }
+            case ebm::ExpressionKind::UNARY_OP:
+                return self(self, *expr.body.operand());
+            case ebm::ExpressionKind::TYPE_CAST:
+                return self(self, expr.body.type_cast_desc()->source_expr);
+            default:
+                return true;
+        }
+    };
+    // The data decides the values of a decode: + - * that overflow their type are wrong data, which
+    // a function that can fail returns as such and does not panic for (in a release build that would
+    // be undefined). Where the types and literals show that the result fits, nothing is checked.
+    auto overflow_checked = [&, value_bits, from_input](ebm::BinaryOp bop, bool is_signed, size_t bits, std::string_view type,
+                                            ebm::ExpressionRef left_ref, ebm::ExpressionRef right_ref, Result left, Result right) -> expected<std::optional<Result>> {
+        const char* name = bop == ebm::BinaryOp::add ? "add" : bop == ebm::BinaryOp::sub ? "sub"
+                                                         : bop == ebm::BinaryOp::mul ? "mul"
+                                                                                     : nullptr;
+        if (!name || !ctx.config().function_can_fail || bits == 0) {
+            return std::nullopt;
+        }
+        if (is_int_literal(ctx.get_kind(left_ref)) && is_int_literal(ctx.get_kind(right_ref))) {
+            return std::nullopt;  // known at compile time
+        }
+        MAYBE(left_input, from_input(from_input, left_ref));
+        MAYBE(right_input, from_input(from_input, right_ref));
+        if (!left_input && !right_input) {
+            return std::nullopt;
+        }
+        MAYBE(left_bits, value_bits(value_bits, left_ref));
+        MAYBE(right_bits, value_bits(value_bits, right_ref));
+        if (left_bits && right_bits) {
+            const size_t room = is_signed ? bits - 1 : bits;
+            const bool negative = left_bits->is_signed || right_bits->is_signed;
+            const size_t wider = std::max(left_bits->bits, right_bits->bits);
+            bool fits = false;
+            if (bop == ebm::BinaryOp::add) {
+                fits = (is_signed || !negative) && wider + 1 <= room;
+            }
+            else if (bop == ebm::BinaryOp::sub) {
+                fits = is_signed && wider + 1 <= room;
+                // 4 - x % 4
+                MAYBE(left_expr, ctx.get(left_ref));
+                std::optional<std::uint64_t> literal;
+                if (auto value = left_expr.body.int_value()) {
+                    literal = value->value();
+                }
+                else if (auto value = left_expr.body.int64_value()) {
+                    literal = *value;
+                }
+                fits = fits || (literal && !right_bits->is_signed && right_bits->bits < 64 && (std::uint64_t(1) << right_bits->bits) - 1 <= *literal);
+            }
+            else {
+                fits = (is_signed || !negative) && left_bits->bits + right_bits->bits <= room;
+            }
+            if (fits) {
+                return std::nullopt;
+            }
+        }
+        return CODE("(std.math.", name, "(", type, ", ", left.to_writer(), ", ", right.to_writer(), ") catch return error.ValidationFailed)");
+    };
+
     // A sub-byte int (u4, ...) is a real type in Zig, so `u8(a_u4 * 4)`, whose product the
     // IR types as u4, would overflow before the cast widens it. The other backends hold such
     // values in the enclosing 8/16/32/64 bit int and calculate there; do the same wherever the
     // result is not required to have the narrow type (cast source, comparison operand).
-    auto visit_widened = [&](auto&& self, ebm::ExpressionRef ref) -> expected<Result> {
+    auto visit_widened = [&, overflow_checked](auto&& self, ebm::ExpressionRef ref) -> expected<Result> {
         MAYBE(expr, ctx.get(ref));
         auto bop = expr.body.bop();
         auto type_kind = ctx.get_kind(expr.body.type);
@@ -187,7 +317,12 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(left, self(self, left_ref));
         MAYBE(right, self(self, right_ref));
         auto prefix = type_kind == ebm::TypeKind::UINT ? "u" : "i";
-        return CODE("(@as(", std::format("{}{}", prefix, container), ", ", left.to_writer(), ") ", to_string(*bop), " ", right.to_writer(), ")");
+        auto type = std::format("{}{}", prefix, container);
+        MAYBE(checked, overflow_checked(*bop, type_kind == ebm::TypeKind::INT, container, type, left_ref, right_ref, CODE("@as(", type, ", ", left.to_writer(), ")"), right));
+        if (checked) {
+            return std::move(*checked);
+        }
+        return CODE("(@as(", type, ", ", left.to_writer(), ") ", to_string(*bop), " ", right.to_writer(), ")");
     };
 
     // Zig shift operators require RHS to be the log2 type of LHS (e.g. u6 for u64)
@@ -218,7 +353,7 @@ DEFINE_VISITOR(entry_before) {
         const auto& keyword = vctx.var_decl.decl_kind() == ebm::VariableDeclKind::MUTABLE ? vctx.config().variable_define_keyword : vctx.config().constant_define_keyword;
         return CODELINE(keyword, " ", name, ": [", std::format("{}", length), "]u8 = \"", escape_bytes_as_hex(bytes), "\".*;");
     };
-    config.binary_op_custom = [&, visit_widened, is_sequence, visit_as_slice, in_enum_member](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+    config.binary_op_custom = [&, visit_widened, is_sequence, visit_as_slice, in_enum_member, value_bits, overflow_checked, from_input](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         // Zig has no == on arrays, slices or strings: compare the elements
         if ((bctx.bop == ebm::BinaryOp::equal || bctx.bop == ebm::BinaryOp::not_equal) && is_sequence(bctx.left) && is_sequence(bctx.right)) {
             MAYBE(left_expr, ctx.get(bctx.left));
@@ -258,6 +393,22 @@ DEFINE_VISITOR(entry_before) {
             }
             return CODE(bctx.bop == ebm::BinaryOp::div ? "@divTrunc(" : "@rem(", left.to_writer(), ", ", right.to_writer(), ")");
         }
+        if (bctx.bop == ebm::BinaryOp::add || bctx.bop == ebm::BinaryOp::sub || bctx.bop == ebm::BinaryOp::mul) {
+            auto kind = ctx.get_kind(bctx.type);
+            // a usize is a count or an offset of ebmgen, which checks its own
+            if (*in_enum_member || (kind != ebm::TypeKind::UINT && kind != ebm::TypeKind::INT)) {
+                return pass;
+            }
+            MAYBE(bits, get_type_size_bit(ctx, bctx.type));
+            MAYBE(type, ctx.visit(bctx.type));
+            MAYBE(left, ctx.visit(bctx.left));
+            MAYBE(right, ctx.visit(bctx.right));
+            MAYBE(checked, overflow_checked(bctx.bop, kind == ebm::TypeKind::INT, bits, type.to_string(), bctx.left, bctx.right, std::move(left), std::move(right)));
+            if (checked) {
+                return std::move(*checked);
+            }
+            return pass;
+        }
         if (bctx.bop != ebm::BinaryOp::left_shift && bctx.bop != ebm::BinaryOp::right_shift) {
             return pass;
         }
@@ -287,6 +438,22 @@ DEFINE_VISITOR(entry_before) {
             right_inner = std::move(rhs);
         }
         auto op = to_string(bctx.bop);
+        // An amount of the input can be the width of the value or more, which is wrong data
+        if (ctx.config().function_can_fail && !*in_enum_member && !from_float) {
+            auto amount_ref = bctx.right;
+            while (bctx.is(ebm::ExpressionKind::TYPE_CAST, amount_ref)) {
+                MAYBE(source, bctx.get_field<"type_cast_desc.source_expr">(amount_ref));
+                amount_ref = source;
+            }
+            MAYBE(bits, get_type_size_bit(ctx, bctx.type));
+            MAYBE(amount_bits, value_bits(value_bits, bctx.right));
+            MAYBE(amount_input, from_input(from_input, bctx.right));
+            const bool fits = !amount_input || is_int_literal(bctx.get_kind(amount_ref)) ||
+                              (amount_bits && !amount_bits->is_signed && amount_bits->bits < 64 && (std::uint64_t(1) << amount_bits->bits) - 1 < bits);
+            if (!fits && bits != 0) {
+                return CODE("(", left.to_writer(), " ", op, " (std.math.cast(std.math.Log2Int(@TypeOf(", left.to_writer(), ")), ", right_inner.to_writer(), ") orelse return error.ValidationFailed))");
+            }
+        }
         return CODE("(", left.to_writer(), " ", op, " @intCast(", right_inner.to_writer(), "))");
     };
 
@@ -695,6 +862,7 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         fctx.config().in_function = true;
+        fctx.config().function_can_fail = ret_str.find('!') != std::string::npos;
         return w;
     };
 

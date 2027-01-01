@@ -59,13 +59,52 @@ DECODE = [
     # an offset of a range before the start of the input: the data are wrong
     ("Before", "ff 01", WRONG),
     ("Before", "01 02", "OK"),
+    # arithmetic on values of the input that overflows its type: the data are wrong, no panic
+    ("ArithLen", "07 aabb", "OK"),
+    ("ArithLen", "03 aabb", WRONG),
+    ("ArithSub", "01 02", WRONG),
+    ("ArithAdd", "ff 02", WRONG),
+    ("ArithMul", "10 10", WRONG),
+    ("ArithMul", "02 02", "OK"),
+    ("ArithShift", "01 02", "OK"),
+    ("ArithShift", "01 09", WRONG),
+    ("ArithAdd64", "ffffffffffffffff 0000000000000002", WRONG),
 ]
 
-# a format of this test, after those of probe.bgn
+# the formats of this test, after those of probe.bgn
 BEFORE = """
 format Before:
     at :i8
     x :[1]u8(input = input.subrange(1, at))
+
+format ArithLen:
+    n :u8
+    x :[n - 5]u8
+
+format ArithSub:
+    a :u8
+    b :u8
+    a - b < 200
+
+format ArithAdd:
+    a :u8
+    b :u8
+    a + b > 3
+
+format ArithMul:
+    a :u8
+    b :u8
+    a * b > 3
+
+format ArithShift:
+    a :u8
+    b :u8
+    (a << b) > 3
+
+format ArithAdd64:
+    a :u64
+    b :u64
+    a + b > 3
 """
 
 MAIN = """const std = @import("std");

@@ -21,6 +21,8 @@ std::uint64_t peek_size = 0;
 bool function_peeks = false;
 // inside of the body of a function
 bool in_function = false;
+// the function being emitted returns an error union: an overflow of a value of the input can be an error
+bool function_can_fail = false;
 // the kind of the function being emitted (valid while in_function)
 ebm::FunctionKind current_function_kind = ebm::FunctionKind::NORMAL;
 bool use_read_list_helper = false;
