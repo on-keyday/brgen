@@ -259,3 +259,88 @@ format FromBytes:
     n :u8
     data :[n]u8
     x :u16(input = data) # ! input = <bytes> (a field read from the bytes of another field) is not supported by nast yet
+
+# 自前の fn decode / fn encode が読み書きする長さは、宣言した field の和ではない。
+format OwnCodec:
+    n :u8
+    m :u8
+    fn decode():
+        n = input.get(u8)
+        if n == 1:
+            m = input.get(u8)
+    fn encode():
+        output.put(n)
+        if n == 1:
+            output.put(m)
+
+format OwnDecodeOnly:
+    n :u8
+    m :u8
+    fn decode():
+        n = input.get(u8)
+        if n == 1:
+            m = input.get(u8)
+
+format OwnEncodeOnly:
+    n :u8
+    m :u8
+    fn encode():
+        output.put(n)
+        output.put(m)
+
+format OwnNested:
+    v :OwnCodec
+    w :u8
+
+format OtherFn:
+    n :u8
+    m :u8
+    fn sum() -> u8:
+        return n + m
+
+format TailOwnCodec:
+    data :[..]u8 # ! array without length followed by a variable-width field
+    v :OwnCodec
+
+format TailOwnDecodeOnly:
+    data :[..]u8 # ! array without length followed by a variable-width field
+    v :OwnDecodeOnly
+
+format TailOwnEncodeOnly:
+    data :[..]u8 # ! array without length followed by a variable-width field
+    v :OwnEncodeOnly
+
+format TailOwnArray:
+    data :[..]u8 # ! array without length followed by a variable-width field
+    v :[2]OwnCodec
+
+format TailOwnNested:
+    data :[..]u8 # ! array without length followed by a variable-width field
+    v :OwnNested
+
+format TailOwnBranch:
+    k :u8
+    data :[..]u8 # ! array without length followed by a variable-width field
+    if k == 1:
+        v :OwnCodec
+    else:
+        w :u16
+
+format TailOtherFn:
+    data :[..]u8
+    v :OtherFn
+
+format TailAfterOwn:
+    v :OwnCodec
+    data :[..]u8
+    last :u8
+
+# 読む範囲の長さが定数なら、中が自前の fn decode でも長さは分かる
+format TailOwnInRange:
+    data :[..]u8
+    v :OwnCodec(input = input.subrange(2))
+
+format TailOwnInReadRange:
+    k :u8
+    data :[..]u8 # ! array without length followed by a variable-width field
+    v :OwnCodec(input = input.subrange(k))

@@ -348,6 +348,10 @@ namespace brgen::nast::bind {
         if (!state) {
             return unknown();
         }
+        // 自前の fn decode / fn encode が何バイト読み書きするかは、宣言した field の和ではない
+        if (state->decode_kind == FormatKind::custom || state->encode_kind == FormatKind::custom) {
+            return unknown();
+        }
         auto loc = a.header_at(fmt.id())->loc;
         auto total = fixed(0);
         for (auto& f : state->fields) {

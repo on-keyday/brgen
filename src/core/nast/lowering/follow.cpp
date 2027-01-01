@@ -45,6 +45,17 @@ namespace brgen::nast::lowering {
             return sz->bits;
         }
 
+        // field が読む幅。自前の fn decode を持つ型でも、読む範囲 (subrange) の長さが定数ならその長さ
+        // (範囲の中が残るのは error なので、型の幅が分かる時は必ず同じになる)。
+        std::optional<std::uint64_t> field_bits(Context& c, Node<Field> f) {
+            if (auto bits = fixed_bits(c, f.ref(c.a)->type)) {
+                return bits;
+            }
+            auto len = subrange_length(c, f);
+            auto n = len ? const_uint(c.a, c.tables, len) : std::nullopt;
+            return n && *n <= ~std::uint64_t(0) / 8 ? std::optional(*n * 8) : std::nullopt;
+        }
+
         FieldFollow::Kind kind_of(Context& c, Node<Statement> s) {
             auto f = s.as_any<Field>();
             if (!f) {
@@ -54,7 +65,7 @@ namespace brgen::nast::lowering {
             if (t.as_any<StrLiteralType>()) {
                 return FieldFollow::Kind::constant;
             }
-            return fixed_bits(c, f.ref(c.a)->type) ? FieldFollow::Kind::fixed : FieldFollow::Kind::normal;
+            return field_bits(c, f) ? FieldFollow::Kind::fixed : FieldFollow::Kind::normal;
         }
     }  // namespace
 
@@ -317,7 +328,7 @@ namespace brgen::nast::lowering {
                 }
                 return out;
             }
-            tail += *fixed_bits(c, s.as_any<Field>().ref(a)->type);
+            tail += *field_bits(c, s.as_any<Field>());
         }
         out.eventual = FieldFollow::Kind::end;
         out.tail_bits = tail;
