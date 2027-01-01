@@ -1,0 +1,3 @@
+module p.fill_then_field
+@endian big
+packet P { xs: bytes[remaining], last: u16 }

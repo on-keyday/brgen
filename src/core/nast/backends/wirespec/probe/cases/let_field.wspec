@@ -1,0 +1,3 @@
+module p.let_field
+@endian big
+packet P { a: u8, let twice: u16 = a * 2, require twice < 100 }

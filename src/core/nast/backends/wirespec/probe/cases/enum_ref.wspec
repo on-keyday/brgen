@@ -1,0 +1,4 @@
+module p.enum_ref
+@endian big
+enum K: u8 { A = 1, B = 2 }
+packet P { k: K, v: if k == K.A { u16 } }

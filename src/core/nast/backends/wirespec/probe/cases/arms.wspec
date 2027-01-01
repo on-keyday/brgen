@@ -1,0 +1,6 @@
+module p.arms
+@endian big
+packet A1 { x: u8, y: u16 }
+packet A2 { z: u32 }
+packet A3 { }
+packet P { a: u8, b: match a { 1 => A1, 2..=4 => A2, _ => A3 }, t: u8, require t != 7 }

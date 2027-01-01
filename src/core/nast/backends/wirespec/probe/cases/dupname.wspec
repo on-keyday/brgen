@@ -1,0 +1,3 @@
+module p.dupname
+@endian big
+packet P { a: u8, v: if a == 1 { u8 }, v: if a != 1 { u16 } }

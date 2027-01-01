@@ -1,0 +1,3 @@
+module p.fill16
+@endian big
+packet P { n: u8, xs: [u16; fill] }

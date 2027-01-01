@@ -1,0 +1,3 @@
+module p.magic
+@endian big
+packet P { m: bytes[2], require m == 0x6162 }

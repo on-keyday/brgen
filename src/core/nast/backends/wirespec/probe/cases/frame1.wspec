@@ -1,0 +1,8 @@
+module p.frame1
+@endian big
+frame F = match tag: u8 {
+  0x01 => One { x: u8, y: u16 },
+  0x02..=0x04 => Two { z: u32 },
+  _ => Other { rest: bytes[remaining] },
+}
+packet P { f: F, t: u8 }

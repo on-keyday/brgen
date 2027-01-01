@@ -1,0 +1,3 @@
+module p.serialize_checks
+@endian big
+packet P { a: u8, b: if a == 1 { u8 }, require a != 7 }

@@ -1,0 +1,4 @@
+module p.array_nomax
+@endian big
+packet E { k: u8 }
+packet P { n: u8, xs: [E; n] }
