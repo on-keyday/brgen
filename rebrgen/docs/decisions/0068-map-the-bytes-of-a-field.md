@@ -7,7 +7,7 @@
 ## 状態
 
 決定 (2026-12-27)。「決めた事」の 5 点は、全部推奨のとおりに決まった。最初の段は A。
-A は実装した (2026-12-28)。ebmgen は全言語で読み書きする。nast (go、ts) は長さの分かる `[n]u8` だけで、`[..]u8` の map と `input.subrange(n).map(..)` は生成時の error。`input.xor` は消し、websocket.bgn と、その写しの test_cases.bgn、full_networks.bgn を A に書き換えた。B と C はまだ。
+A は実装した (2026-12-28)。ebmgen は全言語で読み書きする。nast (go、ts) も読み書きする (2027-01-02 に `[..]u8` の map と `input.subrange(n).map(..)` を足した)。ただし、後ろの field の値を探して終わる `[..]u8` の map は、nast では生成時の error。`input.xor` は消し、websocket.bgn と、その写しの test_cases.bgn、full_networks.bgn を A に書き換えた。B と C はまだ。
 文中の「確かめた」は実際に動かした事、「推測」は動かしていない事。
 
 ## 判断

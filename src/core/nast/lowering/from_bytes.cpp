@@ -78,7 +78,7 @@ namespace brgen::nast::lowering {
             bool direct = any_node(a, p.field, [&](NodeAny n) {
                 auto m = n.as_any<MemberAccess>();
                 auto base = m ? strip_paren(a, m.ref(a)->base).as_any<SpecialLiteral>() : Node<SpecialLiteral>{};
-                return base && base.ref(a)->kind == SpecialLiteralKind::input_ && ident_text(a, m.ref(a)->member) == "offset";
+                return base && base.ref(a)->kind == SpecialLiteralKind::input_ && (ident_text(a, m.ref(a)->member) == "offset" || ident_text(a, m.ref(a)->member) == "bit_offset");
             });
             if (direct) {
                 return "the field itself uses input.offset, and it is not decided which input it counts in";

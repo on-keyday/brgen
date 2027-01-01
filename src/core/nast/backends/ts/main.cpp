@@ -3004,6 +3004,40 @@ namespace {
             return tail;
         }
 
+        // `input = input.map(f, g)`: src の i 番目を fn(b, i) に替えた新しい Uint8Array を作り、その名前を返す。
+        // i はその field の先頭から数える。
+        expected<std::string> map_into(Node<Field> f, Node<Expr> fn, const std::string& src) {
+            auto i = p.names.of(derived_name("i", f));
+            auto mapped = p.names.of(derived_name("mapped", f));
+            auto mc = lowering::byte_map_call(lc, fn);
+            p.replaced[mc.byte.id()] = Val{src + "[" + i + "]", p.int_repr(8, false)};
+            p.replaced[mc.index.id()] = Val{i, p.int_repr(32, false)};
+            MAYBE(called, p.call(mc.call));
+            w.writeln("const ", mapped, " = new Uint8Array(", src, ".length);");
+            block(std::format("for (let {} = 0; {} < {}.length; {}++)", i, i, src, i), mapped + "[" + i + "] = " + p.to_num(called) + ";");
+            return mapped;
+        }
+
+        expected<void> unmap_bytes(Node<Field> f, const lowering::ByteMap& m, const std::string& t, const std::string& raw) {
+            MAYBE(mapped, map_into(f, m.decode, raw));
+            w.writeln(t, " = ", mapped, ";");
+            return {};
+        }
+
+        expected<void> put_mapped(Node<Field> f, const lowering::ByteMap& m, const std::string& t) {
+            if (!m.encode) {
+                w.writeln(p.fail("field " + std::string(name_of(a, f)) + " has no function of encode in input.map"));
+                return {};
+            }
+            if (mode == Mode::count) {
+                put_bytes(t);  // 1 バイトずつ替えても長さは変わらない
+                return {};
+            }
+            MAYBE(mapped, map_into(f, m.encode, t));
+            put_bytes(mapped);
+            return {};
+        }
+
         // 長さの無いバイト列。どこまで読むかは後ろに何が来るか (follow) で決まる。
         expected<void> array_until_end(Node<Field> f, Node<ArrayType> arr, Node<Expr> target,
                                        const lowering::FieldFollow& follow) {
@@ -3018,7 +3052,18 @@ namespace {
             if (!decode) {
                 MAYBE_VOID(checked, check_elements(f, arr, target));
             }
+            auto map = target ? lowering::byte_map(lc, f) : std::nullopt;
+            if (map && !decode) {
+                MAYBE(t, p.expr(target));
+                return put_mapped(f, *map, t.text);
+            }
             MAYBE_VOID(done, bytes_until_end(f, arr, target, follow));
+            if (map) {
+                MAYBE(t, p.expr(target));
+                auto raw = p.names.of(derived_name("raw", f));
+                w.writeln("const ", raw, " = ", t.text, ";");
+                MAYBE_VOID(r, unmap_bytes(f, *map, t.text, raw));
+            }
             return decode ? check_elements(f, arr, target) : expected<void>{};
         }
 
@@ -3758,23 +3803,6 @@ namespace {
             MAYBE(nv, p.int_expr(len, "array length"));
             auto n = p.to_num(nv);
             if (auto m = lowering::byte_map(lc, f)) {
-                // `input = input.map(f, g)`: 読んだバイト列の i 番目を f(b, i) に替えたものが値。
-                // 書くときは g(b, i) を書く。入力を書き換えないよう、新しい Uint8Array に入れる。
-                if (m->after_subrange) {
-                    return unexpect_loc_error(m->call, "input.subrange(...).map(...) is not supported by nast yet");
-                }
-                auto i = p.names.of(derived_name("i", f));
-                auto mapped = p.names.of(derived_name("mapped", f));
-                // src を fn で写した Uint8Array を mapped に置く。
-                auto map_into = [&](Node<Expr> fn, const std::string& src) -> expected<void> {
-                    auto mc = lowering::byte_map_call(lc, fn);
-                    p.replaced[mc.byte.id()] = Val{src + "[" + i + "]", p.int_repr(8, false)};
-                    p.replaced[mc.index.id()] = Val{i, p.int_repr(32, false)};
-                    MAYBE(called, p.call(mc.call));
-                    w.writeln("const ", mapped, " = new Uint8Array(", src, ".length);");
-                    block(std::format("for (let {} = 0; {} < {}.length; {}++)", i, i, src, i), mapped + "[" + i + "] = " + p.to_num(called) + ";");
-                    return {};
-                };
                 if (decode) {
                     auto name = p.names.of(derived_name("n", f));
                     auto raw = p.names.of(derived_name("raw", f));
@@ -3782,22 +3810,12 @@ namespace {
                     need(name);
                     w.writeln("const ", raw, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", name, ");");
                     w.writeln(rd, ".off += ", name, ";");
-                    MAYBE_VOID(r, map_into(m->decode, raw));
-                    w.writeln(t.text, " = ", mapped, ";");
-                    return {};
+                    return unmap_bytes(f, *m, t.text, raw);
                 }
-                if (!m->encode) {
-                    w.writeln(p.fail("field " + std::string(name_of(a, f)) + " has no function of encode in input.map"));
-                    return {};
+                if (m->encode) {
+                    MAYBE_VOID(r, check_count(target, len));
                 }
-                MAYBE_VOID(r, check_count(target, len));
-                if (mode == Mode::count) {
-                    put_bytes(t.text);  // 1 バイトずつ替えても長さは変わらない
-                    return {};
-                }
-                MAYBE_VOID(r2, map_into(m->encode, t.text));
-                put_bytes(mapped);
-                return {};
+                return put_mapped(f, *m, t.text);
             }
             if (decode) {
                 auto name = p.names.of(derived_name("n", f));

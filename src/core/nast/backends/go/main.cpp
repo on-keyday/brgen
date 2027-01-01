@@ -3141,7 +3141,18 @@ namespace {
             if (!decode) {
                 MAYBE_VOID(checked, check_elements(f, arr, target));
             }
+            auto map = target ? lowering::byte_map(lc, f) : std::nullopt;
+            if (map && !decode) {
+                MAYBE(t, p.expr(target));
+                return put_mapped(f, *map, t);
+            }
             MAYBE_VOID(done, bytes_until_end(f, arr, target, follow));
+            if (map) {
+                MAYBE(t, p.expr(target));
+                auto raw = p.names.of(derived_name("raw", f));
+                w.writeln(raw, " := ", t);
+                MAYBE_VOID(r, unmap_bytes(f, *map, t, raw, true));
+            }
             return decode ? check_elements(f, arr, target) : expected<void>{};
         }
 
@@ -3972,6 +3983,45 @@ namespace {
             return {};
         }
 
+        // `input = input.map(f, g)`: fn(byte, i) の綴り。i はその field の先頭から数える。
+        expected<std::string> mapped_byte(Node<Field> f, Node<Expr> fn, std::string byte) {
+            auto mc = lowering::byte_map_call(lc, fn);
+            p.replaced[mc.byte.id()] = std::move(byte);
+            p.replaced[mc.index.id()] = "uint64(" + p.names.of(derived_name("i", f)) + ")";
+            return p.call(mc.call);
+        }
+
+        // 読んだバイト列 raw の i 番目を f(b, i) に替えて t に入れる。読んだ元を書き換えないよう、
+        // スライスの口でも別の領域に入れる。
+        expected<void> unmap_bytes(Node<Field> f, const lowering::ByteMap& m, const std::string& t, const std::string& raw, bool make) {
+            if (make) {
+                w.writeln(t, " = make([]byte, len(", raw, "))");
+            }
+            auto i = p.names.of(derived_name("i", f));
+            MAYBE(mapped, mapped_byte(f, m.decode, raw + "[" + i + "]"));
+            block("for " + i + " := range " + raw, t + "[" + i + "] = " + mapped);
+            return {};
+        }
+
+        // t の i 番目を g(b, i) に替えて書く。
+        expected<void> put_mapped(Node<Field> f, const lowering::ByteMap& m, const std::string& t) {
+            if (!m.encode) {
+                w.writeln(p.fail(std::format("errors.New({})", go_string(std::format("field \"{}\" has no function of encode in input.map", where())))));
+                return {};
+            }
+            if (mode == Mode::count) {
+                put_bytes(t);  // 1 バイトずつ替えても長さは変わらない
+                return {};
+            }
+            auto i = p.names.of(derived_name("i", f));
+            auto at = p.names.of(derived_name(f == subrange_field ? "mapStart" : "start", f));  // start は部分範囲の先頭
+            w.writeln(at, " := len(out)");
+            put_bytes(t + "[:]");
+            MAYBE(mapped, mapped_byte(f, m.encode, t + "[" + i + "]"));
+            block("for " + i + " := range " + t, "out[" + at + "+" + i + "] = " + mapped);
+            return {};
+        }
+
         // []byte はスライスのまま切り出す / 足す。それ以外は lowering の文の形。
         expected<void> array(Node<Field> f, Node<ArrayType> arr) {
             auto it = strip_wrappers(a, arr.ref(a)->element_type).as_any<IntType>();
@@ -3987,46 +4037,16 @@ namespace {
             auto target = lowering::field_ref(lc, f);
             MAYBE(t, p.expr(target));
             if (auto m = lowering::byte_map(lc, f)) {
-                // `input = input.map(f, g)`: 読んだバイト列の i 番目を f(b, i) に替える。
-                // 読んだ元を書き換えないよう、スライスの口でも別の領域に入れる。
-                if (m->after_subrange) {
-                    return unexpect_loc_error(m->call, "input.subrange(...).map(...) is not supported by nast yet");
-                }
                 auto fixed = const_uint(a, tables, len);
-                auto i = p.names.of(derived_name("i", f));
-                auto map_text = [&](Node<Expr> fn, std::string byte) -> expected<std::string> {
-                    auto mc = lowering::byte_map_call(lc, fn);
-                    p.replaced[mc.byte.id()] = std::move(byte);
-                    p.replaced[mc.index.id()] = "uint64(" + i + ")";
-                    return p.call(mc.call);
-                };
                 if (decode) {
                     MAYBE(raw, acquire(f, fixed ? Node<Expr>{} : len, fixed ? *fixed : 0));
                     MAYBE(rt, p.expr(raw));
-                    if (!fixed) {
-                        w.writeln(t, " = make([]byte, len(", rt, "))");
-                    }
-                    MAYBE(mapped, map_text(m->decode, rt + "[" + i + "]"));
-                    block("for " + i + " := range " + rt, t + "[" + i + "] = " + mapped);
-                    return {};
+                    return unmap_bytes(f, *m, t, rt, !fixed);
                 }
-                if (!m->encode) {
-                    w.writeln(p.fail(std::format("errors.New({})", go_string(std::format("field \"{}\" has no function of encode in input.map", where())))));
-                    return {};
-                }
-                if (!fixed) {
+                if (m->encode && !fixed) {
                     MAYBE_VOID(r, check_count(target, len));
                 }
-                if (mode == Mode::count) {
-                    put_bytes(t);  // 1 バイトずつ替えても長さは変わらない
-                    return {};
-                }
-                auto start = p.names.of(derived_name("start", f));
-                w.writeln(start, " := len(out)");
-                put_bytes(t + "[:]");
-                MAYBE(mapped, map_text(m->encode, t + "[" + i + "]"));
-                block("for " + i + " := range " + t, "out[" + start + "+" + i + "] = " + mapped);
-                return {};
+                return put_mapped(f, *m, t);
             }
             if (auto n = const_uint(a, tables, len); n && !p.type_of(target).starts_with("[]")) {
                 auto count = std::to_string(*n);

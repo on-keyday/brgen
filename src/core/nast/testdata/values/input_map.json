@@ -5,5 +5,11 @@
     ["Masked", "0137fa213d00", {"mask": 1, "key": "37fa213d", "len": 0, "data": ""}],
     ["Masked", "0137fa213d0356", null],
     ["Shifted", "0162636465", {"k": 1, "data": "61626364"}],
-    ["DecodeOnly", "0001", {"data": "0102"}, 0]
+    ["DecodeOnly", "0001", {"data": "0102"}, 0],
+    ["Ranges", "fa035b5d5ffafa727476626068696d1234", {"k": 250, "n": 3, "rest": "616263", "fixed": "00ff", "counted": "78797a", "last": "68656c6c6f", "end": 4660}],
+    ["Ranges", "050005050001", {"k": 5, "n": 0, "rest": "", "fixed": "00ff", "counted": "", "last": "", "end": 1}],
+    ["Ranges", "05090001", null],
+    ["ToEnd", "01fffe00", {"a": 1, "body": "0001ff"}],
+    ["ToEnd", "01", {"a": 1, "body": ""}],
+    ["TooLong", "010203", null]
 ]

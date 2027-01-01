@@ -904,17 +904,6 @@ namespace brgen::nast::backend::codec {
             if (counting && made_data.contains(f.id())) {
                 return d().count_made(f);
             }
-            if (auto m = lowering::byte_map(lc, f)) {
-                // 配列の口が受け持つのは [n]u8 の形だけ (長さの無い [..]u8 は読む所が別)。
-                if (m->after_subrange) {
-                    return unexpect_loc_error(m->call, "input.subrange(...).map(...) is not supported by nast yet");
-                }
-                auto arr = strip_wrappers(a, f.ref(a)->type).as_any<ArrayType>();
-                auto len = arr ? arr.ref(a)->length : Node<Expr>{};
-                if (!len || len.as_any<Range>()) {
-                    return unexpect_loc_error(m->call, "input.map of a field without a length ([..]u8) is not supported by nast yet");
-                }
-            }
             return field_here(f);
         }
 
@@ -1239,6 +1228,10 @@ namespace brgen::nast::backend::codec {
                     if (!r) {
                         return r;
                     }
+                }
+                if (lowering::byte_map(lc, f) && follow.kind == lowering::FieldFollow::Kind::constant) {
+                    // 終わりは wire の byte で決まり、encode が確かめる値は変換の前の物なので、合わない
+                    return unexpect_loc_error(f, "input.map of a field without a length ([..]u8) that ends at the value of a later field is not supported by nast yet");
                 }
                 element_progress = decode ? lowering::element_progress(lc, arr.ref(a)->element_type) : lowering::Progress::some;
                 if (element_progress == lowering::Progress::none) {
