@@ -1229,7 +1229,7 @@ DEFINE_VISITOR(entry_before) {
                   // the statements inside can change what the length is made of
                   const auto size = new_local(ctx, "Sub_Length");
                   MAYBE_VOID(declared2, declare_local(ctx, std::format("{} : constant Bgn.U64 := {};", size, length)));
-                  MAYBE(path, range_error_path(ctx, range));
+                  MAYBE(path, range_field_error_path(ctx, range));
                   if (input) {
                       ctx.config().fn.data[canonical_id(ctx, range.io_ref)] = data_name(ctx, from_weak(range.parent_io_ref));
                       w.writeln("Bgn.Sub_Range (", parent, ", ", size, ", ", sub, ", St);");
@@ -1283,7 +1283,7 @@ DEFINE_VISITOR(entry_before) {
                   set_ada_name(ctx, range.io_ref, sub);
                   ctx.config().fn.data[canonical_id(ctx, range.io_ref)] = data_name(ctx, from_weak(range.parent_io_ref));
                   w.writeln("Bgn.Sub_Range_At (Runtime_State.Whole_Input, ", at, length.empty() ? "" : ", " + length, ", ", sub, ", St);");
-                  MAYBE(path, range_error_path(ctx, range));
+                  MAYBE(path, range_field_error_path(ctx, range));
                   MAYBE_VOID(status, check_status(ctx, w, path));
                   w.writeln("Runtime_State.Offset := ", at, ";");
                   auto& cursors = ctx.config().fn.cursors;

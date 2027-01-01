@@ -300,7 +300,7 @@ namespace CODEGEN_NAMESPACE {
     }
 
     // The path of the field that a subrange is read into or written from
-    ebmgen::expected<std::string> range_error_path(auto&& ctx, const ebm::SubByteRange& range) {
+    ebmgen::expected<std::string> range_field_error_path(auto&& ctx, const ebm::SubByteRange& range) {
         for (auto& stmt : ctx.module().module().statements) {
             const ebm::IOData* io = stmt.body.read_data() ? stmt.body.read_data() : stmt.body.write_data();
             if (io && get_id(io->io_ref) == get_id(range.io_ref)) {
