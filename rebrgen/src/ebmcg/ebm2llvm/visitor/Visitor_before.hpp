@@ -56,6 +56,16 @@ CodeWriter type_defs;
 // @__brgen_bytes_equal is called
 bool use_bytes_equal = false;
 
+// the places where a value is copied with the arrays and the formats that it has the addresses of
+std::optional<ebmcodegen::util::ValueCopies> address_copies;
+// the parameters that a function copies at its start, by the body of the function
+std::unordered_map<std::uint64_t, std::vector<ebm::StatementRef>> copied_parameters;
+// @__brgen_own_* functions: the names of those that were written, and their code
+std::unordered_set<std::string> own_functions;
+CodeWriter own_function_defs;
+// a function that is neither decode nor encode has no way to report an error
+bool returns_status = false;
+
 // function definitions produced while emitting a type (variant arm structs
 // visited from emit_union_type); flushed at the module tail
 CodeWriter deferred_funcs;
