@@ -66,8 +66,8 @@ NO_TEXT = {"c", "cpp", "zig", "llvm", "hike"}
 # the languages whose error of an input that ends too early does not name the field
 NO_FIELD_AT_END = {"lua": "unexpected EOF", "php": "unexpected EOF"}
 # encode does not see it either: TypeScript sees that there is no arm, but not that the object of another arm is
-# there, and Hike and ebm2llvm have the fields of all arms. They write a 0 for the field
-KNOWN = {("ts", "no_arm"): ("020500", "020500"), ("hike", "no_arm"): ("020500", "020500"), ("llvm", "no_arm"): ("020500", "020500")}
+# there, and Hike has the fields of all arms. They write a 0 for the field
+KNOWN = {("ts", "no_arm"): ("020500", "020500"), ("hike", "no_arm"): ("020500", "020500")}
 
 
 def cases(lang: str) -> list:
