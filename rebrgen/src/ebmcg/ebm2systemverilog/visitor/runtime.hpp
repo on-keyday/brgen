@@ -16,6 +16,12 @@ typedef enum int {
     BGN_UNSUPPORTED
 } bgn_error_kind;
 
+// "s" after a count that is not 1 (a `?:` of strings would give a byte of 0 for "")
+function automatic string bgn_plural(longint n);
+    if (n == 1) return "";
+    return "s";
+endfunction
+
 // The base of the classes of the formats: a union field holds one of them
 virtual class BgnAny;
 endclass
@@ -69,15 +75,6 @@ class BgnReader;
         base = 0;
     endfunction
 
-    // The reader of bytes that were read (`x :T(input = data)`)
-    static function BgnReader of_bytes(byte unsigned bytes[$], bit bounded);
-        BgnReader r;
-        r = new;
-        r.data = bytes;
-        r.bounded = bounded;
-        return r;
-    endfunction
-
     // The reader of n bytes at offset from the position
     function BgnError sub(longint offset, longint n, string path, bit bounded, output BgnReader s);
         BgnError e;
@@ -89,8 +86,8 @@ class BgnReader;
             return e;
         end
         if (offset > remaining() || n > left) begin
-            if (this.bounded) e = new(BGN_INVALID, path, $sformatf("input ends: the range needs %0d byte%s, %0d left", n, n == 1 ? "" : "s", left), base + pos + offset);
-            else e = new(BGN_SHORT_INPUT, path, $sformatf("input ends: the range needs %0d byte%s, %0d left", n, n == 1 ? "" : "s", left), base + pos + offset, n - left);
+            if (this.bounded) e = new(BGN_INVALID, path, $sformatf("input ends: the range needs %0d byte%s, %0d left", n, bgn_plural(n), left), base + pos + offset);
+            else e = new(BGN_SHORT_INPUT, path, $sformatf("input ends: the range needs %0d byte%s, %0d left", n, bgn_plural(n), left), base + pos + offset, n - left);
             return e;
         end
         s = new;
@@ -131,8 +128,8 @@ class BgnReader;
             return e;
         end
         if (n > left) begin
-            if (bounded) e = new(BGN_INVALID, path, $sformatf("the range ends early: %0d byte%s needed, %0d left", n, n == 1 ? "" : "s", left), base + pos);
-            else e = new(BGN_SHORT_INPUT, path, $sformatf("input ends: %0d byte%s needed, %0d left", n, n == 1 ? "" : "s", left), base + pos, n - left);
+            if (bounded) e = new(BGN_INVALID, path, $sformatf("the range ends early: %0d byte%s needed, %0d left", n, bgn_plural(n), left), base + pos);
+            else e = new(BGN_SHORT_INPUT, path, $sformatf("input ends: %0d byte%s needed, %0d left", n, bgn_plural(n), left), base + pos, n - left);
             return e;
         end
         return null;

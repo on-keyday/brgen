@@ -61,9 +61,23 @@ DEFINE_VISITOR(entry_before) {
                 ctor.writeln(ctx.identifier(f), " = new;");
             }
             else if (type.body.kind == ebm::TypeKind::ARRAY) {
-                MAYBE(elem, type.body.element_type());
-                if (ctx.is(ebm::TypeKind::STRUCT, elem)) {
-                    ctor.writeln("foreach (", ctx.identifier(f), "[i]) ", ctx.identifier(f), "[i] = new;");
+                // each class of an array of fixed length (of arrays): `foreach (f[i0, i1]) f[i0][i1] = new;`
+                size_t depth = 0;
+                auto elem_ref = type.id;
+                while (ctx.is(ebm::TypeKind::ARRAY, elem_ref)) {
+                    MAYBE(t, ctx.get(elem_ref));
+                    MAYBE(e, t.body.element_type());
+                    elem_ref = e;
+                    depth++;
+                }
+                if (ctx.is(ebm::TypeKind::STRUCT, elem_ref)) {
+                    std::string vars, index;
+                    for (size_t i = 0; i < depth; i++) {
+                        vars += std::format("{}i{}", i ? ", " : "", i);
+                        index += std::format("[i{}]", i);
+                    }
+                    auto name = std::string(ctx.identifier(f));
+                    ctor.writeln("foreach (", name, "[", vars, "]) ", name, index, " = new;");
                 }
             }
         }
@@ -277,6 +291,11 @@ DEFINE_VISITOR(entry_before) {
         }
         w.writeln("endfunction");
         w.writeln();
+        // `decode(r)`, which calls `decode_impl(r, runtime_state)`
+        if (auto wrapper_ref = ctx.func_decl.wrapper_function()) {
+            MAYBE(wrapper, ctx.visit(*wrapper_ref));
+            w.write(wrapper.to_writer());
+        }
         return w;
     };
 
@@ -453,7 +472,21 @@ DEFINE_VISITOR(entry_before) {
             if (ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) != ebmcodegen::util::RangeEnd::fixed) {
                 bounded = is_nil(ctx.sub_byte_range.parent_io_ref) ? "0" : std::string(ctx.identifier(ctx.sub_byte_range.parent_io_ref)) + ".bounded";
             }
-            w.writeln(io_, " = BgnReader::of_bytes(", bytes.to_writer(), ", ", bounded, ");");
+            // the bytes are a queue or an array of fixed length
+            auto expr_ref = ctx.sub_byte_range.expression();
+            if (!expr_ref) {
+                return unexpect_error("ebm2systemverilog: a subrange of bytes without the bytes");
+            }
+            MAYBE(expr, ctx.get(*expr_ref));
+            std::string size = bytes.to_string() + ".size()";
+            if (ctx.is(ebm::TypeKind::ARRAY, expr.body.type)) {
+                MAYBE(type, ctx.get(expr.body.type));
+                MAYBE(length, type.body.length());
+                size = sv_int_literal(length.value());
+            }
+            w.writeln(io_, " = new;");
+            w.writeln("for (longint bgn_i = 0; bgn_i < ", size, "; bgn_i++) ", io_, ".data.push_back(", bytes.to_writer(), "[bgn_i]);");
+            w.writeln(io_, ".bounded = ", bounded, ";");
             w.write(do_io.to_writer());
         }
         else {
