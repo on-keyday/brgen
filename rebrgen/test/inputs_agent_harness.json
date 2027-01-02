@@ -980,7 +980,7 @@
         "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/zero.dat",
         "format_name": "TaskControlResponse",
         "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
-        "failure_case": true,
+        "failure_case": false,
         "hex": true
     },
     {

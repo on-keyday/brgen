@@ -1,2 +1,2 @@
-# TaskControlResponse: every length 0, every int 0, the first enum member -- refused: no match arm
+# TaskControlResponse: every length 0, every int 0, the first enum member -- no arm of the match: nothing more is read
 00 00 00 00 00
