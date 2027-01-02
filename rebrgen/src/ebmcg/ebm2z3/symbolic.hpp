@@ -912,7 +912,7 @@ class _SymSearch:
         for v in chosen:
             solver.add(_sym_term(v))
         answer = solver.check()
-        values = None if answer == z3.unsat else answer
+        values = None if answer == z3.unsat else z3.unknown  # the one object: check() makes a new one each time
         if answer == z3.sat:
             model = solver.model()
             values, keys = builtins.dict(node.values), list(self.variables)

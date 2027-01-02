@@ -115,6 +115,10 @@ def check_limits(directory: pl.Path) -> list:
     done, found = explore(directory, "length", ["Length", "--min-bytes", "3", "--max-bytes", "4", "--time", "5"])
     if any(e["shortest"] for e in found["inputs"]):
         wrong.append("an input is called the shortest, but the shorter lengths were not looked at")
+    # z3 gives up on the formulas of the floating point numbers within 1 ms
+    done, found = explore(directory, "float_bits", ["FloatBits", "--min-bytes", "100", "--max-bytes", "100", "--time", "8", "--solver-ms", "1"], "../../src/test/float_bits")
+    if found["complete"] or "is unknown" not in done.stdout and "unknown if it can be" not in done.stdout:
+        wrong.append("a question that z3 gives up on is not reported as unknown")
     return wrong
 
 
