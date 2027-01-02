@@ -238,6 +238,13 @@ T* bgnNewOf(T)(T v) {
     return p;
 }
 
+/// the value of a pointer that a decode reads into: made when the pointer is null
+ref T bgnMade(T)(ref T* p) {
+    if (p is null)
+        p = new T;
+    return *p;
+}
+
 /// the value of a pointer, which must be there
 ref inout(T) bgnDeref(T)(inout(T)* p) {
     if (p is null)
