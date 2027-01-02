@@ -191,6 +191,14 @@ DEFINE_VISITOR(entry_before) {
     // only values of one type
     config.binary_op_wrapper = [](Context_Expression_BINARY_OP& ctx, Result& left, Result& right) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        // `>>` of SystemVerilog is logical: a signed value shifts with its sign by `>>>`
+        if (ctx.bop == ebm::BinaryOp::right_shift) {
+            MAYBE(l, ctx.get(ctx.left));
+            if (!is_nil(l.body.type) && ctx.is(ebm::TypeKind::INT, l.body.type)) {
+                return CODE("($signed(", left.to_writer(), ") >>> ", right.to_writer(), ")");
+            }
+            return pass;
+        }
         if (ctx.bop != ebm::BinaryOp::equal && ctx.bop != ebm::BinaryOp::not_equal) {
             return pass;
         }
@@ -542,7 +550,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("if (", e, " != null) return ", e, ";");
         if (io->kind == ebmcodegen::util::ScalarIO::Kind::float_) {
             // the bits of the float
-            w.writeln(target.to_writer(), " = ", io->bytes == 4 ? "$bitstoshortreal(bgn_u32'(bgn_v))" : "$bitstoreal(bgn_v)", ";");
+            w.writeln(target.to_writer(), " = ", io->bytes == 4 ? "$bitstoshortreal(32'(bgn_v))" : "$bitstoreal(bgn_v)", ";");
         }
         else {
             w.writeln(target.to_writer(), " = ", type.to_writer(), "'(bgn_v);");
@@ -811,6 +819,13 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // the union holds the branch (ADR 0089): the same test as the INIT_CHECK below
+    config.holds_alternative_visitor = [](Context_Expression_HOLDS_ALTERNATIVE& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(field, ctx.visit(ctx.target_expr));
+        MAYBE(arm, sv_union_arm(ctx, ctx.alternative_type));
+        return CODE("(bgn_as_", arm, "(", field.to_writer(), ") != null)");
+    };
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.init_check.init_check_type == ebm::InitCheckType::field_init_encode ||
