@@ -124,6 +124,34 @@ describe("POST /api/generate", () => {
         expect(result.isError).toBe(true);
         expect(result.code).toContain("has its own fn decode");
     });
+
+    // nast2wirespec: as nast-kaitai, and an option that is a number
+    it("nast-wirespec is listed with the options root and max-len", async () => {
+        const langs = await (await app.request("/api/languages")).json() as any[];
+        const wirespec = langs.find((l: any) => l.id === "nast-wirespec");
+        expect(wirespec).toBeDefined();
+        const keys = wirespec.options.map((o: any) => o.key);
+        expect(keys).toContain("root");
+        expect(keys).toContain("max-len");
+    });
+
+    it("nast-wirespec uses root and max-len", async () => {
+        const source = "format First:\n  n :u8\n  items :[n]u16\nformat Last:\n  b :u16\n";
+        const byDefault = await (await generate({ source, lang: "nast-wirespec" })).json() as any;
+        expect(byDefault.isError).toBe(false);
+        expect(byDefault.code).toContain("packet Last {");
+        for (const maxLen of [1024, "1024"]) {
+            const chosen = await (await generate({ source, lang: "nast-wirespec", options: { root: "First", "max-len": maxLen } })).json() as any;
+            expect(chosen.isError).toBe(false);
+            expect(chosen.code).toContain("@max_len(1024) items: [u16be; n]");
+        }
+    });
+
+    it("nast-wirespec reports a refusal as an error", async () => {
+        const result = await (await generate({ source: "format A:\n  v :f32\n", lang: "nast-wirespec" })).json() as any;
+        expect(result.isError).toBe(true);
+        expect(result.code).toContain("a .wspec has no type for it");
+    });
 });
 
 // ---------------------------------------------------------------------------

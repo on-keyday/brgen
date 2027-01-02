@@ -26,6 +26,7 @@ using namespace brgen::nast::backend;
 
 struct WirespecConfig {
     static constexpr auto lang_name = "wirespec";
+    static constexpr auto lsp_name = "plaintext";
     static constexpr auto file_extension = ".wspec";
     std::string_view root;
     std::uint64_t max_len = 256;

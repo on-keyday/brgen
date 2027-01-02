@@ -172,6 +172,11 @@ const convert{upper_ui_lang_name}OptionToFlags = (opt) => {{
         flags.push("--{flag_name}", opt.{flag_var_name});
     }}
 """
+        elif flag_type == "int":  # a text that is empty for the default, or a number from the API
+            code += f"""    if (opt.{flag_var_name} != null && opt.{flag_var_name} !== "" && opt.{flag_var_name} !== false) {{
+        flags.push("--{flag_name}", String(opt.{flag_var_name}));
+    }}
+"""
         elif flag_type == "file":
             code += f"""    if (opt.{flag_var_name} != null && opt.{flag_var_name}?.filename !== "" && opt.{flag_var_name}?.data !== null) {{
         flags.push("--{flag_name}", opt.{flag_var_name});
@@ -221,7 +226,7 @@ function set{upper_ui_lang_name}UIConfig(ui) {{
             help: "{escaped_help}"
         }});
 """
-        elif flag_type == "string":
+        elif flag_type in ("string", "int"):
             code += f"""        nest_setter("{flag_name}",{{
             type: "text",
             value: "", // Assuming empty string as default for UI

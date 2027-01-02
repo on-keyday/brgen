@@ -138,7 +138,7 @@ jobs:
       - name: Collect the tool
         run: |
           mkdir nast-tool
-          cp src/core/nast/build/ci/bin/nast2go src/core/nast/build/ci/bin/nast2ts src/core/nast/build/ci/bin/nast2kaitai nast-tool/
+          cp src/core/nast/build/ci/bin/nast2go src/core/nast/build/ci/bin/nast2ts src/core/nast/build/ci/bin/nast2kaitai src/core/nast/build/ci/bin/nast2wirespec nast-tool/
           cp utils/built/shared/Release/lib/libfutils.so nast-tool/
       - name: Upload Artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

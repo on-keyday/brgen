@@ -137,8 +137,8 @@ side table) / `json` (nast_dump と同じ中身) / `unparse` / `unparse-self` (�
 .bgn に戻す。後者は暗黙のレシーバも綴る) / `size` / `endian` / `lower` / `bits`
 (nast_probe の各モード)。載せる道具は `nastwebgen.py` の `EXTRA_TOOLS`。
 
-言語ごとの追加フラグはそのまま設定欄と API の option になる。`nast-kaitai` の入口の format は `root` で選ぶ
-(空なら最後の format)。バックエンドが 0 以外で終われば、画面には error の文が出て、API の結果は `isError: true` になる。
+言語ごとの追加フラグはそのまま設定欄と API の option になる。`nast-kaitai` と `nast-wirespec` の入口の format は
+`root` で選ぶ (空なら最後の format)。バックエンドが 0 以外で終われば、画面には error の文が出て、API の結果は `isError: true` になる。
 
 ```sh
 # emscripten で建てる (futils は wasm-em の Release を使う)

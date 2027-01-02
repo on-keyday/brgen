@@ -131,41 +131,11 @@ byte を変えた入力は約 13 万 (断らない format の 1 入力から 102
 ほかに `src/core/nast/test/declarative_refused_test.py` (断る文と場所、避けた書き方) と、`probe/run.py` (wirespec が変わった時に気付くため) がある。
 設計の時の見込みは 848 だった。見込みで「書けない」とした範囲、分岐をまたぐ bit、24 bit の組は、上の表の書き方で多くが書けた。
 
-## CI に入れる方法 (まだ入れていない)
+## CI
 
-wirespec は binary を配っていないので、`script/sandbox/Containerfile` と同じ commit (tag v0.4.2) を build する。依存は Cargo.lock に 224 個。
-build の時間は測っていない (開発の container に外の network が無い)。結果を cache すれば、2 回目からは要らない。
-
-- `build.yml` の「Collect the tool」で `nast2wirespec` も `nast-tool/` に入れる。
-- `unictest.yaml` に `kaitai` と同じ形の job `wirespec` を足す。checkout から libc++ までと、`setup_check_deps.py ebm2python` は同じ。違う所は次だけ:
-
-```yaml
-      - name: Cache wirespec
-        id: wirespec
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: wirespec-bin
-          key: wirespec-279ba456dc5e8e1595dcddf5c49acd8044b86ab5-${{ runner.os }}
-      - name: Build wirespec 0.4.2
-        if: steps.wirespec.outputs.cache-hit != 'true'
-        run: |
-          git init -q wirespec-src && cd wirespec-src
-          git fetch -q --depth 1 https://github.com/wirespec-lang/wirespec 279ba456dc5e8e1595dcddf5c49acd8044b86ab5
-          git checkout -q FETCH_HEAD
-          cargo build --release --locked --config profile.release.strip=true --bin wirespec
-          mkdir -p ../wirespec-bin && cp target/release/wirespec runtime/wirespec_runtime.h ../wirespec-bin/
-      - name: Test
-        run: |
-          chmod -R +x tool/ rebrgen/tool/ nast-tool/
-          export PATH=$(pwd)/wirespec-bin:$PATH WIRESPEC_RUNTIME=$(pwd)/wirespec-bin
-          export NAST_BIN_DIR=$(pwd)/nast-tool
-          export LD_LIBRARY_PATH=$NAST_BIN_DIR:$(pwd)/tool:$(pwd)/rebrgen/tool:$LD_LIBRARY_PATH
-          cp ./tool/libs2j.so ./rebrgen/tool/libs2j.so
-          cd rebrgen
-          python test/wirespec_decode/run.py
-```
-
-crate は edition 2024 なので、cargo は 1.85 以上が要る。
+`unictest.yaml` の job `wirespec` が `test/wirespec_decode/run.py` を流す。nast の binary は `build-nast-native` の物。
+wirespec は binary を配っていないので、`script/sandbox/Containerfile` と同じ commit (tag v0.4.2) を `cargo build --locked` し、
+結果の binary と runtime の header を commit を鍵にして cache する。版を上げる時は 2 つの file の commit を揃え、`probe/run.py` で誤りの表を見直す。
 
 ## これは X を意味しない
 
