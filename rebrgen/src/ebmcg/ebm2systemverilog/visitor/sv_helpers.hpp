@@ -108,6 +108,16 @@ namespace CODEGEN_NAMESPACE {
 
     // The integer of bits bits: `bgn_u8` (`typedef bit [7:0] bgn_u8;`), `bgn_i16`. Two-state bits, so
     // that no x comes into the values (ADR 0086)
+    // a queue of the elements of a fixed array: Verilator does not cast an array to a queue, nor
+    // compare the two
+    inline ebmgen::expected<std::string> sv_vec_of(auto&& ctx, ebm::TypeRef vec_type, ebm::TypeRef array_type, const std::string& array) {
+        MAYBE(to_name, ctx.visit(vec_type));
+        MAYBE(from_name, ctx.visit(array_type));
+        auto fn = std::format("bgn_vec_of_{}", from_name.to_string());
+        sv_typedef(ctx, fn, std::format("function automatic {0} {1}({2} a);\n    {0} q;\n    foreach (a[i]) q.push_back(a[i]);\n    return q;\nendfunction", to_name.to_string(), fn, from_name.to_string()));
+        return std::format("{}({})", fn, array);
+    }
+
     inline std::string sv_int_type(auto&& ctx, size_t bits, bool is_signed) {
         auto name = std::format("bgn_{}{}", is_signed ? "i" : "u", bits);
         sv_typedef(ctx, name, std::format("typedef bit {}[{}:0] {};", is_signed ? "signed " : "", bits - 1, name));

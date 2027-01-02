@@ -24,7 +24,27 @@ DEFINE_VISITOR(pre_visitor) {
     // refuses a function of the name of a field): the accessors are get_<name> and set_<name>. A
     // keyword of SystemVerilog gets `_`.
     auto* module_ = &ctx.module();
-    ctx.module().set_identifier_modifier([module_](ebm::StatementRef ref, std::string& name) {
+    // a local of the name of a function (in SystemVerilog the variable of the result of that
+    // function) or of a type is another name of SystemVerilog: it gets `_` (Verilator fails inside
+    // on `function bgn_u8 total(...); bgn_u8 total;`)
+    // (collected at the first name: the statements are not read yet here)
+    auto declared = std::make_shared<std::optional<std::set<std::string>>>();
+    ctx.module().set_identifier_modifier([module_, declared](ebm::StatementRef ref, std::string& name) {
+        if (!*declared) {
+            declared->emplace();
+            for (auto& stmt : module_->module().statements) {
+                if (stmt.body.kind != ebm::StatementKind::STRUCT_DECL && stmt.body.kind != ebm::StatementKind::ENUM_DECL &&
+                    stmt.body.kind != ebm::StatementKind::FUNCTION_DECL) {
+                    continue;
+                }
+                if (auto id = module_->get_identifier(stmt.id)) {
+                    (*declared)->insert(id->body.data);
+                }
+            }
+        }
+        if (auto stmt = module_->get_statement(ref); stmt && stmt->body.kind == ebm::StatementKind::VARIABLE_DECL && (*declared)->contains(name)) {
+            name += "_";
+        }
         // a name of the .bgn that looks like an accessor gets `_` (`fn get_size()` beside the
         // getter of `size`)
         bool accessor = false;

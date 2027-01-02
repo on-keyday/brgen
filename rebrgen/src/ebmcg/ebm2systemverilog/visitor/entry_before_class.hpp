@@ -216,6 +216,16 @@ DEFINE_VISITOR(entry_before) {
             text = Result(sv_bytes_literal(type.to_string(), data.body.data));
             return true;
         };
+        // a queue and a fixed array: the array as a queue
+        auto kind_of = [&](const ebm::Expression& e) { return is_nil(e.body.type) ? ebm::TypeKind::VOID : ctx.is(ebm::TypeKind::VECTOR, e.body.type) ? ebm::TypeKind::VECTOR : ctx.is(ebm::TypeKind::ARRAY, e.body.type) ? ebm::TypeKind::ARRAY : ebm::TypeKind::VOID; };
+        if (kind_of(l) == ebm::TypeKind::VECTOR && kind_of(r) == ebm::TypeKind::ARRAY) {
+            MAYBE(vec, sv_vec_of(ctx, l.body.type, r.body.type, right.to_string()));
+            return CODE("(", left.to_writer(), " ", to_string(ctx.bop), " ", vec, ")");
+        }
+        if (kind_of(l) == ebm::TypeKind::ARRAY && kind_of(r) == ebm::TypeKind::VECTOR) {
+            MAYBE(vec, sv_vec_of(ctx, r.body.type, l.body.type, left.to_string()));
+            return CODE("(", vec, " ", to_string(ctx.bop), " ", right.to_writer(), ")");
+        }
         MAYBE(rl, retyped(r, l, right));
         if (!rl) {
             MAYBE(lr, retyped(l, r, left));
@@ -261,11 +271,8 @@ DEFINE_VISITOR(entry_before) {
             // a queue or an array of the same elements is assigned as it is; a cast of one cannot be
             // indexed (`T'(x)[i]`), and Verilator does not cast an array to a queue
             if (to.body.kind == ebm::TypeKind::VECTOR && from.body.kind == ebm::TypeKind::ARRAY) {
-                MAYBE(to_name, ctx.visit(ctx.type));
-                MAYBE(from_name, ctx.visit(from_expr.body.type));
-                auto fn = std::format("bgn_vec_of_{}", from_name.to_string());
-                sv_typedef(ctx, fn, std::format("function automatic {0} {1}({2} a);\n    {0} q;\n    foreach (a[i]) q.push_back(a[i]);\n    return q;\nendfunction", to_name.to_string(), fn, from_name.to_string()));
-                return CODE(fn, "(", source.to_writer(), ")");
+                MAYBE(vec, sv_vec_of(ctx, ctx.type, from_expr.body.type, source.to_string()));
+                return Result(vec);
             }
             return source;
         }
@@ -317,8 +324,13 @@ DEFINE_VISITOR(entry_before) {
                         value_text = name + "_" + std::string(ctx.identifier(from_weak(*id)));
                     }
                 }
-                // SystemVerilog refuses two members of one value: the second is a localparam
-                if (!values.insert(value_text).second || value_text.starts_with(name + "_")) {
+                // SystemVerilog refuses two members of one value: the second is a localparam (the
+                // value where it is a constant: `1 << 0` is 1)
+                auto key = value_text;
+                if (auto c = ebmcodegen::util::constant_value_of(ctx, md.value)) {
+                    key = std::format("{}", static_cast<long long>(*c));
+                }
+                if (!values.insert(key).second || value_text.starts_with(name + "_")) {
                     aliases.push_back(std::format("localparam {0} {0}_{1} = {0}'({2});", name, ctx.identifier(members[i]), value_text));
                     continue;
                 }
@@ -516,7 +528,9 @@ DEFINE_VISITOR(entry_before) {
                         return Result("'{default: null}");
                     case ebm::TypeKind::VECTOR:
                         return Result("'{default: '{}}");
-                    case ebm::TypeKind::ARRAY: {
+                    case ebm::TypeKind::ARRAY:
+                    case ebm::TypeKind::ENUM:
+                    case ebm::TypeKind::FLOAT: {
                         MAYBE(inner, as_DEFAULT_VALUE(ctx, elem_ref));
                         return CODE("'{default: ", inner.to_writer(), "}");
                     }
