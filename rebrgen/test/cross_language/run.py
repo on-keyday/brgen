@@ -182,7 +182,7 @@ class NastGo(Go):
         out = dir / "generated.go"
         call([self.args.nast_dir / f"nast2go{EXE}", "-i", source, "-o", out, "--package", "main"])
         made = generated_formats(out, r"^func \(t \*(\w+)\) DecodeSlice\(", formats)
-        return self.compile(dir, made, "driver_nast.go", "nast-go") if made else {}
+        return self.compile(dir, list(made), "driver_nast.go", "nast-go", type_names=made) if made else {}
 
 
 class NastTs(Language):
@@ -194,13 +194,24 @@ class NastTs(Language):
         for out, flags in ((dir / "number.ts", []), (dir / "bigint.ts", ["--use-bigint"])):
             call([self.args.nast_dir / f"nast2ts{EXE}", "-i", source, "-o", out, *flags])
             made = generated_formats(out, r"^export function decode(\w+)\(", formats)
+        # the names that nast2ts gave to the formats (the driver reads it)
+        (dir / "test_info.json").write_text(json.dumps({"type_names": made}, ensure_ascii=False), encoding="utf-8")
         node = ["node", "--no-warnings", "--max-old-space-size=1024", DRIVERS / "driver_nast.ts"]
         return {"nast-ts": [*node, dir / "number.ts"], "nast-ts-bigint": [*node, dir / "bigint.ts"]} if made else {}
 
 
-def generated_formats(out: pl.Path, pattern: str, formats: list[str]) -> list[str]:
-    names = set(re.findall(pattern, out.read_text(), re.M)) if out.exists() else set()
-    return [f for f in formats if f in names]
+def generated_formats(out: pl.Path, pattern: str, formats: list[str]) -> dict[str, str]:
+    """The formats that a nast generator wrote: the name in the .bgn -> the name in the code. A letter
+    that is not ASCII is u<hex> there (データ is u30c7u30fcu30bf, U30c7u30fcu30bf in Go, ADR 0044)."""
+    names = set(re.findall(pattern, out.read_text(encoding="utf-8"), re.M)) if out.exists() else set()
+    made = {}
+    for f in formats:
+        letters = "".join(c if c.isascii() else f"u{ord(c):x}" for c in f)
+        for name in (f, letters, letters[:1].upper() + letters[1:]):
+            if name in names:
+                made[f] = name
+                break
+    return made
 
 
 class Cpp(Language):
@@ -973,7 +984,8 @@ def canonical(v, padded=frozenset(), unnamed_soft=False):
         for k, x in v.items():
             soft = k.startswith("?")
             k = k.lstrip("?")
-            k = re.sub(r"^_?(?:tmp|field|Unnamed_Field_)(\d+)$", r"#\1", k)  # ebm2lua: _tmpN; ebm2ada: Unnamed_Field_N
+            # ebm2lua: _tmpN; ebm2ada: Unnamed_Field_N; a field without a name is unnamed<k> (ADR 0083)
+            k = re.sub(r"^_?(?:tmp|field|Unnamed_Field_|unnamed)(\d+)_*$", r"#\1", k)
             k = re.sub(r"_ebm$", "", k)  # added to a name that is a keyword of the language
             k = letters_key(k).replace("_", "").lower()
             if soft and k in out and not isinstance(out[k], Soft):

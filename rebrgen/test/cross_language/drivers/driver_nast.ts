@@ -1,5 +1,6 @@
 // Driver of the cross language test for nast2ts. See ../README.md for the protocol.
-import { readFileSync, writeSync } from "node:fs";
+import { existsSync, readFileSync, writeSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // DecodeError and EncodeError are the errors of a check. An integer that a number cannot
@@ -70,6 +71,10 @@ function run(fmt: string, data: Uint8Array): string {
 
 const [generated, cases, start] = process.argv.slice(2);
 const mod = await import(pathToFileURL(generated).href);
+// the names that nast2ts gave to the formats (u30c7u30fcu30bf for データ, ADR 0044): test_info.json
+// next to the generated file
+const info = join(dirname(generated), "test_info.json");
+const names: Record<string, string> = existsSync(info) ? (JSON.parse(readFileSync(info, "utf8")).type_names ?? {}) : {};
 const lines = readFileSync(cases, "utf8").split("\n");
 for (let i = Number(start); i < lines.length; i++) {
     if (lines[i] === "") {
@@ -77,6 +82,6 @@ for (let i = Number(start); i < lines.length; i++) {
     }
     const [fmt, hex] = lines[i].split("\t");
     // a copy: the pool that Buffer.from uses would let a wrong offset read other data
-    const res = run(fmt, new Uint8Array(Buffer.from(hex, "hex")));
+    const res = run(names[fmt] ?? fmt, new Uint8Array(Buffer.from(hex, "hex")));
     writeSync(1, `{"i":${i},${res}}\n`);
 }
