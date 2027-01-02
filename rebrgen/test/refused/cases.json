@@ -363,7 +363,6 @@
             "ebm2cpp",
             "ebm2hike",
             "ebm2llvm",
-            "ebm2scala",
             "ebm2swift",
             "ebm2zig"
         ],
