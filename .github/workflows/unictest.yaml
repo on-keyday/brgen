@@ -198,6 +198,7 @@ jobs:
               ts_errors/run.py
               zig_errors/run.py
               zig_encode_memory/run.py
+              rust_errors/run.py
               lua_errors/run.py
               odin_doc/run.py
               trace/run.py --all

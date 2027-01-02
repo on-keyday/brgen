@@ -115,23 +115,26 @@ impl std::io::Read for Reader {
         Ok(1)
     }
 }
-fn say(kind: ErrorKind) -> &'static str {
-    match kind {
-        ErrorKind::UnexpectedEof => "short",
-        ErrorKind::ConnectionReset => "lost",
-        _ => "wrong",
+// what the decode says: a short input, or the error of the reader as it is
+fn say<E: std::error::Error>(short: bool, e: &E) -> String {
+    if short {
+        return "short".into();
+    }
+    match e.source().and_then(|s| s.downcast_ref::<std::io::Error>()).map(|e| e.kind()) {
+        Some(ErrorKind::ConnectionReset) => "lost".into(),
+        _ => format!("wrong: {:?}", e),
     }
 }
 fn main() {
     for (name, error) in [("lost", Some(ErrorKind::ConnectionReset)), ("eof", Some(ErrorKind::UnexpectedEof)), ("end", None)] {
         match range::Sub::default().decode(&mut Reader(vec!%SUB%, error)) {
-            Err(range::Error::DecodeError(_, e)) => println!("Sub {} {}", name, say(e.kind())),
+            Err(e) => println!("Sub {} {}", name, say(e.kind() == range::BgnErrorKind::ShortInput, &e)),
             other => println!("Sub {} {:?}", name, other),
         }
     }
     for (name, error) in [("lost", Some(ErrorKind::ConnectionReset)), ("eof", Some(ErrorKind::UnexpectedEof)), ("end", None)] {
         match at_offset::AtIn::default().decode(&mut Reader(vec!%AT_IN%, error)) {
-            Err(at_offset::Error::DecodeError(_, e)) => println!("AtIn {} {}", name, say(e.kind())),
+            Err(e) => println!("AtIn {} {}", name, say(e.kind() == at_offset::BgnErrorKind::ShortInput, &e)),
             other => println!("AtIn {} {:?}", name, other),
         }
     }

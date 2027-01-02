@@ -50,5 +50,5 @@ DEFINE_VISITOR(Expression_CAN_READ_STREAM) {
         auto& flags = ctx.config().function_markers[get_id(ctx.config().current_function)];
         add_flag(flags, ebm2rust::FunctionFlags::HasFillBuf);
     }
-    return CODE("(", io_, ".fill_buf()", ebm2rust::map_io_err(true, io_, ctx.flags().use_async), ".len() >= ", num_bytes_, ")");
+    return CODE("(", io_, ".fill_buf()", ebm2rust::map_io_err(true, "", ctx.flags().use_async), ".len() >= ", num_bytes_, ")");
 }

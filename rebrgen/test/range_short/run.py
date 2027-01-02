@@ -96,7 +96,7 @@ AT_OFFSET = [
 SOURCES = {"range.bgn": RANGE, "from_bytes.bgn": FROM_BYTES, "at_offset.bgn": AT_OFFSET}
 
 # How the error says SHORT and how it says WRONG, in what the test program prints of it
-RUST = (r"kind: UnexpectedEof", r"kind: InvalidData|AssertError")
+RUST = (r"\bShortInput\(", r"\bInvalid\(")
 KINDS = {
     "ebm2python": (r"\bBgnShortInput: ", r"\bBgnError: "),
     "ebm2ruby": (r"\bBgnShortInput: ", r"\bBgnFailure: "),

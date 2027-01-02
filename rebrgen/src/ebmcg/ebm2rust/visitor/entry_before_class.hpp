@@ -642,7 +642,7 @@ DEFINE_VISITOR(entry_before) {
                 config.getter_as_option = std::nullopt;
                 MAYBE(getter, std::move(value));
                 w.writeln("let Some(mut ", holder.copy, ") = ", getter.to_writer(), ".cloned()", holder.recursive ? ".flatten()" : "", " else {");
-                w.indent_writeln("return Err(Error::AssertError(\"unexpected value\"));");
+                w.indent_writeln("return Err(", ebm2rust::error_value(actx, ebm::ErrorKind::VALUE, "", ebm2rust::rust_text("the field is absent"), "unexpected value"), ");");
                 w.writeln("};");
                 config.holder_copies[get_id(holder.access)] = holder.copy;
             }
@@ -1193,7 +1193,7 @@ DEFINE_VISITOR(entry_before) {
             auto s = w.indent_scope();
             w.writeln("let (result, rest) = Self::decode_slice(data", args, ")", aw, "?;");
             w.writeln("if rest.len() > 0 {");
-            w.indent_writeln("return Err(Error::AssertError(\"Unexpected data\"));");
+            w.indent_writeln("return Err(", (sctx.config().byte_slice_io ? "Error::AssertError(\"Unexpected data\")" : "bgn_fail(BgnErrorKind::Invalid, \"\", format!(\"{} bytes follow the end\", rest.len()))"), ");");
             w.writeln("}");
             w.writeln("Ok(result)");
         }
@@ -1215,7 +1215,7 @@ DEFINE_VISITOR(entry_before) {
                 auto s = w.indent_scope();
                 w.writeln("let (result, rest) = Self::decode_slice_direct(data", args, ")?;");
                 w.writeln("if rest.len() > 0 {");
-                w.indent_writeln("return Err(Error::AssertError(\"Unexpected data\"));");
+                w.indent_writeln("return Err(", (sctx.config().byte_slice_io ? "Error::AssertError(\"Unexpected data\")" : "bgn_fail(BgnErrorKind::Invalid, \"\", format!(\"{} bytes follow the end\", rest.len()))"), ");");
                 w.writeln("}");
                 w.writeln("Ok(result)");
             }
@@ -1298,7 +1298,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(io_stmt, gctx.get(gctx.io_ref));
         const bool is_param = io_stmt.body.kind == ebm::StatementKind::PARAMETER_DECL;
         gctx.config().needs_remaining_bytes = true;
-        return CODE("brgen_remaining_bytes(", is_param ? "" : "&mut ", io_, ")", ebm2rust::map_io_err(true, io_, gctx.flags().use_async));
+        return CODE("brgen_remaining_bytes(", is_param ? "" : "&mut ", io_, ")", ebm2rust::map_io_err(true, "", gctx.flags().use_async));
     };
     config.is_error_visitor =[](Context_Expression_IS_ERROR& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -1326,9 +1326,17 @@ DEFINE_VISITOR(entry_before) {
     };
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(literal_text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
-        auto text = futils::escape::escape_str<std::string>(literal_text);
-        return CODELINE(std::format("return Err(Error::AssertError(\"{}\"));", text));
+        // ADR 0074: <path>: <what>, which the Display of the error puts together
+        MAYBE(literal_text, error_text(ctx, ctx.error_report));
+        MAYBE(path, error_path(ctx, from_weak(ctx.error_report.related_field)));
+        auto what = path.empty() ? literal_text : literal_text.substr(path.size() + 2);
+        // a SHORT_INPUT can say how many bytes are missing
+        std::string needed;
+        if (const auto& arguments = ctx.error_report.arguments.container; ctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && !arguments.empty()) {
+            MAYBE(needed_str, ctx.visit(arguments[0]));
+            needed = needed_str.to_string();
+        }
+        return CODELINE("return Err(", ebm2rust::error_value(ctx, ctx.error_report.kind, path, ebm2rust::rust_text(what), literal_text, needed), ");");
     };
     config.fallible_call_visitor = [](Context_Statement_FALLIBLE_CALL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -1413,15 +1421,8 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         // io error location (bm2rust get_belong_type analogue): the field being read.
-        std::string err_loc;
-        if (!is_nil(ctx.read_data.field)) {
-            if (auto ls = get_source_layer_str(ctx, from_weak(ctx.read_data.field))) {
-                err_loc = std::move(*ls);
-            }
-        }
-        if (err_loc.empty()) {
-            err_loc = io_name;
-        }
+        // the names of the .bgn (ADR 0074), never those of the generated code
+        MAYBE(err_loc, ebmcodegen::util::io_error_path(ctx, from_weak(ctx.read_data.field)));
         const bool is_async = ctx.flags().use_async;
         const bool direct = ctx.config().in_direct_decode;
         const std::string off_ref = direct ? ebm2rust::offset_ref(io_name) : std::string();
@@ -1437,7 +1438,7 @@ DEFINE_VISITOR(entry_before) {
         // 事前に残量を比較し Err を返す。offset <= len の不変条件を前提に引き算を使う。
         auto emit_direct_bounds_check = [&](std::string_view need_var) {
             w.writeln("if ", io_name, ".len() - ", off_ref, " < ", need_var, " {");
-            w.indent_writeln("return Err(Error::DecodeError(\"", err_loc, "\", std::io::Error::new(std::io::ErrorKind::UnexpectedEof, format!(\"unexpected EOF: need {} bytes from ", io_name, "\", ", need_var, "))));");
+            w.indent_writeln("return Err(bgn_short_input(\"", err_loc, "\", ", need_var, ", ", io_name, ".len() - ", off_ref, ", ", off_ref, "));");
             w.writeln("}");
         };
         if (cand == BytesType::array) {
@@ -1586,73 +1587,159 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         MAYBE_VOID(markers, ebm2rust::collect_reader_markers(ctx));
         CodeWriter w;
-        w.writeln("#[derive(Debug)]");
-        w.writeln("pub enum Error {");
-        {
-            auto s = w.indent_scope();
-            w.writeln("PropertySetterError(&'static str),");
-            w.writeln("EncodeError(&'static str, std::io::Error),");
-            w.writeln("DecodeError(&'static str, std::io::Error),");
-            w.writeln("TryFromIntError(std::num::TryFromIntError),");
-            w.writeln("ArrayLengthMismatch(&'static str, usize, usize),");
-            w.writeln("AssertError(&'static str),");
-            w.writeln("InvalidUnionVariant(&'static str),");
-            w.writeln("BackwardError(usize, usize),");
+        // The error of the generated code (ADR 0074): the kind is the variant, and what failed,
+        // where, and how many bytes were missing are in BgnFailure.
+        w.write_unformatted(R"RS(/// What kind of failure an error is (ADR 0074).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BgnErrorKind {
+    Unspecified,
+    /// the input ends: more input may help
+    ShortInput,
+    /// the input is wrong: more input does not help
+    Invalid,
+    /// a value to encode or to set does not fit
+    Value,
+    /// the output has no room
+    ShortOutput,
+    /// the generated code cannot do it yet
+    Unsupported,
+}
+
+/// What failed and where.
+#[derive(Debug)]
+pub struct BgnFailure {
+    /// the names of the .bgn (`Format.field`), or "" when not known
+    pub path: &'static str,
+    pub what: std::borrow::Cow<'static, str>,
+    /// where the read started, counted from the start of the input, when known
+    pub offset: Option<u64>,
+    /// the bytes that are missing (short input, short output), or 0 when not known
+    pub needed: u64,
+    /// the error of the reader or the writer
+    pub source: Option<std::io::Error>,
+}
+
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum Error {
+    ShortInput(std::boxed::Box<BgnFailure>),
+    Invalid(std::boxed::Box<BgnFailure>),
+    Value(std::boxed::Box<BgnFailure>),
+    ShortOutput(std::boxed::Box<BgnFailure>),
+    Unsupported(std::boxed::Box<BgnFailure>),
+    /// another error of the reader or the writer
+    Io(std::io::Error),
+    PropertySetterError(&'static str),
+    TryFromIntError(std::num::TryFromIntError),
+}
+
+impl Error {
+    pub fn kind(&self) -> BgnErrorKind {
+        match self {
+            Error::ShortInput(_) => BgnErrorKind::ShortInput,
+            Error::Invalid(_) => BgnErrorKind::Invalid,
+            Error::Value(_) | Error::PropertySetterError(_) => BgnErrorKind::Value,
+            Error::ShortOutput(_) => BgnErrorKind::ShortOutput,
+            Error::Unsupported(_) => BgnErrorKind::Unsupported,
+            Error::Io(_) | Error::TryFromIntError(_) => BgnErrorKind::Unspecified,
         }
-        w.writeln("}");
-        w.writeln("impl std::fmt::Display for Error {");
-        {
-            auto s = w.indent_scope();
-            w.writeln("fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {");
-            {
-                auto s2 = w.indent_scope();
-                w.writeln("match self {");
-                {
-                    auto s3 = w.indent_scope();
-                    w.writeln("Error::PropertySetterError(s) => write!(f, \"PropertySetterError: {}\", s),");
-                    w.writeln("Error::EncodeError(s, e) => write!(f, \"EncodeError: {} {}\", s, e),");
-                    w.writeln("Error::DecodeError(s, e) => write!(f, \"DecodeError: {} {}\", s, e),");
-                    w.writeln("Error::TryFromIntError(e) => write!(f, \"TryFromIntError: {}\", e),");
-                    w.writeln("Error::ArrayLengthMismatch(s, expected, actual) => write!(f, \"ArrayLengthMismatch: {} expected:{} actual:{}\", s, expected, actual),");
-                    w.writeln("Error::AssertError(s) => write!(f, \"AssertError: {}\", s),");
-                    w.writeln("Error::InvalidUnionVariant(s) => write!(f, \"InvalidUnionVariant: {}\", s),");
-                    w.writeln("Error::BackwardError(expected, actual) => write!(f, \"BackwardError: expected:{} actual:{}\", expected, actual),");
+    }
+    pub fn failure(&self) -> Option<&BgnFailure> {
+        match self {
+            Error::ShortInput(f) | Error::Invalid(f) | Error::Value(f) | Error::ShortOutput(f) | Error::Unsupported(f) => Some(f),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Io(e) => e.fmt(f),
+            Error::PropertySetterError(s) => write!(f, "{}", s),
+            Error::TryFromIntError(e) => e.fmt(f),
+            _ => {
+                let failure = self.failure().unwrap();
+                if !failure.path.is_empty() {
+                    write!(f, "{}: ", failure.path)?;
                 }
-                w.writeln("}");
-            }
-            w.writeln("}");
-        }
-        w.writeln("}");
-        w.writeln("impl std::error::Error for Error {");
-        {
-            auto s = w.indent_scope();
-            w.writeln("fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {");
-            {
-                auto s2 = w.indent_scope();
-                w.writeln("match self {");
-                {
-                    auto s3 = w.indent_scope();
-                    w.writeln("Error::EncodeError(_, e) => Some(e),");
-                    w.writeln("Error::DecodeError(_, e) => Some(e),");
-                    w.writeln("Error::TryFromIntError(e) => Some(e),");
-                    w.writeln("_ => None,");
+                write!(f, "{}", failure.what)?;
+                if let Some(offset) = failure.offset {
+                    write!(f, " (at offset {})", offset)?;
                 }
-                w.writeln("}");
+                Ok(())
             }
-            w.writeln("}");
         }
-        w.writeln("}");
-        w.writeln("impl std::convert::From<std::num::TryFromIntError> for Error {");
-        {
-            auto s = w.indent_scope();
-            w.writeln("fn from(e: std::num::TryFromIntError) -> Self {");
-            w.indent_writeln("Error::TryFromIntError(e)");
-            w.writeln("}");
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Error::Io(e) => Some(e),
+            Error::TryFromIntError(e) => Some(e),
+            _ => self.failure().and_then(|f| f.source.as_ref()).map(|e| e as &(dyn std::error::Error + 'static)),
         }
-        w.writeln("}");
+    }
+}
+
+impl std::convert::From<std::num::TryFromIntError> for Error {
+    fn from(e: std::num::TryFromIntError) -> Self {
+        Error::TryFromIntError(e)
+    }
+}
+
+#[allow(dead_code)]
+fn bgn_fail(kind: BgnErrorKind, path: &'static str, what: impl Into<std::borrow::Cow<'static, str>>) -> Error {
+    bgn_failure(kind, BgnFailure { path, what: what.into(), offset: None, needed: 0, source: None })
+}
+
+#[allow(dead_code)]
+fn bgn_failure(kind: BgnErrorKind, failure: BgnFailure) -> Error {
+    let failure = std::boxed::Box::new(failure);
+    match kind {
+        BgnErrorKind::ShortInput => Error::ShortInput(failure),
+        BgnErrorKind::Value => Error::Value(failure),
+        BgnErrorKind::ShortOutput => Error::ShortOutput(failure),
+        BgnErrorKind::Unsupported => Error::Unsupported(failure),
+        _ => Error::Invalid(failure),
+    }
+}
+
+/// An error of the reader: its end is short input, the others are its own.
+#[allow(dead_code)]
+fn bgn_read_error(path: &'static str, e: std::io::Error) -> Error {
+    if e.kind() == std::io::ErrorKind::UnexpectedEof {
+        return bgn_failure(BgnErrorKind::ShortInput, BgnFailure { path, what: "input ends".into(), offset: None, needed: 0, source: Some(e) });
+    }
+    Error::Io(e)
+}
+
+/// An error of the writer: no room is short output, the others are its own.
+#[allow(dead_code)]
+fn bgn_write_error(path: &'static str, e: std::io::Error) -> Error {
+    if e.kind() == std::io::ErrorKind::WriteZero {
+        return bgn_failure(BgnErrorKind::ShortOutput, BgnFailure { path, what: "the output has no room".into(), offset: None, needed: 0, source: Some(e) });
+    }
+    Error::Io(e)
+}
+
+/// The input of a slice ends: `need` bytes at `offset`, `left` of them there.
+#[allow(dead_code)]
+fn bgn_short_input(path: &'static str, need: usize, left: usize, offset: usize) -> Error {
+    bgn_failure(BgnErrorKind::ShortInput, BgnFailure {
+        path,
+        what: format!("input ends: {} bytes needed, {} left", need, left).into(),
+        offset: Some(offset as u64),
+        needed: need.saturating_sub(left) as u64,
+        source: None,
+    })
+}
+)RS");
         const bool at_offset = reads_at_offset(ctx);
         if (at_offset) {
-            w.write_unformatted(R"(/// The end of the whole input: more input can help, also inside of a range.
+            w.write_unformatted(R"RS(/// The end of the whole input: more input can help, also inside of a range.
 #[derive(Debug)]
 struct BrgenWholeInputEnd(std::io::Error);
 impl std::fmt::Display for BrgenWholeInputEnd {
@@ -1672,31 +1759,33 @@ fn brgen_mark_whole_input(e: std::io::Error) -> std::io::Error {
         _ => e,
     }
 }
-)");
-        }
-        if (reads_fixed_range(ctx)) {
-            if (at_offset) {
-                w.write_unformatted(R"(#[allow(dead_code)]
+#[allow(dead_code)]
 fn brgen_whole_input_error(e: Error) -> Error {
     match e {
-        Error::DecodeError(field, e) => Error::DecodeError(field, brgen_mark_whole_input(e)),
-        e => e,
-    }
-}
-)");
-            }
-            w.write_unformatted(R"(/// An error from inside of a range whose end is known. Too few bytes there is wrong data
-/// (InvalidData): more input does not help, as it can after UnexpectedEof.
-fn brgen_range_error(e: Error) -> Error {
-    match e {
-)");
-            w.writeln("        Error::DecodeError(field, e) if e.kind() == std::io::ErrorKind::UnexpectedEof", at_offset ? " && !e.get_ref().is_some_and(|e| e.is::<BrgenWholeInputEnd>())" : "", " => {");
-            w.write_unformatted(R"(            Error::DecodeError(field, std::io::Error::new(std::io::ErrorKind::InvalidData, format!("the range ends early: {}", e)))
+        Error::ShortInput(mut f) => {
+            let source = f.source.take().unwrap_or_else(|| std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "input ends"));
+            f.source = Some(brgen_mark_whole_input(source));
+            Error::ShortInput(f)
         }
         e => e,
     }
 }
-)");
+)RS");
+        }
+        if (reads_fixed_range(ctx)) {
+            w.write_unformatted(R"RS(/// An error from inside of a range whose end is known. Too few bytes there is wrong data
+/// (Invalid): more input does not help, as it can after the end of the whole input.
+fn brgen_range_error(e: Error) -> Error {
+    match e {
+)RS");
+            w.writeln("        Error::ShortInput(mut f)", at_offset ? " if !f.source.as_ref().is_some_and(|e| e.get_ref().is_some_and(|e| e.is::<BrgenWholeInputEnd>()))" : "", " => {");
+            w.write_unformatted(R"RS(            f.what = format!("the range ends early: {}", f.what).into();
+            Error::Invalid(f)
+        }
+        e => e,
+    }
+}
+)RS");
         }
         w.writeln();
         return w;
@@ -1778,8 +1867,15 @@ fn brgen_to_f16(value: f64) -> f32 {
         // The write of the array (or its loop) after this uses the same length.
         MAYBE_VOID(sub_checks, ebm2rust::write_unsigned_sub_checks(lctx, w, lctx.length_check.expected_length));
         w.writeln("if ", target.to_writer(), " != ", expected_len.to_writer(), " as usize {");
-        MAYBE(layer_str, get_source_layer_str(lctx, from_weak(lctx.length_check.related_field)));
-        w.indent_writeln("return Err(Error::ArrayLengthMismatch(\"", layer_str, "\", ", expected_len.to_writer(), " as usize, ", target.to_writer(), "));");
+        if (lctx.config().byte_slice_io) {
+            MAYBE(layer_str, get_source_layer_str(lctx, from_weak(lctx.length_check.related_field)));
+            w.indent_writeln("return Err(Error::ArrayLengthMismatch(\"", layer_str, "\", ", expected_len.to_writer(), " as usize, ", target.to_writer(), "));");
+        }
+        else {
+            MAYBE(path, error_path(lctx, from_weak(lctx.length_check.related_field)));
+            auto what = std::format("format!(\"{{}} elements, but the length is {{}}\", {}, {})", target.to_string(), expected_len.to_string());
+            w.indent_writeln("return Err(", ebm2rust::error_value(lctx, ebm::ErrorKind::VALUE, path, what, ""), ");");
+        }
         w.writeln("}");
         return w;
     };
@@ -1790,15 +1886,8 @@ fn brgen_to_f16(value: f64) -> f32 {
             return pass;
         }
         // io error location (bm2rust get_belong_type analogue): the field being written.
-        std::string err_loc;
-        if (!is_nil(ctx.write_data.field)) {
-            if (auto ls = get_source_layer_str(ctx, from_weak(ctx.write_data.field))) {
-                err_loc = std::move(*ls);
-            }
-        }
-        if (err_loc.empty()) {
-            err_loc = io_name;
-        }
+        // the names of the .bgn (ADR 0074), never those of the generated code
+        MAYBE(err_loc, ebmcodegen::util::io_error_path(ctx, from_weak(ctx.write_data.field)));
         MAYBE(size, get_size_str(ctx, ctx.write_data.size));
         CodeWriter w;
         w.writeln("{");

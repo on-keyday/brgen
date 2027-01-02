@@ -39,6 +39,7 @@ ebm2rust `--zero-copy`。本文は int-1229c (b519dfd72) の時の事。「そ�
 
 ## 5. Rust の利用者の為の文書が無い
 > **その後** (2027-01-02、f1102d73c): 変わっていない。他の言語の `*_output.md` は増えたが、Rust の物は無い。
+> **その後** (2027-01-02、error の API): `rust_output.md` ができた。まだ error の事だけ。
 
 - 起きた事: web/doc は「ebm2rust で作る」までで、作った物の使い方 (decode_slice / decode_exact / decode_direct の違い、state の渡し方、setter、error、option) は無い。生成物の pub な関数にも comment が無く、引数は `tmp12`、`tmp12_off` と書かれる。cargo への組み込みの例も無い。
 - 避け方: 生成物を読んだ。`build.rs` は自分で考えた。
@@ -84,6 +85,7 @@ ebm2rust `--zero-copy`。本文は int-1229c (b519dfd72) の時の事。「そ�
 ## 12. `Assertion failed` だけでは、どの条件か分からない
 > **その後** (2027-01-02、f1102d73c): 条件の文は直った: `IPv4Header.ihl: check failed: ihl >= 5`、`TCPOption.length: check failed: length == 4`。
 > 残り: 読む時の失敗には内部の名前が出る (空の入力で `tmp466 unexpected EOF: need 1 bytes from tmp17`)。http の `Field` は `decode_impl` のまま。
+> **その後** (2027-01-02、error の API): 空の入力は `IPv4Header.version..ihl: input ends` (`Error::ShortInput`)。内部の名前は出ない。
 
 - 起きた事: IHL が 4 の IPv4 も、長さの違う TCP option も `AssertError: Assertion failed`。format の名前も無い。read の失敗には field の名前があるのに、`need 1 bytes from tmp24` の tmp は意味が無い。`fn decode` の中の失敗は field が `decode_impl` になる (http の Field)。
 - 避け方: 呼ぶ側で "ipv4: " などを付けた。

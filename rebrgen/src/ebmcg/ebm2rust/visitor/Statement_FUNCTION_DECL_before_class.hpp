@@ -44,6 +44,8 @@
 
 DEFINE_VISITOR(Statement_FUNCTION_DECL_before) {
     using namespace CODEGEN_NAMESPACE;
+    // the kind of an error depends on the function (an encode has no wrong input)
+    ebmcodegen::util::enter_error_function(ctx);
     // reader の BufRead / Seek 境界は ebm2rust::collect_reader_markers (entry_before) が
     // program の先頭で全関数分を決める。
     bool addresses_composite = false;  // body takes &(composite bit-field); see config.ptr_to_owned
