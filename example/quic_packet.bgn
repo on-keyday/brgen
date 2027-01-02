@@ -17,16 +17,29 @@ format QUICFrame:
 format QUICPackets:
    packets :[..]QUICPacket
 
-format QUICPacket: 
+# the first byte is read here as a whole (RFC 9000 section 17.2 and 17.3.1): the bits after the
+# header form differ between the long and the short header
+format QUICPacket:
    form :u1
    fixed :u1
    if form == 1:
+      long_packet_type :u2
+      reserved :u2
+      packet_number_length :u2
+      qstate.long_packet_type = long_packet_type
+      qstate.packet_number_length = u8(packet_number_length) + 1
       hdr :LongPacketHeader
    else:
+      spin :u1
+      reserved :u2
+      key_phase :u1
+      packet_number_length :u2
+      qstate.packet_number_length = u8(packet_number_length) + 1
       hdr :OneRTTPacketHeader
 
 state QUICState:
    encrypted :bool
+   long_packet_type :u2
    packet_number_length :u8
    enable_length :bool
    length :u8
@@ -36,24 +49,20 @@ QUIC_VERSION_1 ::= u32(1)
 QUIC_VERSION_2 ::= u32(0x6b3343cf)
 
 format LongPacketHeader:
-   long_packet_type :u2
-   reserved :u2
-   packet_number_length :u2
-   qstate.packet_number_length = u8(packet_number_length) + 1
    version :u32
    dst_conn_id :ConnectionID(qstate.enable_length = false)
    src_conn_id :ConnectionID(qstate.enable_length = false)
    match version:
       0 => version_negotiation :VersionNegotiationPacket
       # version 1
-      QUIC_VERSION_1 => match long_packet_type:
+      QUIC_VERSION_1 => match qstate.long_packet_type:
          0 => initial :InitialPacketHeader
          1 => zero_rtt :ZeroRTTPacketHeader
          2 => handshake :HandshakePacketHeader
          3 => retry :RetryPacket
          .. => error("invalid long packet type")
       # version 2
-      QUIC_VERSION_2 => match long_packet_type: 
+      QUIC_VERSION_2 => match qstate.long_packet_type:
          1 => initial :InitialPacketHeader
          2 => zero_rtt :ZeroRTTPacketHeader
          3 => handshake :HandshakePacketHeader
@@ -100,16 +109,13 @@ format ZeroRTTPacketHeader:
 
 
 format OneRTTPacketHeader:
-   spin :u1
-   reserved :u2
-   key_phase :u1
-   packet_number_length :u2
    qstate.enable_length = true
    dst_conn_id :ConnectionID
    if qstate.encrypted:
       encrypted_payload :[..]u8
    else:
-      packet_number :[packet_number_length]u8
+      # the Packet Number Length bits are one less than the length (RFC 9000 section 17.3.1)
+      packet_number :[qstate.packet_number_length]u8
       payload :[..]u8
 
 
