@@ -26,7 +26,7 @@ results (``unictest-shard``), and those of ``--agent-harness`` into their own
 (the 458 inputs of example/agent_harness/runner_protocol_message.bgn, one large
 format file; see test/unictest_agent_harness.md for the times): ``fast`` only the
 runners in ``AGENT_HARNESS_FAST`` (every push), ``all`` every runner but those in
-``AGENT_HARNESS_EXCLUDED`` (a push to main, and the weekly schedule). It is one
+``AGENT_HARNESS_EXCLUDED`` (the weekly schedule). It is one
 source, so ``--part`` cannot split it: a shard runs all 458 inputs.
 """
 import json

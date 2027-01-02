@@ -62,7 +62,7 @@ example/agent_harness/runner_protocol_message.bgn の 458 入力 (test/inputs_ag
   - 各 shard は runner × option set ごとに 1 job。message.bgn は 1 つの source なので `--part` では分けられず、1 job が 458 入力を全部回す。
   - 結果は `agent-harness-shard-*` という別の artifact にして、`agent-harness-merge` job でまとめる (artifact `agent-harness-results`)。main の結果と、main との回帰の比べには入らない。
 - `fast` は毎回の push で回す: go (std-io)、python、rust (std-io)、cpp、ts (typescript-bigint)。どれも手元の 1 core で 2〜8 分。
-- `all` は main への push と、週 1 回の schedule (build.yml、日曜 18:00 UTC) で回す。次は除く:
+- `all` は週 1 回の schedule (build.yml、日曜 18:00 UTC) で回す。1 つでも落ちれば `agent-harness-merge` が失敗する。次は除く:
   - hike: 57 分で終わらず。
   - odin: f7c98d8f の直しが入ったら足す。
   - ts の javascript / typescript: 207 入力が、64 bit の値という既知の制限で必ず落ちる (※5)。同じ生成器は typescript-bigint で毎回回る。

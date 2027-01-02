@@ -10,7 +10,7 @@ on:
         default: fast
   workflow_call:
     inputs:
-      # fast on every push; all on a push to main and on the weekly schedule (build.yml)
+      # fast on every push; all on the weekly schedule (build.yml)
       agent_harness:
         type: string
         default: fast
@@ -671,3 +671,17 @@ jobs:
         with:
           name: agent-harness-results
           path: agent_harness_results/
+      # Every input passes in the runners that are in these shards, so a failure is a new one.
+      - name: Fail if an input failed
+        run: |
+          python - <<'EOF'
+          import json, sys
+          merged = json.load(open("agent_harness_results/test_results.json", encoding="utf-8"))
+          results = merged["results"]
+          failed = [r for r in results if not r["success"]]
+          for r in failed[:50]:
+              print(f"::error::{r['runner']} {r['option_set']}: {r['input_name']}")
+          setup = merged["setup_fail_count"]
+          print(f"{len(results)} results, {len(failed)} failed, {setup} not set up")
+          sys.exit(1 if failed or setup or not results else 0)
+          EOF
