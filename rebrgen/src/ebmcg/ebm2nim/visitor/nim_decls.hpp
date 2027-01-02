@@ -636,6 +636,11 @@ namespace CODEGEN_NAMESPACE {
                 if (var_self) {
                     MAYBE(b, nim_receiver(ctx, base_ref));
                     base = std::move(b);
+                    // a decode into a recursive format makes its object when the ref is nil (a value
+                    // that is there, as in decodeInto, has nil there); one that is there is read into
+                    if (fd->kind == ebm::FunctionKind::DECODE && base.starts_with("bgnDeref(")) {
+                        base = "bgnMade(" + base.substr(std::string_view("bgnDeref(").size());
+                    }
                 }
                 else {
                     MAYBE(b, ctx.visit(base_ref));

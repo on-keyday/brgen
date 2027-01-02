@@ -61,12 +61,18 @@ proc bgnRemaining*(r: BgnReader): int64 = r.len - r.pos
 
 proc bgnReader*(r: BgnReader): BgnReader = r
 
-## the object of a ref, which must be there
 ## a new ref that holds v
 proc bgnNewOf*[T](v: T): ref T =
   result = new(T)
   result[] = v
 
+## the object of a ref that a decode reads into: made when the ref is nil
+proc bgnMade*[T](x: var (ref T)): var T =
+  if x == nil:
+    x = new(T)
+  x[]
+
+## the object of a ref, which must be there
 proc bgnDeref*[T](x: ref T): var T =
   if x == nil:
     raise newBgnError(bekInvalid, "the value is not set")
