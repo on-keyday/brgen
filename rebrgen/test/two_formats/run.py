@@ -179,6 +179,15 @@ def build_swift(a, b, dir):
         shutil.rmtree(dir / "module_cache", ignore_errors=True)
 
 
+def build_dart(a, b, dir):
+    # two libraries that one file imports: the second takes the error of the first, so its name is not ambiguous
+    generate("dart", a, dir / "a.dart")
+    generate("dart", b, dir / "b.dart", ["--runtime-import=a.dart"])
+    (dir / "main.dart").write_text("import 'a.dart';\nimport 'b.dart';\nvoid main() {\n  print(BgnException('x').kind == BgnErrorKind.unspecified);\n}\n")
+    dart = shutil.which("dart") or os.environ.get("DART") or "dart"
+    call([dart, "--suppress-analytics", "compile", "kernel", dir / "main.dart", "-o", dir / "main.dill"])
+
+
 def build_kotlin(a, b, dir):
     generate("kotlin", a, dir / "a.kt", ["--package=twoformats"])
     generate("kotlin", b, dir / "b.kt", ["--package=twoformats", "--no-runtime"])
@@ -237,6 +246,7 @@ LANGUAGES = {
     "c": build_c,
     "c-versions": build_c_versions,
     "swift": build_swift,
+    "dart": build_dart,
     "kotlin": build_kotlin,
     "java": build_java,
     "csharp": build_csharp,

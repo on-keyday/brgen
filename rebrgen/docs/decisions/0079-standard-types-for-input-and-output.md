@@ -6,7 +6,7 @@
 
 ## 状態
 
-採用 (2027-01-02)。ebm2swift は実装した。ebm2kotlin と、Java / C# / Scala は別に進めている。ebm2php はまだ変えていない。
+採用 (2027-01-02)。ebm2swift と ebm2dart は実装した。ebm2kotlin と、Java / C# / Scala は別に進めている。ebm2php はまだ変えていない。
 下の「具体例」の数は、試作を int-1230c の生成物と比べた物である。実装の数は「実装」の節にある。
 
 ## 判断
@@ -39,6 +39,15 @@
 | --- | --- | --- | --- | --- | --- |
 | decode | 0.80 | 0.74 | 0.92 | 0.78 | 0.92 |
 | encode | 0.80 | 0.26 | 0.05 | 0.67 | - |
+
+### Dart
+
+- 中の型は `_BgnReader`、`_BgnWriter`、`_Bgn` になり、library (file) の外からは見えない。file ごとに書く。
+- 公開の名前は format の型と `BgnException`、`BgnErrorKind` だけ。`BgnException` は値だけを持ち、位置を後から書き込む method は
+  中の subclass `_BgnFailure` に移した。
+- `--runtime-import=<URI>` を足した。2 つ目の file は、1 つ目の `BgnException` を import して使う。両方を import する program で、
+  例外の名前がぶつからない。付けなければ、file ごとに別の例外になる (今までと同じ)。
+- 速さは変わらない (同じ測り方で 0.93〜1.06。変更前と後の範囲は、どの形式でも重なる)。
 
 ## 動機
 
