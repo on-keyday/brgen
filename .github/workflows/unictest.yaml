@@ -3,7 +3,17 @@ run-name: unictest
 on:
   # Allows you to run this workflow manually from the Actions tab on GitHub.
   workflow_dispatch:
+    inputs:
+      agent_harness:
+        description: "the runners on runner_protocol_message.bgn: fast, all or none"
+        type: string
+        default: fast
   workflow_call:
+    inputs:
+      # fast on every push; all on a push to main and on the weekly schedule (build.yml)
+      agent_harness:
+        type: string
+        default: fast
 
 permissions:
   contents: read
@@ -22,8 +32,11 @@ jobs:
         working-directory: rebrgen
         # One shard per (runner, option set) so multi-option runners (ebm2rust,
         # ebm2go, ebm2ts) fan out instead of running every option set serially.
+        # --agent-harness adds the shards of runner_protocol_message.bgn (their own results).
+        env:
+          AGENT_HARNESS: ${{ inputs.agent_harness || 'fast' }}
         run: |
-          shards=$(python script/list_unictest_shards.py)
+          shards=$(python script/list_unictest_shards.py --agent-harness "$AGENT_HARNESS")
           echo "shards=$shards" >> "$GITHUB_OUTPUT"
 
   unictest-shard:
@@ -122,6 +135,10 @@ jobs:
           cd rebrgen
           chmod -R +x tool/
           cp build_config.template.json build_config.json
+          # the large inputs of runner_protocol_message.bgn are made, not kept in the repository
+          if [ "$TEST_CONFIG" = "test/unictest_agent_harness.json" ]; then
+            python test/large_inputs/agent_harness.py
+          fi
           opt_args=()
           if [ -n "$OPTION_SET" ]; then
             opt_args=(--target-option-set "$OPTION_SET")
@@ -137,7 +154,8 @@ jobs:
           # produce distinct artifacts; the merge job globs all of them. Empty
           # option set (single-shard runners) falls back to "all".
           # strategy.job-index keeps the parts of a runner apart (a part has a `/`).
-          name: unictest-shard-${{ matrix.shard.runner }}-${{ matrix.shard.option_set || 'all' }}-${{ strategy.job-index }}
+          # artifact: unictest-shard (the main results) or agent-harness-shard (their own).
+          name: ${{ matrix.shard.artifact }}-${{ matrix.shard.runner }}-${{ matrix.shard.option_set || 'all' }}-${{ strategy.job-index }}
           path: rebrgen/test_results.json
 
   # The checks of rebrgen/test/ that unictest does not do: what the generators refuse,
@@ -622,3 +640,34 @@ jobs:
         with:
           name: unictest-results
           path: test_results/
+
+  # The results of runner_protocol_message.bgn (test/unictest_agent_harness.json): merged
+  # apart from the main results, so that the regression check of main does not see them.
+  agent-harness-merge:
+    needs: unictest-shard
+    if: ${{ !cancelled() && (inputs.agent_harness || 'fast') != 'none' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download shard results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: agent-harness-shard-*
+          path: shards
+      - name: Merge results
+        run: |
+          mkdir -p agent_harness_results
+          python rebrgen/script/merge_unictest_results.py shards agent_harness_results/test_results.json
+          cp script/unictest_result.html agent_harness_results/index.html
+      - name: Render job summary
+        run: |
+          python rebrgen/script/render_unictest_summary.py \
+            --results agent_harness_results/test_results.json \
+            --out "$GITHUB_STEP_SUMMARY"
+      - name: Upload test results
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v8.0.0
+        with:
+          name: agent-harness-results
+          path: agent_harness_results/

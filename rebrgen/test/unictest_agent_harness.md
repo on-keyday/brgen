@@ -45,25 +45,29 @@ example/agent_harness/runner_protocol_message.bgn の 458 入力 (test/inputs_ag
 | ebm2rmw | 458/458 | 118 | — | — | — | int-0101b |
 | ebm2ruby | 458/458 | 113 | — | — | — | int-0101b |
 | ebm2ts (bigint) | 458/458 | 237 | 2.0 GB | — | — | int-0101b |
-| ebm2ts (javascript / typescript) | 250/458 | — | — | — | — | int-0101b (※5) |
+| ebm2ts (typescript) | 251/458 | 594 | — | — | — | m0103j (※5) |
+| ebm2ts (javascript) | 251/458 | 149 | — | — | — | m0103j (※5) |
 | ebm2zig | 457/458 | 343 | 3.9 GB | — | — | int-0101b (※6) |
 
 ※1 落ちた 1 つは、failure_case を直す前の入力 (b5f16ab4f の前に測った)。今の入力ではまだ測っていない。
 ※2 100 項の `||` の連鎖で Odin の入れ子の上限に当たる。f7c98d8f が直している。
 ※3 ocamlopt 1 つが rss 約 4.7 GB を使う。この host では 3 回とも watch (MemAvailable < 3 GB) で止まった。1 つの形式の compile に 4.7 GB かかる事自体が結果。
 ※4 hikec による message.bgn の build が 57 分たっても終わらず、test は 1 つも終わらなかった。
-※5 ebm2ts の javascript / typescript は、古い harness で 208 入力が落ちた。原因は今の harness でまだ調べていない。
+※5 落ちた 207 入力は、typescript と javascript のどちらでも、全部 decode の `BgnError: integer … is out of the range a number represents exactly; generate with --use-bigint` だった。これは number が 2^53 を超える 64 bit の値を正確に持てないという既知の制限で、ほかの原因で落ちた入力は無い。failure_case の入力で落ちた物も無い。message.bgn の 64 bit の field (id、時刻など) を読むとこうなる。bigint の option set は 458/458。
 ※6 rpm_taskinfo_caps_or が落ちる (int-0101b)。
 
-## CI の案
+## CI
 
-- `test/unictest_agent_harness.json` は、今の CI の shard とは別の job 群にする。`list_unictest_shards.py test/unictest_agent_harness.json` で shard を作る。同じ runner が 2 つの config にあると、今の script はエラーにするため。
-- message.bgn は 1 つの source なので、`--part` では分けられない (1 つの part に全部が入る)。runner × option set ごとに 1 job で回す。
-- 手元の数では、20 分 (1200 秒) を超える runner は無い。一番長いのは ebm2csharp の 1077 秒 (古い harness)。その次が ebm2julia の約 700 秒。CI では CPU の数で並べるので、これより短くなる見込み。ただし CI ではまだ測っていない。
-- 最初は次を除く:
-  - ebm2hike (57 分で終わらず)
-  - ebm2odin (直るまで)
-  - ebm2ts の javascript / typescript (原因を調べるまで)
-- ebm2ocaml は 1 つの別の job に置き、CI (16 GB) で初めて測る。
-- job 時間の増え方: 表の秒を全部足すと、手元の 1 回分で約 2 時間 40 分。job を並べるので、CI の全体時間は一番長い job で決まる。手元では 20 分未満。
-- 20 分を超える job が CI で出たら、その runner は入力を 2 つの config に分ける。例: 入力名の前半と後半。
+- `script/list_unictest_shards.py --agent-harness fast|all|none` は、`test/unictest_agent_harness.json` の shard を、今の shard に足す。
+  - 各 shard は runner × option set ごとに 1 job。message.bgn は 1 つの source なので `--part` では分けられず、1 job が 458 入力を全部回す。
+  - 結果は `agent-harness-shard-*` という別の artifact にして、`agent-harness-merge` job でまとめる (artifact `agent-harness-results`)。main の結果と、main との回帰の比べには入らない。
+- `fast` は毎回の push で回す: go (std-io)、python、rust (std-io)、cpp、ts (typescript-bigint)。どれも手元の 1 core で 2〜8 分。
+- `all` は main への push と、週 1 回の schedule (build.yml、日曜 18:00 UTC) で回す。次は除く:
+  - hike: 57 分で終わらず。
+  - odin: f7c98d8f の直しが入ったら足す。
+  - ts の javascript / typescript: 207 入力が、64 bit の値という既知の制限で必ず落ちる (※5)。同じ生成器は typescript-bigint で毎回回る。
+  - p4、z3、json、ascii: message.bgn ではまだ測っていない。
+- ocaml は `all` の中で 1 つの job になり、CI (16 GB) で初めて測る。
+- 大きい 6 入力は repository に置かない。そのため shard の前に `python test/large_inputs/agent_harness.py` で作る。
+- 20 分 (1200 秒) を超える job が CI で出たら、その runner の入力を 2 つの config に分ける。手元の数で一番長いのは csharp の 1077 秒 (古い harness)。
+- CI ではまだ回していない。

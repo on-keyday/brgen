@@ -3,6 +3,9 @@ run-name: Build
 on:
   push:
   workflow_dispatch:
+  # weekly: everything, with every runner on runner_protocol_message.bgn (agent_harness: all)
+  schedule:
+    - cron: "0 18 * * 0"
 
 concurrency:
   group: build-${{ github.ref_name }}
@@ -926,6 +929,9 @@ jobs:
   unictest:
     needs: [build-linux, build-rebrgen-native, build-nast-native]
     uses: ./.github/workflows/unictest.yaml
+    with:
+      # runner_protocol_message.bgn: the fast runners on every push; all of them on main and weekly
+      agent_harness: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'schedule') && 'all' || 'fast' }}
 
   # Fails when a case that passed on main does not pass here. Nothing needs this
   # job, so that a regression that did reach main does not hold back the deploy.
