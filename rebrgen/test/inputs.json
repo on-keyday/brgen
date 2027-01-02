@@ -20112,5 +20112,133 @@
         "source": "$WORK_DIR/src/test/state_arms_in_fn.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "function_checks_float_same_condition_nan",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_same_condition_nan.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_float_other_branch_nan",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_other_branch_nan.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_float_not_nan",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_not_nan.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_float_after_return_nan",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_after_return_nan.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_float_after_return",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_after_return.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_float_not_member_nan",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_not_member_nan.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_float_not_member",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_not_member.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_float_or_nan",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_or_nan.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_float_or",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_or.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_float_else_nan",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_else_nan.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_float_else",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_else.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_float_match_nan",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_match_nan.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_float_match",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_match.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_float_not_and_nan",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_not_and_nan.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_float_not_and",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_not_and.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_float_less",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/float_less.dat",
+        "format_name": "Floats",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
     }
 ]

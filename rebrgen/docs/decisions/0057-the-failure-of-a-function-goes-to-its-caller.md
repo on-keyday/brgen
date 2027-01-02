@@ -168,11 +168,16 @@ decode と encode の中に直接書いた読みの検査は、この option で
 
 **確かめ方。**
 
-- `src/test/function_checks.bgn` (名前が `safe_` と `fails_` の fn、53 入力) と `test/function_checks/run.py`
+- `src/test/function_checks.bgn` (名前が `safe_` と `fails_` の fn、69 入力) と `test/function_checks/run.py`
   (名前と印が合うか。example/ と src/test に新しく印の付く fn が無いか)。
 - `test/function_checks/fuzz.py`: 「安全」とした判定の誤りを探す。入力を変えながら Python で decode し、fn を全部呼んで、
   生成した error 以外の例外が出れば誤りである。2027-01-02 は 328 source、decode の成功 14804 回で 0 件。
   検査を切ると、同じ道具が 7 source で 20 件見つける。
+
+**float の比較。** NaN があると `f < g` も `f >= g` も偽になる。だから float (と、型が決まっていない generic の引数) の
+大小の比較が偽だった事からは、逆の比較が真だとは考えない。同じ条件の `else` の field は今まで通り安全とする。
+前はここを誤り、`if f < g: return 0` の後で `if f >= g:` の枝の field を読む fn に印が付かず、C は decode した NaN で
+null pointer を読んだ。
 
 **これが意味しない事。**
 

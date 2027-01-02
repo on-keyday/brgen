@@ -224,6 +224,70 @@ format Members:
     flag == 0 || part.safe_rest() <= 200
     end :u8
 
+# ---- a comparison of floats: with a NaN, both f < g and f >= g are false
+
+format Floats:
+    f :f32
+    g :f32
+    if f >= g:
+        above :u8
+    if f < g:
+        below :u8
+    else:
+        other :u8
+    which :u8
+
+    fn safe_same_condition() -> u8:
+        if f >= g:
+            return above
+        return 0
+
+    fn safe_other_branch() -> u8:
+        if f < g:
+            return below
+        return other
+
+    fn safe_not() -> u8:
+        return !(f < g) ? other : below
+
+    fn fails_after_return() -> u8:
+        if f < g:
+            return 0
+        return above
+
+    fn fails_not() -> u8:
+        return !(f < g) ? above : 0
+
+    fn fails_or_float() -> bool:
+        return f < g || u8(above) <= 200
+
+    fn fails_else() -> u8:
+        return f < g ? 0 : above
+
+    fn fails_not_and() -> u8:
+        if !(f < g && which == 9):
+            if which == 9:
+                return above
+        return 0
+
+    fn fails_match() -> u8:
+        match f < g:
+            true => return 0
+            .. => return above
+
+    match which:
+        0 => safe_same_condition() <= 200
+        1 => safe_other_branch() <= 200
+        2 => safe_not() <= 200
+        4 => fails_after_return() <= 200
+        5 => fails_not() <= 200
+        6 => fails_or_float() == true
+        7 => fails_else() <= 200
+        8 => fails_match() <= 200
+        9 => fails_not_and() <= 200
+        .. => error("no such fn")
+    end :u8
+
 # ---- a division
 
 fn safe_div(a :u8, b :u8) -> u8:

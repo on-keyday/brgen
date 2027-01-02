@@ -317,6 +317,16 @@ namespace ebmgen {
             }
         }
 
+        // Whether `a < b` is true where `a >= b` is false: not if one of them can be a NaN, and not if the
+        // type is not known here (a parameter of a generic format can be a float).
+        bool has_order(const Expr& e) {
+            auto type = e->expr_type;
+            if (auto ident = ast::as<ast::IdentType>(type)) {
+                type = ident->base.lock();
+            }
+            return ast::as<ast::IntType>(type) || ast::as<ast::IntLiteralType>(type) || ast::as<ast::EnumType>(type);
+        }
+
         Op mirrored(Op op) {
             switch (op) {
                 case Op::less:
@@ -392,8 +402,15 @@ namespace ebmgen {
                         if (auto range = ast::as<ast::Range>(strip_paren(binary->right))) {
                             return op == Op::equal ? assume_in_range(binary->left, range) : void();
                         }
-                        if (!ast::as<ast::Range>(strip_paren(binary->left))) {
+                        if (ast::as<ast::Range>(strip_paren(binary->left))) {
+                            return;
+                        }
+                        const bool keeps = when || binary->op == Op::equal || binary->op == Op::not_equal || (has_order(binary->left) && has_order(binary->right));
+                        if (keeps) {
                             add(binary->left, op, binary->right);
+                        }
+                        else if (is_stable(cond)) {
+                            facts.push_back({.left = cond, .value = false});
                         }
                         return;
                     }
@@ -773,7 +790,9 @@ namespace ebmgen {
                             auto inside = in_range(binary->left, range);
                             return inside && binary->op == Op::not_equal ? std::optional(!*inside) : inside;
                         }
-                        return compare(binary->left, binary->op, binary->right);
+                        if (auto known = compare(binary->left, binary->op, binary->right)) {
+                            return known;
+                        }
                     }
                 }
                 for (auto& fact : facts) {
