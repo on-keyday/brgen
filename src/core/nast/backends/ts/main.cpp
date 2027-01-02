@@ -86,17 +86,9 @@ namespace {
 
     // --- 名前 --------------------------------------------------------------
 
-    // JavaScript の識別子に使えない字 (ASCII 以外) は X と 16 進のバイト列にする。
+    // JavaScript の識別子に使えない字 (ASCII 以外) は u<16 進の code point> にする (ascii_identifier)。
     std::string sanitize(std::string_view name) {
-        std::string out;
-        for (auto ch : name) {
-            auto u = static_cast<unsigned char>(ch);
-            if (u < 0x80) {
-                out += ch;
-                continue;
-            }
-            out += std::format("X{:02X}", u);
-        }
+        std::string out = ascii_identifier(name);
         if (out.empty()) {
             out = "X";
         }

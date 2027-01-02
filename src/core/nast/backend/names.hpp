@@ -2,7 +2,9 @@
 #pragma once
 #include "../node/util.h"
 
+#include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <format>
 #include <map>
 #include <set>
@@ -18,16 +20,23 @@
 // 関係の無い関数の出力は変わらない。
 namespace brgen::nast {
 
-    // 識別子に使えない字 (ASCII 以外) は X と 16 進のバイト列にする。
+    // 識別子に使えない字 (ASCII 以外) は u<16 進の code point> にする (データ -> u30c7u30fcu30bf、
+    // rebrgen の生成器と同じ形。ADR 0044)。
     inline std::string ascii_identifier(std::string_view name) {
         std::string out;
-        for (auto ch : name) {
-            auto u = static_cast<unsigned char>(ch);
-            if (u < 0x80) {
-                out += ch;
+        for (std::size_t i = 0; i < name.size();) {
+            const auto first = static_cast<unsigned char>(name[i]);
+            if (first < 0x80) {
+                out += name[i++];
                 continue;
             }
-            out += std::format("X{:02X}", u);
+            const std::size_t size = std::min<std::size_t>(first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4, name.size() - i);
+            std::uint32_t code = first & (0xffu >> (size + 1));
+            for (std::size_t k = 1; k < size; k++) {
+                code = code << 6 | (static_cast<unsigned char>(name[i + k]) & 0x3fu);
+            }
+            out += std::format("u{:x}", code);
+            i += size;
         }
         return out;
     }
