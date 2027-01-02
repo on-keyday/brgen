@@ -267,6 +267,19 @@ DEFINE_VISITOR(entry_before) {
             }
             return source;
         }
+        // the bits of a float, and a float of the bits
+        if (ctx.type_cast_desc.cast_kind == ebm::CastType::INT_TO_FLOAT_BIT) {
+            MAYBE(size, to.body.size());
+            if (size.value() == 32) {
+                return CODE("$bitstoshortreal(32'(", source.to_writer(), "))");
+            }
+            return CODE("$bitstoreal(64'(", source.to_writer(), "))");
+        }
+        if (ctx.type_cast_desc.cast_kind == ebm::CastType::FLOAT_TO_INT_BIT) {
+            MAYBE(type, ctx.visit(ctx.type));
+            MAYBE(size, from.body.size());
+            return CODE(type.to_writer(), size.value() == 32 ? "'($shortrealtobits(" : "'($realtobits(", source.to_writer(), "))");
+        }
         if (to.body.kind == ebm::TypeKind::BOOL) {
             return CODE("(", source.to_writer(), " != 0)");
         }
@@ -351,6 +364,11 @@ DEFINE_VISITOR(entry_before) {
             // a field outside of all formats is a variable of the package
             ctx.config().global_section.writeln(type.to_writer(), " ", ctx.identifier(), ";");
             return Result{};
+        }
+        // `name :T(constant)`: a new object starts with the constant (ADR 0088)
+        MAYBE(fixed, fixed_initial_value(ctx, ctx.item_id));
+        if (fixed) {
+            return CODELINE(type.to_writer(), " ", ctx.identifier(), " = ", type.to_writer(), "'(", *fixed, ");");
         }
         return CODELINE(type.to_writer(), " ", ctx.identifier(), ";");
     };

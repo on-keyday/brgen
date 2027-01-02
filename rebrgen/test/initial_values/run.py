@@ -129,6 +129,20 @@ begin
    Ada.Text_IO.New_Line;
 end Main;
 """, [["gnatchop", "-gnat2022", "-q", "-w", "probe.ada"], ["gnatmake", "-q", "-gnat2022", "-gnatws", "-o", "main", "main.adb"], ["./main"]]),
+    "systemverilog": ("probe.sv", ["--package-name=probe"], "main.sv", """module main;
+    initial begin
+        automatic probe::Fixed o = new;
+        automatic probe::BgnWriter w = new;
+        automatic probe::BgnError e = o.encode(w);
+        automatic string line = "";
+        if (e != null) $display("%s", e.msg);
+        foreach (w.data[i]) line = {line, $sformatf("%02x", w.data[i])};
+        $display("%s", line);
+        $finish(0);
+    end
+endmodule
+""", [[tool("verilator"), "--binary", "-j", "2", "-Wno-WIDTH", "-Wno-UNSIGNED", "-Wno-CMPCONST", "-Wno-SHORTREAL", "--top-module", "main",
+       "--Mdir", "obj", "-o", "main", "probe.sv", "main.sv"], ["./obj/main", "+verilator+quiet"]]),
 }
 
 
@@ -152,6 +166,8 @@ def check(lang: str, ebm: pl.Path, work: pl.Path) -> str:
         if ran.returncode != 0:
             return f"{' '.join(map(str, command))}: exit {ran.returncode}\n{(ran.stdout + ran.stderr)[:1500]}"
     got = (ran.stdout + ran.stderr if lang == "zig" else ran.stdout).strip()
+    if lang == "systemverilog":
+        got = got.splitlines()[0] if got else got  # Verilator writes a line of $finish after it
     return "" if got == EXPECTED.hex() else f"got  {got}\nwant {EXPECTED.hex()}"
 
 
