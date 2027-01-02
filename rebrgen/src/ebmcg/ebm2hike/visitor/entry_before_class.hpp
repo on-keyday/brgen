@@ -373,13 +373,58 @@ DEFINE_VISITOR(entry_before) {
     config.error_return_visitor = [&](Context_Statement_ERROR_RETURN& rctx) -> expected<Result> {
         MAYBE(val, rctx.visit(rctx.value));
         MAYBE(field_name, get_identifier_layer_str(rctx, from_weak(rctx.related_field)));
-        return CODELINE("return ", val.to_writer(), " // error on field ", field_name);
+        return CODELINE("return ", rctx.config().failing_result, val.to_writer(), " // error on field ", field_name);
     };
 
     config.error_report_visitor = [&](Context_Statement_ERROR_REPORT& rptctx) -> expected<Result> {
         MAYBE(msg_text, error_text(rptctx, rptctx.error_report));  // ADR 0074: <path>: <what>
         auto escaped = futils::escape::escape_str<std::string>(msg_text);
-        return CODELINE("return -1 // ", escaped);
+        return CODELINE("return ", rptctx.config().failing_result, "-1 // ", escaped);
+    };
+
+    // ADR 0057: a function that can fail returns a status after its result, 0 for a success
+    config.return_visitor = [](Context_Statement_RETURN& rctx) -> expected<Result> {
+        CodeWriter w;
+        if (is_nil(rctx.value)) {
+            w.writeln(rctx.config().in_failing_function ? "return 0" : "return");
+            return w;
+        }
+        auto add = rctx.add_writer();
+        MAYBE(value, rctx.visit(rctx.value));
+        MAYBE(got, rctx.get_writer());
+        w.merge(std::move(got.get()));
+        w.writeln("return ", value.to_writer(), rctx.config().in_failing_function ? ", 0" : "");
+        return w;
+    };
+    config.fallible_call_visitor = [](Context_Statement_FALLIBLE_CALL& fctx) -> expected<Result> {
+        CodeWriter w;
+        auto add = fctx.add_writer();
+        MAYBE(call, fctx.visit(fctx.fallible_call.call));
+        MAYBE(got, fctx.get_writer());
+        w.write(std::move(got.get()));
+        MAYBE(call_expr, fctx.get(fctx.fallible_call.call));
+        const auto number = get_id(fctx.item_id);
+        const auto status = std::format("bgnStatus{}", number);
+        std::string targets = status;
+        if (!fctx.is(ebm::TypeKind::VOID, call_expr.body.type)) {
+            std::string result;
+            if (is_nil(fctx.fallible_call.target)) {
+                result = std::format("bgnUnused{}", number);
+                MAYBE(type, fctx.visit(call_expr.body.type));
+                w.writeln("var ", result, " ", type.to_writer());
+            }
+            else {
+                MAYBE(target, fctx.visit(fctx.fallible_call.target));
+                result = target.to_string();
+            }
+            targets = result + ", " + status;
+        }
+        w.writeln("var ", status, " int");
+        w.writeln(targets, " = ", call.to_writer());
+        w.writeln("if ", status, " != 0 {");
+        w.indent_writeln("return ", fctx.config().failing_result, status);
+        w.writeln("}");
+        return w;
     };
 
     config.length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& lctx, Result target, Result expected_len, std::string layer_str) -> expected<Result> {
@@ -465,6 +510,14 @@ DEFINE_VISITOR(entry_before) {
     config.function_definition_start_wrapper = [&](Result return_type, std::string_view name, CodeWriter params, Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
         CodeWriter w;
         auto ret = return_type.to_string();
+        const bool fails = fctx.func_decl.attribute.can_fail();
+        const bool has_result = !fctx.is(ebm::TypeKind::VOID, fctx.func_decl.return_type);
+        fctx.config().in_failing_function = fails;
+        fctx.config().failing_result = fails && has_result ? "bgnNone, " : "";
+        const auto result_type = ret;
+        if (fails) {
+            ret = has_result ? "(" + ret + ", int)" : "int";
+        }
         // A property setter carries the field's own name, which would collide
         // with the struct field on a Hike method set, so it is prefixed.
         std::string method_name(name);
@@ -483,6 +536,9 @@ DEFINE_VISITOR(entry_before) {
         }
         else {
             w.writeln(fctx.config().function_define_keyword, " ", method_name, "(", params, ") ", ret, " ", fctx.config().begin_block);
+        }
+        if (fails && has_result) {
+            w.indent_writeln("var bgnNone ", result_type);  // the result when it fails
         }
         return w;
     };

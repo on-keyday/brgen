@@ -360,7 +360,6 @@
         "name": "failing_function_language",
         "source": "cases/failing_function_language.bgn",
         "tool": [
-            "ebm2hike",
             "ebm2llvm",
             "ebm2p4",
             "ebm2wuffs",
