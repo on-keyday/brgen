@@ -362,7 +362,6 @@
         "tool": [
             "ebm2cpp",
             "ebm2hike",
-            "ebm2kotlin",
             "ebm2llvm",
             "ebm2scala",
             "ebm2swift",
