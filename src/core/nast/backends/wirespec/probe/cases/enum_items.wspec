@@ -1,0 +1,4 @@
+module p.enum_items
+@endian big
+enum E: u8 { A = 1, }
+packet P { xs: [E; 2], }

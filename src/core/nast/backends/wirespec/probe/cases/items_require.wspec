@@ -1,0 +1,4 @@
+module p.items_require
+@endian big
+packet V { x: u8, require x == 7, }
+packet P { xs: [V; 2], }

@@ -104,6 +104,18 @@ python test/kaitai_decode/run.py websocket   # 名前に websocket を含む .bg
 
 `nast2kaitai` が断る format とその理由は `test/kaitai_decode/known.json` にあります。入力を足すか `nast2kaitai` を変えて、断る format が変わった時は、結果を見てから `--update-known` で書き直してください。
 
+## nast2wirespec の検査
+
+`test/wirespec_decode/run.py` は unictest と同じ入力を、`wirespec` が作った C で parse して serialize します。値は全部 `ebm2python` と比べ、byte は入力と比べます。`wirespec` 0.4.2 と C の compiler が要ります。
+
+```bash
+python test/wirespec_decode/run.py               # 全部 (4 並列で約 35 秒)
+python test/wirespec_decode/run.py quic          # 名前に quic を含む .bgn だけ
+python test/wirespec_decode/run.py --changed 8   # 1 つの入力から byte を変えた入力を 8 個ずつ作って足す
+```
+
+`nast2wirespec` が断る format とその理由は `test/wirespec_decode/known.json` にあります。変わった時の直し方は `nast2kaitai` と同じです。
+
 ## ebmtest.py による EBM スキーマ検証
 
 `script/ebmtest.py` は `ebmgen` が出力する EBM JSON が:

@@ -1,0 +1,3 @@
+module p.if_bytes
+@endian big
+packet P { a: u8, b: if a == 1 { bytes[2] }, }

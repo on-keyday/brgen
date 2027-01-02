@@ -29,6 +29,7 @@ CHECKS = [
     ("require", "require with and", "ok"),
     ("dupname", "two fields of one name (the C code does not compile)", "ok"),
     ("recursive", "a packet in itself (the C code does not compile)", "ok"),
+    ("big_hex", "WRONG: a hexadecimal number over the largest i64", "parse error at offset 61: invalid hex literal: 0xffffffffffffffff"),
     ("magic", "bytes compared with an integer (the C code does not compile)", "ok"),
 ]
 
@@ -67,6 +68,22 @@ RUNS = [
     ("neg", "require on a signed value", "P", "fd", [], "parse 3 used 0"),
     ("let_field", "let", "P", "30", ["v.twice"], "parse 0 used 1|v.twice = 96|serialize 0: same"),
     ("serialize_checks", "serialize checks neither require nor the condition of if", "P", "0105", [], "parse 0 used 2|serialize 0: same|serialize(a = 7, has_b = 1, b = 5) 0: 07 05"),
+    ("le_items", "WRONG: the endian of the elements of an array is lost", "P", "01000200", ["v.xs[0]", "v.xs[1]"], "parse 0 used 4|v.xs[0] = 256|v.xs[1] = 512|serialize 0: same"),
+    ("le_items_packet", "elements as packets keep it", "P", "01000200", ["v.xs[0].value", "v.xs[1].value"], "parse 0 used 4|v.xs[0].value = 1|v.xs[1].value = 2|serialize 0: same"),
+    ("shift16", "u16 << 16 is an int in C: undefined from 0x8000 on, and right by chance here", "P", "8000", ["v.b"], "parse 0 used 2|v.b = 2147483648|serialize 0: same"),
+    ("if_enum", "WRONG: if with an enum", "P", "0105", [], "wirespec panics"),
+    ("if_bytes", "WRONG: if with bytes", "P", "01aabb", [], "wirespec panics"),
+    ("if_items", "WRONG: if with an array", "P", "0100010002", [], "wirespec panics"),
+    ("bytes_times", "the condition in the length of bytes", "P", "01aabb09", ["v.b.len", "v.c"], "parse 0 used 4|v.b.len = 2|v.c = 9|serialize 0: same"),
+    ("bytes_times", "the condition in the length of bytes, false", "P", "0209", ["v.b.len", "v.c"], "parse 0 used 2|v.b.len = 0|v.c = 9|serialize 0: same"),
+    ("member", "WRONG: a field of a nested packet in an expression", "P", "01aa", [], "C compile error"),
+    ("enum_items", "WRONG: an array of an enum", "P", "0102", [], "C compile error"),
+    ("c_word", "WRONG: a field with a name that C keeps", "P", "01", [], "C compile error"),
+    ("two_groups", "WRONG: groups of 8 and 16 bits side by side are one of 24", "P", "123456", [], "parse 1 used 0"),
+    ("two_groups_sep", "bytes[0] keeps them apart", "P", "123456", ["v.a", "v.b", "v.c", "v.d"], "parse 0 used 3|v.a = 1|v.b = 2|v.c = 3|v.d = 1110|serialize 0: same"),
+    ("fill_one", "one value that fills a range", "P", "020102", ["v.v_count", "v.v[0].y"], "parse 0 used 3|v.v_count = 1|v.v[0].y = 2|serialize 0: same"),
+    ("fill_one", "a range longer than the value", "P", "03010203", [], "parse 11 used 0"),
+    ("items_require", "require in an element", "P", "0708", [], "parse 3 used 0"),
 ]
 
 C_MAIN = """#include <stdio.h>
@@ -96,7 +113,11 @@ EXTRA = {
 def run_case(wirespec, work, case, packet, hexs, values):
     d = work / case
     if not d.exists():
-        sp.run([wirespec, "compile", str(HERE / "cases" / f"{case}.wspec"), "-t", "c", "-o", str(d)], check=True, capture_output=True)
+        r = sp.run([wirespec, "compile", str(HERE / "cases" / f"{case}.wspec"), "-t", "c", "-o", str(d)], capture_output=True, text=True)
+        if r.returncode:
+            shutil.rmtree(d, ignore_errors=True)
+            first = next((line for line in r.stderr.splitlines() if line.strip()), "")
+            return ("wirespec panics" if "panicked" in r.stderr else "wirespec refuses: " + first)
     data = bytes.fromhex(hexs)
     header = next(d.glob("*.h")).name
     prefix = header[:-2] + "_" + re.sub(r"(?<!^)(?=[A-Z])", "_", packet).lower()

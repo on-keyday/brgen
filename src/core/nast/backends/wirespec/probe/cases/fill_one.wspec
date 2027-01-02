@@ -1,0 +1,4 @@
+module p.fill_one
+@endian big
+packet V { x: u8, y: u8, }
+packet P { n: u8, @max_len(1) v: [V; fill] within n, }

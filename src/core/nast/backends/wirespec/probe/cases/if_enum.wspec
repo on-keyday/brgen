@@ -1,0 +1,4 @@
+module p.if_enum
+@endian big
+enum E: u8 { A = 1, }
+packet P { a: u8, b: if a == 1 { E }, }

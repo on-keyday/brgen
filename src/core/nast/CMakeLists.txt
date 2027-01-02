@@ -345,8 +345,15 @@ endif()
 # nast2kaitai が .ksy に書けない形を場所つきで断ることと、入口の format の選び方 (ADR 0078)。
 if(TARGET nast2kaitai)
     add_test(NAME nast2kaitai_refused
-             COMMAND Python3::Interpreter ${NAST_DIR}/test/kaitai_refused_test.py $<TARGET_FILE:nast2kaitai>
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/declarative_refused_test.py $<TARGET_FILE:nast2kaitai>
                      ${NAST_DIR}/testdata/kaitai/refused.bgn)
+endif()
+
+# nast2wirespec が .wspec に書けない形を断ることと、wirespec 0.4.2 の誤りを避けた書き方 (ADR 0080)。
+if(TARGET nast2wirespec)
+    add_test(NAME nast2wirespec_refused
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/declarative_refused_test.py $<TARGET_FILE:nast2wirespec>
+                     ${NAST_DIR}/testdata/wirespec/refused.bgn)
 endif()
 
 # size_t が 32 bit の生成器でも、大きい固定長を切らないこと。

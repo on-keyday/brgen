@@ -1,0 +1,4 @@
+module p.le_items_packet
+@endian big
+packet U16Le { value: u16le, }
+packet P { xs: [U16Le; 2], }
