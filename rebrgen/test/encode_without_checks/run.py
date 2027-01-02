@@ -633,6 +633,35 @@ def run_ada(dir, ebm):
     return [["gnatchop", "-gnat2022", "-q", "-w", "probe.ada"], ["gnatmake", "-q", "-gnat2022", "-gnata", "-gnatws", "main.adb"], [dir / "main"]]
 
 
+def run_systemverilog(dir, ebm):
+    # a module that uses the package of the formats; the decode takes a BgnReader and must use all of it
+    generate("systemverilog", ebm, dir / "probe.sv", "--package-name=probe")
+    bytes_of = lambda data: "'{" + numbers(data, "8'd{}") + "}"
+    lines = ["module main;", "    function automatic string hex(byte unsigned b[$]);", "        string s = \"\";",
+             "        foreach (b[i]) s = {s, $sformatf(\"%02x\", b[i])};", "        return s;", "    endfunction",
+             "    function automatic void t(string name, string what, probe::BgnError e, byte unsigned data[$]);",
+             "        if (e != null) $display(\"CASE %s %s fail %s\", name, what, e.msg);",
+             "        else $display(\"CASE %s %s ok %s\", name, what, hex(data));", "    endfunction",
+             "    function automatic probe::BgnError exact(probe::BgnError e, probe::BgnReader r);",
+             "        if (e == null && r.pos != longint'(r.data.size())) e = new(probe::BGN_INVALID, \"\", \"bytes are left\");",
+             "        return e;", "    endfunction", "    initial begin"]
+    for c in cases("systemverilog"):
+        name, fmt, good, field, value = c[:5]
+        lines += ["        begin", f"            automatic probe::{fmt} o = new;", f"            automatic probe::{fmt} d = new;",
+                  "            automatic probe::BgnReader r = new;", "            automatic probe::BgnWriter w = new;", "            automatic probe::BgnError e;",
+                  f"            r.data = {bytes_of(good)};", "            e = exact(o.decode(r), r);",
+                  f'            if (e != null) $fatal(1, "{name}: %s", e.msg);',
+                  "            " + assign("systemverilog", field, value, place(field), "'{{{}}}") + ";",
+                  f'            t("{name}", "unchecked", o.encode_without_checks(w), w.data);',
+                  "            w = new;", f'            t("{name}", "encode", o.encode(w), w.data);',
+                  f"            r = new;", f"            r.data = {bytes_of(decoded_bytes(c))};",
+                  f'            t("{name}", "decode", exact(d.decode(r), r), r.data);', "        end"]
+    lines += ["        $finish(0);", "    end", "endmodule"]
+    (dir / "main.sv").write_text("\n".join(lines) + "\n")
+    return [["verilator", "--binary", "-j", "2", "-Wno-WIDTH", "-Wno-UNSIGNED", "-Wno-CMPCONST", "-Wno-SHORTREAL",
+             "--top-module", "main", "--Mdir", dir / "obj", "-o", "main", "probe.sv", "main.sv"], [dir / "obj" / "main", "+verilator+quiet"]]
+
+
 RUNNERS = {name.removeprefix("run_"): f for name, f in list(globals().items()) if name.startswith("run_")}
 
 

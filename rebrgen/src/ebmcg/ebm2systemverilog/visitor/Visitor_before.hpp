@@ -20,6 +20,9 @@ std::vector<std::string> class_names;
 struct SvFunction {
     std::vector<std::string> declarations;
     std::set<std::string> names;
+    // a function that can fail returns a BgnError (null: it did not fail); its value, if it has
+    // one, goes to the output parameter `bgn_result`
+    bool can_fail = false;
 };
 std::vector<SvFunction> functions;
 // the enums, before the typedefs of arrays and the classes

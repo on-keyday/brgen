@@ -396,7 +396,20 @@ DEFINE_VISITOR(entry_before) {
         if (ret.empty()) {
             ret = "void";
         }
+        // a function that can fail (not an encode or a decode, which return a BgnError already):
+        // `function BgnError f(params, output T bgn_result)`
+        const bool can_fail = ctx.func_decl.attribute.can_fail() && ret != "BgnError";
+        if (can_fail) {
+            if (ret != "void") {
+                if (!params.empty()) {
+                    params.write(", ");
+                }
+                params.write("output ", ret, " bgn_result");
+            }
+            ret = "BgnError";
+        }
         ctx.config().functions.emplace_back();
+        ctx.config().functions.back().can_fail = can_fail;
         auto body = ctx.visit(ctx.func_decl.body);
         auto fn = std::move(ctx.config().functions.back());
         ctx.config().functions.pop_back();
@@ -811,6 +824,26 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("return ", e, ";");
         return w;
     };
+    // in a function that can fail: the value goes to `bgn_result`, and null says that it did not fail
+    config.return_visitor = [](Context_Statement_RETURN& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        // (the default has no pass: this writes the other returns too)
+        const bool can_fail = !ctx.config().functions.empty() && ctx.config().functions.back().can_fail;
+        CodeWriter w;
+        if (!is_nil(ctx.value)) {
+            auto add = ctx.add_writer();
+            MAYBE(value, ctx.visit(ctx.value));
+            MAYBE(got, ctx.get_writer());
+            w.merge(std::move(got.get()));
+            if (!can_fail) {
+                w.writeln("return ", value.to_writer(), ";");
+                return w;
+            }
+            w.writeln("bgn_result = ", value.to_writer(), ";");
+        }
+        w.writeln(can_fail ? "return null;" : "return;");
+        return w;
+    };
     config.is_error_visitor = [](Context_Expression_IS_ERROR& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(err, ctx.visit(ctx.target_expr));
@@ -828,11 +861,28 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(call, ctx.visit(ctx.fallible_call.call));
         MAYBE(got, ctx.get_writer());
         w.write(std::move(got.get()));
-        if (!is_nil(ctx.fallible_call.target)) {
-            return unexpect_error("ebm2systemverilog: a function that can fail and gives a value is not supported yet");
+        auto call_text = call.to_string();
+        MAYBE(call_expr, ctx.get(ctx.fallible_call.call));
+        if (!ctx.is(ebm::TypeKind::VOID, call_expr.body.type)) {
+            // the value goes to the output parameter: to the target, or to a local that is not read
+            std::string result;
+            if (is_nil(ctx.fallible_call.target)) {
+                MAYBE(type, ctx.visit(call_expr.body.type));
+                result = std::format("bgn_unused{}", get_id(ctx.item_id));
+                MAYBE_VOID(declared, sv_declare_local(ctx, type.to_string(), result));
+            }
+            else {
+                MAYBE(target, ctx.visit(ctx.fallible_call.target));
+                result = target.to_string();
+            }
+            if (!call_text.ends_with(")")) {
+                return unexpect_error("ebm2systemverilog: unexpected form of a call: {}", call_text);
+            }
+            call_text.pop_back();
+            call_text += (call_text.ends_with("(") ? "" : ", ") + result + ")";
         }
         MAYBE(e, sv_error_var(ctx));
-        w.writeln(e, " = ", call.to_writer(), ";");
+        w.writeln(e, " = ", call_text, ";");
         w.writeln("if (", e, " != null) return ", e, ";");
         return w;
     };
