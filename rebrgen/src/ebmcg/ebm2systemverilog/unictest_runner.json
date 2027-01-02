@@ -1,0 +1,22 @@
+{
+    "name": "ebm2systemverilog",
+    "source_setup_command": [
+        "python",
+        "$WORK_DIR/script/unictest_setup.py",
+        "setup",
+        "ebm2systemverilog"
+    ],
+    "run_command": [
+        "python",
+        "$WORK_DIR/script/unictest_setup.py",
+        "test",
+        "ebm2systemverilog"
+    ],
+    "option_sets": [
+        {
+            "name": "default",
+            "setup_options": [],
+            "run_options": []
+        }
+    ]
+}
