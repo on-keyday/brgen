@@ -49,13 +49,13 @@ Verilator の注意 (確かめた): tagged union は `Unsupported`。`$fread` �
 |---|---|
 | 符号無し・符号付きの整数 | typedef `bgn_u<n>` = `bit [n-1:0]`、`bgn_i<n>` = `bit signed [n-1:0]` (u24 は `bit [23:0]`、幅そのまま)。cast は `bgn_u8'(x)`。2 値 (`bit`) にして x を持ち込まない |
 | enum | `typedef enum bit [n-1:0]`。名前の無い値も持てる (確かめた。`name()` は空) |
-| format | `class`。handle なので `=` は共有 (Julia と同じ)。.bgn の代入は生成した `copy()` (深い写し) |
+| format | `class`。handle なので `=` は共有 (Julia と同じ)。深い写しの `copy()` はまだ生成しない (利用者が写す時は decode し直す) |
 | 固定長の配列 | unpacked の `T x[N]` (値として写る。typedef `bgn_arr_<T>_<N>`) |
 | 可変長の配列 | queue `T x[$]` (typedef `bgn_vec_<T>`)。動的配列は push_back が無く、読む時に長さが先に分からない物 (終わりまで読む配列) に向かない |
 | format の union | tagged union が Verilator に無い。生成する class は全部 `BgnAny` (中身の無い virtual class) を継承し、union の field は `BgnAny` の handle (何も選ばれていない時は `null`)。member は `bgn_as_<Member>(u)` (`$cast`、違う member なら `null`) で取り出し、`bgn_new_<Member>()` で作る。`bgn_as_<Member>(u).x = v` も書ける (Verilator 5.054 で確かめた)。member の property の accessor は union を持つ format に移す (`<Member>_get_<name>`) |
 | 共通の型がある値の union | その型 |
-| 共通の型が無い値の union | まだ無い (生成の誤り) |
-| property | getter `get_<name>()` を呼ぶ。SV の整数は `null` を持てないので、getter は pointer ではなく値を返し、property が無い時はその型の既定値 (class なら `null`)。IS_PRESENT は選ぶ側の field で調べる |
+| 共通の型が無い値の union | 型ごとの箱の class `bgn_box_<型>` (`BgnAny` の子、field `v`) に入れ、field は `BgnAny`。入れる時は `bgn_box_<型>_of(x)`、読む時は `bgn_as_bgn_box_<型>(u).v` |
+| property | getter `get_<name>()` を呼ぶ。SV の整数は `null` を持てないので、getter は pointer ではなく値を返し、property が無い時はその型の既定値 (class なら `null`)。IS_PRESENT は選ぶ側の field で調べる。値の getter には「無い」が無い: 無い事を知るには union の field が `null` か、どの腕か (`bgn_as_<Member>(u) != null`、ADR 0089 の HOLDS_ALTERNATIVE と同じ式) を見る |
 | subrange | `BgnReader` に `bounded` (その先を入力が足しても変わらない範囲。終わりは short input でなく invalid) と `base` (入力の始めからの位置) を持たせ、`take(n)` と `sub(offset, n)` で範囲の reader を作る。出力は新しい `BgnWriter` に書き、長さを調べて外の writer に足す |
 | 浮動小数 | f32 は `shortreal`、f64 は `real`、bit は `$bitstoshortreal` などで写す。f16 はまだ無い |
 | 自分を含む format | class の handle (無い事は `null`) |
@@ -65,13 +65,14 @@ SystemVerilog は宣言を block の文の前に書く (Verilator も途中の�
 まとめて宣言し、元の場所で最初の値を入れる (同じ名前・同じ型は 1 つの変数、同じ名前で違う型は生成の誤り)。
 class の field と function は 1 つの名前空間 (Verilator は field と同じ名前の function を断る) なので、accessor は
 `get_<name>` と `set_<name>`。.bgn の名前で `get_` か `set_` で始まる物 (`fn get_size()` と property `size` の getter が
-同じ名前になる)、SystemVerilog の keyword、`bgn_` で始まる名前には `_` を足す。ASCII でない byte は `_x<hex>` (Verilator は
-ASCII の名前だけを取る)。format の中に書いた format は、外の class の後の class。
+同じ名前になる)、SystemVerilog の keyword、`bgn_` で始まる名前には `_` を足す。ASCII でない文字は ADR 0044 の既定 (`u<16 進>`) で
+先に変わる (Verilator は ASCII の名前だけを取る。残った byte を `_x<hex>` にする処理は予備)。format の中に書いた format は、外の class の後の class。
 file は 1 つの `package` (名前は .bgn の名前、`--package-name` で変える)。import する .bgn も同じ package に入る。
 
 ## 失敗の返し方
 
-SV に例外は無い。`decode` と `encode` と fallible な fn は `BgnError` の handle を返し、成功は `null`。生成した code は呼ぶたびに
+SV に例外は無い。`decode` と `encode` と fallible な fn は `BgnError` の handle を返し、成功は `null`。
+値を返す fallible な fn は、値を最後の `output` 引数 `bgn_result` に入れる (`function BgnError half(bgn_u8 x, output bgn_u8 bgn_result)`)。生成した code は呼ぶたびに
 `if (e != null) return e;` で伝える。`BgnError` は ADR 0074 の kind (`BGN_SHORT_INPUT` などの enum)、msg、path、offset、needed を持つ。
 `$fatal` と `$error` は使わない (利用者の testbench が止まる)。
 

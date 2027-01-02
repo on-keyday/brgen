@@ -112,6 +112,14 @@ jobs:
             ~/.cache/coursier
             ~/.cache/scalacli
           key: scala-${{ runner.os }}-${{ hashFiles('rebrgen/src/ebmcg/ebm2scala/mise.toml', 'rebrgen/src/ebmcg/ebm2scala/dependency_setup.py') }}
+      # Verilator 5.054 has no Ubuntu package: dependency_setup.py builds it from
+      # source (about 10 minutes), once for each version of that file.
+      - name: Cache Verilator
+        if: matrix.shard.runner == 'ebm2systemverilog'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bgn-verilator
+          key: verilator-${{ runner.os }}-${{ hashFiles('rebrgen/src/ebmcg/ebm2systemverilog/dependency_setup.py') }}
       - name: Install runner deps
         working-directory: rebrgen
         run: python script/setup_runner_deps.py ${{ matrix.shard.runner }}
@@ -337,6 +345,16 @@ jobs:
             deps: ebm2ada
             tests: |
               range_short/run.py -j 4 -l ebm2ada
+          # SystemVerilog, with Verilator (its build is in the cache below)
+          - name: systemverilog
+            deps: ebm2systemverilog
+            tests: |
+              encode_without_checks/run.py -l systemverilog
+              holds_alternative/run.py -l systemverilog
+              subrange_offset/run.py -l ebm2systemverilog
+              peek_field/run.py -l ebm2systemverilog
+              peek_field/run.py --no-peek-check -l ebm2systemverilog
+              initial_values/run.py -l systemverilog
           - name: range_short-4
             # ebm2wuffs builds its compiler with go
             deps: ebm2wuffs ebm2go
@@ -382,6 +400,12 @@ jobs:
             ~/.cache/coursier
             ~/.cache/scalacli
           key: scala-${{ runner.os }}-${{ hashFiles('rebrgen/src/ebmcg/ebm2scala/mise.toml', 'rebrgen/src/ebmcg/ebm2scala/dependency_setup.py') }}
+      - name: Cache Verilator
+        if: contains(matrix.check.deps, 'ebm2systemverilog')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bgn-verilator
+          key: verilator-${{ runner.os }}-${{ hashFiles('rebrgen/src/ebmcg/ebm2systemverilog/dependency_setup.py') }}
       - name: Install runner deps
         working-directory: rebrgen
         env:
