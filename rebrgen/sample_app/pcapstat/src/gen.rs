@@ -15,7 +15,7 @@ macro_rules! generated {
         }
         impl DecodeError for $name::Error {
             fn is_eof(&self) -> bool {
-                matches!(self, $name::Error::DecodeError(_, e) if e.kind() == std::io::ErrorKind::UnexpectedEof)
+                self.kind() == $name::BgnErrorKind::ShortInput
             }
         }
     )*};

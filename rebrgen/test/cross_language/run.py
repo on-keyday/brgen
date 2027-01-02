@@ -108,12 +108,21 @@ class Language:
     flags: list[str] = []
     reads_source = False  # build() gets the .bgn in place of the EBM
     finds_leaks = False  # whether AddressSanitizer reports memory that the driver's free did not reach
+    # the driver finds a format by its name in the code, so the cases of this language name the formats so
+    cases_by_code_name = False
 
     def prepare(self, work: pl.Path, args):
         self.args = args
 
     def generate(self, ebm: pl.Path, out: pl.Path, flags=None):
         out.write_bytes(call([TOOLS / f"ebm2{self.name}{EXE}", "-i", ebm, *(self.flags if flags is None else flags)]))
+
+    def code_names(self, ebm: pl.Path, dir: pl.Path) -> dict[str, str]:
+        """The name of each format in the code (type_names of the test info): the name in the .bgn, or
+        another one (u30c7u30fcu30bf for データ, ADR 0044)."""
+        info = dir / "names_info.json"
+        call([TOOLS / f"ebm2{self.name}{EXE}", "-i", ebm, *self.flags, "--test-info", info])
+        return json.loads(info.read_text(encoding="utf-8")).get("type_names", {})
 
     def build(self, ebm: pl.Path, dir: pl.Path, formats: list[str]) -> dict[str, list]:
         raise NotImplementedError
@@ -123,7 +132,8 @@ class Python(Language):
     name = "python"
 
     def build(self, ebm, dir, formats):
-        self.generate(ebm, dir / "generated.py")
+        # test_info.json has the names that the generator gave to the formats (the driver reads it)
+        self.generate(ebm, dir / "generated.py", ["--test-info", dir / "test_info.json"])
         return {"python": [sys.executable, "-B", DRIVERS / "driver.py", dir / "generated.py"]}
 
 
@@ -131,7 +141,8 @@ class TypeScript(Language):
     name = "ts"
 
     def build(self, ebm, dir, formats):
-        self.generate(ebm, dir / "number.ts", [])
+        # test_info.json has the names that the generator gave to the formats (the driver reads it)
+        self.generate(ebm, dir / "number.ts", ["--test-info", dir / "test_info.json"])
         self.generate(ebm, dir / "bigint.ts", ["--use-bigint"])
         node = ["node", "--no-warnings", "--max-old-space-size=1024", DRIVERS / "driver.ts"]
         return {"ts": [*node, dir / "number.ts"], "ts-bigint": [*node, dir / "bigint.ts"]}
@@ -150,18 +161,20 @@ class Go(Language):
         # test_info.json has the names of the fields that the .bgn does not name (the driver leaves them out)
         self.generate(ebm, dir / "generated.go", [*self.flags, "--test-info", dir / "test_info.json"])
         info = json.loads((dir / "test_info.json").read_text())
-        return self.compile(dir, formats, "driver.go", "go", info.get("unnamed_fields", []), info.get("union_types", []))
+        return self.compile(dir, formats, "driver.go", "go", info.get("unnamed_fields", []), info.get("union_types", []), info.get("type_names", {}))
 
-    def compile(self, dir, formats, driver, name, unnamed=(), unions=()):
+    def compile(self, dir, formats, driver, name, unnamed=(), unions=(), type_names={}):
         (dir / "go.mod").write_text("module cross\n\ngo 1.21\n")
         shutil.copy(DRIVERS / driver, dir / "driver.go")
-        cases = "".join(f'\tcase "{f}":\n\t\treturn &{f}{{}}\n' for f in formats)
+        # the name of a format in the code (type_names: データ is Xデータ, ADR 0044)
+        cases = "".join(f'\tcase {json.dumps(f, ensure_ascii=False)}:\n\t\treturn &{type_names.get(f, f)}{{}}\n' for f in formats)
         names = "".join(f"\t{json.dumps(n)}: true,\n" for n in unnamed)
         union_names = "".join(f"\t{json.dumps(n)}: true,\n" for n in unions)
         (dir / "formats.go").write_text(
             f"package main\n\nfunc newFormat(name string) format {{\n\tswitch name {{\n{cases}\t}}\n\treturn nil\n}}\n\n"
             f"var unnamedFields = map[string]bool{{\n{names}}}\n\n"
-            f"var unionTypes = map[string]bool{{\n{union_names}}}\n"
+            f"var unionTypes = map[string]bool{{\n{union_names}}}\n",
+            encoding="utf-8",
         )
         exe = dir / f"driver_go{EXE}"
         call(["go", "build", "-ldflags=-s -w", "-o", exe, "."], cwd=dir, env=self.env)
@@ -178,7 +191,7 @@ class NastGo(Go):
         out = dir / "generated.go"
         call([self.args.nast_dir / f"nast2go{EXE}", "-i", source, "-o", out, "--package", "main"])
         made = generated_formats(out, r"^func \(t \*(\w+)\) DecodeSlice\(", formats)
-        return self.compile(dir, made, "driver_nast.go", "nast-go") if made else {}
+        return self.compile(dir, list(made), "driver_nast.go", "nast-go", type_names=made) if made else {}
 
 
 class NastTs(Language):
@@ -190,13 +203,24 @@ class NastTs(Language):
         for out, flags in ((dir / "number.ts", []), (dir / "bigint.ts", ["--use-bigint"])):
             call([self.args.nast_dir / f"nast2ts{EXE}", "-i", source, "-o", out, *flags])
             made = generated_formats(out, r"^export function decode(\w+)\(", formats)
+        # the names that nast2ts gave to the formats (the driver reads it)
+        (dir / "test_info.json").write_text(json.dumps({"type_names": made}, ensure_ascii=False), encoding="utf-8")
         node = ["node", "--no-warnings", "--max-old-space-size=1024", DRIVERS / "driver_nast.ts"]
         return {"nast-ts": [*node, dir / "number.ts"], "nast-ts-bigint": [*node, dir / "bigint.ts"]} if made else {}
 
 
-def generated_formats(out: pl.Path, pattern: str, formats: list[str]) -> list[str]:
-    names = set(re.findall(pattern, out.read_text(), re.M)) if out.exists() else set()
-    return [f for f in formats if f in names]
+def generated_formats(out: pl.Path, pattern: str, formats: list[str]) -> dict[str, str]:
+    """The formats that a nast generator wrote: the name in the .bgn -> the name in the code. A letter
+    that is not ASCII is u<hex> there (データ is u30c7u30fcu30bf, U30c7u30fcu30bf in Go, ADR 0044)."""
+    names = set(re.findall(pattern, out.read_text(encoding="utf-8"), re.M)) if out.exists() else set()
+    made = {}
+    for f in formats:
+        letters = "".join(c if c.isascii() else f"u{ord(c):x}" for c in f)
+        for name in (f, letters, letters[:1].upper() + letters[1:]):
+            if name in names:
+                made[f] = name
+                break
+    return made
 
 
 class Cpp(Language):
@@ -220,7 +244,8 @@ class Cpp(Language):
     def build(self, ebm, dir, formats):
         header = dir / "generated.hpp"
         # a .bgn may have a config.cpp.namespace of its own
-        self.generate(ebm, header, [*self.flags, "--namespace=generated"])
+        self.generate(ebm, header, [*self.flags, "--namespace=generated", "--test-info", dir / "test_info.json"])
+        type_names = json.loads((dir / "test_info.json").read_text()).get("type_names", {})
         text = header.read_text()
         dumps = []
         for m in re.finditer(r"^struct (\w+) \{\n(.*?)^\};", text, re.M | re.S):
@@ -234,9 +259,9 @@ class Cpp(Language):
         main += [f"void dump_members(const {n}& v, std::string& out);\n" for n, _ in dumps]
         main += [f"void dump_members(const {n}& v, std::string& out) {{\n{b}}}\n" for n, b in dumps]
         main.append("}  // namespace generated\nstatic cross::Run find(const std::string& name) {\n")
-        main += [f'    if (name == "{f}") {{\n        return cross::run<generated::{f}>;\n    }}\n' for f in formats]
+        main += [f'    if (name == {json.dumps(f, ensure_ascii=False)}) {{\n        return cross::run<generated::{type_names.get(f, f)}>;\n    }}\n' for f in formats]
         main.append("    std::abort();\n}\nint main(int argc, char** argv) {\n    return cross::main(argc, argv, find);\n}\n")
-        (dir / "main.cpp").write_text("".join(main))
+        (dir / "main.cpp").write_text("".join(main), encoding="utf-8")
         exe = dir / f"driver_cpp{EXE}"
         call([*self.command, "-include-pch", self.pch, dir / "main.cpp", "-o", exe])
         return {"cpp": [exe]}
@@ -244,6 +269,7 @@ class Cpp(Language):
 
 class Java(Language):
     name = "java"
+    cases_by_code_name = True
 
     def build(self, ebm, dir, formats):
         # javac wants the file name of the public class
@@ -266,6 +292,7 @@ class Ruby(Language):
 
 class Lua(Language):
     name = "lua"
+    cases_by_code_name = True
 
     def prepare(self, work, args):
         # lua5.4 or lua on PATH, else the path in LUA (as src/ebmcg/ebm2lua/unictest.py)
@@ -293,6 +320,7 @@ class Php(Language):
 
 class CSharp(Language):
     name = "csharp"
+    cases_by_code_name = True
     project = """<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -321,6 +349,7 @@ class CSharp(Language):
         return {"csharp": ["dotnet", dir / "bin" / "driver.dll"]}
 
 
+# a name in the code: a letter that is not ASCII is kept by C, Swift and Nim (🎅 is not \w)
 class C(Language):
     """C has no reflection: a dump function for each struct is written from the declarations of
     the generated header. A C union (the storage of the members of a union) is read through
@@ -330,7 +359,7 @@ class C(Language):
     name = "c"
     finds_leaks = True
     SCALARS = {"bool", "char", "float", "double", "size_t", *(f"{s}int{n}_t" for s in ("", "u") for n in (8, 16, 32, 64))}
-    MEMBER = re.compile(r"^    (?:const )?(.+?)\s*(\*?)(\w+)(?:\s*:\s*\d+)?;$")
+    MEMBER = re.compile(r"^    (?:const )?(.+?)\s*(\*?)([\w\u0080-\U0010ffff]+)(?:\s*:\s*\d+)?;$")
 
     def prepare(self, work, args):
         self.command = ["clang", "-std=gnu17", "-O0", "-w"]
@@ -343,17 +372,20 @@ class C(Language):
         fields = {i.get("getter") for a in test_info.get("accessors", []) for i in a["items"]}
         # case_of_<f> is the tag of a union (docs/decisions/0069), unless a field of the .bgn has the name
         self.field_names = {i["name"] for a in test_info.get("accessors", []) for i in a["items"]}
-        self.scalars = set(self.SCALARS) | set(re.findall(r"^enum (\w+) \{", text, re.M))
+        # the fields that the .bgn does not name: the storage of packed bit fields or of a union
+        # (tmp12, or bits_dnssec_ok_z by the fields that it holds)
+        self.unnamed = set(test_info.get("unnamed_fields", []))
+        self.scalars = set(self.SCALARS) | set(re.findall(r"^enum ([\w\u0080-\U0010ffff]+) \{", text, re.M))
         self.structs = {m[1]: [(x[1] + x[2], x[3]) for line in m[2].splitlines() if (x := self.MEMBER.match(line))]
-                        for m in re.finditer(r"^struct (\w+) \{\n(.*?)^\};", text, re.M | re.S)}
+                        for m in re.finditer(r"^struct ([\w\u0080-\U0010ffff]+) \{\n(.*?)^\};", text, re.M | re.S)}
         # typedef struct { uint32_t tag; union { T v0; ... } value; } UnionN;  the tag gives the member
         self.tagged = {m[2]: re.findall(r"^        (.+?) (v\d+);$", m[1], re.M)
-                       for m in re.finditer(r"^typedef struct \{\n    uint32_t tag;\n(.*?)^\} (\w+);", text, re.M | re.S)}
-        self.unions = set(re.findall(r"^typedef union (\w+) \{", text, re.M))
-        self.pointers = dict((n, t + "*") for t, n in re.findall(r"^typedef (\w+)\* (\w+);$", text, re.M))
+                       for m in re.finditer(r"^typedef struct \{\n    uint32_t tag;\n(.*?)^\} ([\w\u0080-\U0010ffff]+);", text, re.M | re.S)}
+        self.unions = set(re.findall(r"^typedef union ([\w\u0080-\U0010ffff]+) \{", text, re.M))
+        self.pointers = dict((n, t + "*") for t, n in re.findall(r"^typedef ([\w\u0080-\U0010ffff]+)\* ([\w\u0080-\U0010ffff]+);$", text, re.M))
         self.getters = collections.defaultdict(list)
         self.unread = set()
-        for m in re.finditer(r"^(?:const )?(.+?) (\w+)_get_(\w+)\((\w+)\* self(, [^)]*)?\);$", text, re.M):
+        for m in re.finditer(r"^(?:const )?(.+?) ([\w\u0080-\U0010ffff]+)_get_([\w\u0080-\U0010ffff]+)\(([\w\u0080-\U0010ffff]+)\* self(, [^)]*)?\);$", text, re.M):
             if m[2] != m[4]:
                 continue
             if m[5]:
@@ -418,7 +450,7 @@ class C(Language):
                 if name.startswith("case_of_") and name not in self.field_names:
                     continue
                 bare = t[7:] if t.startswith("struct ") else t
-                if re.fullmatch(r"tmp\d+", name):
+                if name in self.unnamed or re.fullmatch(r"tmp\d+", name):
                     # the storage of packed bit fields or of a union: read through the getters
                     if bare in self.structs:
                         body.append(f"cross_dump_{bare}(&self->{name});")
@@ -451,8 +483,8 @@ class Swift(Language):
     from the declarations of the generated file."""
 
     name = "swift"
-    CLASS = re.compile(r"^public final class (\w+) \{\n(.*?)^\}$", re.M | re.S)
-    GETTER = re.compile(r"^    public var (\w+): .*\{\n        get throws \{$", re.M)
+    CLASS = re.compile(r"^public final class ([\w\u0080-\U0010ffff]+) \{\n(.*?)^\}$", re.M | re.S)
+    GETTER = re.compile(r"^    public var ([\w\u0080-\U0010ffff]+): .*\{\n        get throws \{$", re.M)
 
     def prepare(self, work, args):
         # swiftc on PATH, else the path in SWIFTC (as src/ebmcg/ebm2swift/unictest.py)
@@ -460,11 +492,12 @@ class Swift(Language):
 
     def build(self, ebm, dir, formats):
         self.generate(ebm, dir / "generated.swift")
+        names = self.code_names(ebm, dir)
         classes = {m[1]: m[2] for m in self.CLASS.finditer((dir / "generated.swift").read_text())}
         lines = ["let crossFormats: [String: CrossFormat] = ["]
         for f in formats:
             # a format inside another one is a class of the file; a word of Swift has `_` after it
-            name = next((c for c in (f.split(".")[-1], f.split(".")[-1] + "_") if c in classes), None)
+            name = next((c for c in (names.get(f), f.split(".")[-1], f.split(".")[-1] + "_") if c in classes), None)
             if name is None or "public static func decode(" not in classes[name]:
                 continue
             lines.append(f'    "{f}": CrossFormat(decode: {{ d in let (v, n) = try {name}.decode(d); return (v, n, {{ try v.encode() }}) }}),')
@@ -487,8 +520,8 @@ class Nim(Language):
     (formats.nim) are written from the declarations of the generated file."""
 
     name = "nim"
-    DECODE = re.compile(r"^proc decode\*\(T: typedesc\[(\w+)\], data: openArray\[byte\], pos: int = 0\): \(", re.M)
-    GETTER = re.compile(r"^proc (`?\w+`?)\*\(self: (\w+)\): (.+)$", re.M)
+    DECODE = re.compile(r"^proc decode\*\(T: typedesc\[([\w\u0080-\U0010ffff]+)\], data: openArray\[byte\], pos: int = 0\): \(", re.M)
+    GETTER = re.compile(r"^proc (`?[\w\u0080-\U0010ffff]+`?)\*\(self: ([\w\u0080-\U0010ffff]+)\): (.+)$", re.M)
 
     def prepare(self, work, args):
         self.args = args
@@ -514,7 +547,10 @@ class Nim(Language):
         for type_, names in getters.items():
             lines.append(f"proc crossGetters(v: {type_}, res: var seq[(string, string)]) =")
             for g in names:
-                lines.append("  try:")
+                # a getter of a field that is there already does not count (canonical): it is not
+                # dumped, which would double the text at each level of a recursive format
+                lines.append(f'  if not crossHas(res, "{g.strip("`")}"):')
+                lines.append("   try:")
                 lines.append(f"    let g = v.{g}")
                 lines.append("    when typeof(g) is Option:")
                 lines.append(f'      if g.isSome: res.add(("?{g.strip("`")}", crossDump(g.get)))')
@@ -522,11 +558,13 @@ class Nim(Language):
                 lines.append(f'      if g != nil: res.add(("?{g.strip("`")}", crossDump(g)))')
                 lines.append("    else:")
                 lines.append(f'      res.add(("?{g.strip("`")}", crossDump(g)))')
-                lines.append("  except CatchableError: discard")
+                lines.append("   except CatchableError: discard")
         found = {}
+        names = self.code_names(ebm, dir)
         for f in formats:
             name = f.split(".")[-1]
             name = f"{name}X" if f"{name}X" in renamed else name
+            name = next((c for c in (names.get(f), name) if c in decodable), name)
             if name in decodable:
                 found[f] = name
         for f, name in found.items():
@@ -643,12 +681,13 @@ class Kotlin(Language):
 
     def build(self, ebm, dir, formats):
         self.generate(ebm, dir / "generated.kt")
+        names = self.code_names(ebm, dir)
         text = (dir / "generated.kt").read_text()
         classes = {m[1]: m[2] for m in self.CLASS.finditer(text)}
         lines = ["val crossFormats: Map<String, (ByteArray) -> CrossDecoded> = mapOf("]
         for f in formats:
             # a format inside another one is a class of the file; a word of Kotlin has `_` after it
-            name = next((c for c in (f.split(".")[-1], f.split(".")[-1] + "_") if c in classes), None)
+            name = next((c for c in (names.get(f), f.split(".")[-1], f.split(".")[-1] + "_") if c in classes), None)
             if name is None or self.DECODE not in classes[name]:
                 continue
             lines.append(f'    "{f}" to {{ d -> val (v, n) = {name}.decode(d); CrossDecoded(v, n, {{ v.encode() }}) }},')
@@ -690,6 +729,7 @@ class Dart(Language):
 
     def build(self, ebm, dir, formats):
         self.generate(ebm, dir / "generated.dart")
+        names = self.code_names(ebm, dir)
         text = (dir / "generated.dart").read_text()
         # a part has no import: the driver imports dart:typed_data
         text = "part of 'main.dart';\n" + re.sub(r"^import .*;$", "", text, flags=re.M)
@@ -698,7 +738,7 @@ class Dart(Language):
         lines = ["part of 'main.dart';", "final Map<String, CrossDecoded Function(Uint8List)> crossFormats = {"]
         for f in formats:
             # a format inside another one is a class of the file; a word of Dart has `_` after it
-            name = next((c for c in (f.split(".")[-1], f.split(".")[-1] + "_") if c in classes), None)
+            name = next((c for c in (names.get(f), f.split(".")[-1], f.split(".")[-1] + "_") if c in classes), None)
             if name is None or self.DECODE.format(name=name) not in classes[name]:
                 continue
             lines.append(f"  '{f}': (d) {{ final (v, n) = {name}.decode(d); return CrossDecoded(v, n, () => v.encode()); }},")
@@ -884,10 +924,14 @@ def no_core():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
 
-def run_variant(command, cases: pl.Path, count: int, args, reuse=False, leaks: list | None = None) -> list[dict]:
+def run_variant(command, cases: pl.Path, count: int, args, reuse=False, leaks: list | None = None,
+                problems: list | None = None) -> list[dict]:
     """Runs all cases in one process; after a death or a hang, goes on from the next case.
-    With `leaks`, the memory that a program did not free when it ends is reported there."""
+    With `leaks`, the memory that a program did not free when it ends is reported there.
+    A program that writes more than --max-output MB for the cases is stopped, and the rest are
+    not run: that is a problem (in `problems`), not a difference."""
     results: list[dict] = []
+    written = 0
     env = dict(os.environ, GOMEMLIMIT="1GiB", GOTRACEBACK="none", GOMAXPROCS="2",
                ASAN_OPTIONS="allocator_may_return_null=0:max_allocation_size_mb=512:"
                f"detect_leaks={int(leaks is not None)}")
@@ -913,6 +957,14 @@ def run_variant(command, cases: pl.Path, count: int, args, reuse=False, leaks: l
                 chunk = os.read(p.stdout.fileno(), 1 << 20)
                 if not chunk:
                     break
+                written += len(chunk)
+                if written > args.max_output << 20:
+                    p.kill()
+                    p.stdout.close()
+                    p.wait()
+                    if problems is not None:
+                        problems.append(f"stopped: more than {args.max_output} MB of output, at case {len(results) + (rest + chunk).count(b'\n')}")
+                    return results + [{"s": "not run"}] * (count - len(results))
                 deadline = time.monotonic() + args.timeout
                 *lines, rest = (rest + chunk).split(b"\n")
                 results += [json.loads(line) for line in lines]
@@ -947,6 +999,18 @@ def as_float(x):
 UNNAMED = re.compile(r"#\d+")
 
 
+def letters_key(k: str) -> str:
+    """A name with letters that are not ASCII in one form (ADR 0044): each such letter as u<hex>, the
+    form of the languages that do not take them, and without the X that Go puts before a public name
+    that starts with a letter without a capital (X種類値 is u7a2eu985eu5024)."""
+    if k.isascii():
+        return k
+    if len(k) > 1 and k[0] == "X" and not k[1].isascii():
+        k = k[1:]
+    return "".join(c if c.isascii() else f"u{ord(c):x}" for c in k)
+
+
+
 def canonical(v, padded=frozenset(), unnamed_soft=False):
     """Names without case and '_' ; anonymous fields by the id that all generators share.
     The zeros at the end of a field of `padded` do not count. With `unnamed_soft`, an unnamed
@@ -956,9 +1020,10 @@ def canonical(v, padded=frozenset(), unnamed_soft=False):
         for k, x in v.items():
             soft = k.startswith("?")
             k = k.lstrip("?")
-            k = re.sub(r"^_?(?:tmp|field|Unnamed_Field_)(\d+)$", r"#\1", k)  # ebm2lua: _tmpN; ebm2ada: Unnamed_Field_N
+            # ebm2lua: _tmpN; ebm2ada: Unnamed_Field_N; a field without a name is unnamed<k> (ADR 0083)
+            k = re.sub(r"^_?(?:tmp|field|Unnamed_Field_|unnamed)(\d+)_*$", r"#\1", k)
             k = re.sub(r"_ebm$", "", k)  # added to a name that is a keyword of the language
-            k = k.replace("_", "").lower()
+            k = letters_key(k).replace("_", "").lower()
             if soft and k in out and not isinstance(out[k], Soft):
                 continue
             x = canonical(x, padded, unnamed_soft)
@@ -1151,7 +1216,7 @@ def test_source(source: str, formats: dict[str, list[bytes]], languages, work: p
             return result
         cases = [c for f, seeds in formats.items() for c in make_cases(f, seeds, args)]
         case_file = dir / "cases.txt"
-        case_file.write_text("".join(f"{f}\t{d.hex()}\n" for f, d in cases))
+        case_file.write_text("".join(f"{f}\t{d.hex()}\n" for f, d in cases), encoding="utf-8")
         result["cases"] = len(cases)
         outcomes: dict[str, list[dict]] = {}
         for lang in languages:
@@ -1159,11 +1224,20 @@ def test_source(source: str, formats: dict[str, list[bytes]], languages, work: p
             sub.mkdir()
             try:
                 commands = lang.build(source if lang.reads_source else ebm, sub, list(formats))
+                lang_cases = case_file
+                if commands and lang.cases_by_code_name:
+                    names = lang.code_names(ebm, sub)
+                    lang_cases = sub / "cases.txt"
+                    lang_cases.write_text("".join(f"{names.get(f, f)}\t{d.hex()}\n" for f, d in cases), encoding="utf-8")
                 for variant, command in commands.items():
                     leaks = [] if lang.finds_leaks and not args.no_asan else None
-                    outcomes[variant] = run_variant(command, case_file, len(cases), args, leaks=leaks)
+                    stopped: list[str] = []
+                    outcomes[variant] = run_variant(command, lang_cases, len(cases), args, leaks=leaks, problems=stopped)
+                    result["problems"] += [(variant, text) for text in stopped]
                     if args.reuse:
-                        outcomes[variant + REUSED] = run_variant(command, case_file, len(cases), args, reuse=True, leaks=leaks)
+                        stopped = []
+                        outcomes[variant + REUSED] = run_variant(command, lang_cases, len(cases), args, reuse=True, leaks=leaks, problems=stopped)
+                        result["problems"] += [(variant + REUSED, text) for text in stopped]
                     result["problems"] += [(variant, text) for text in leaks or []]
                 refused = [f for i, (f, _) in enumerate(cases) if not commands or any(outcomes[v][i]["s"] == "refused" for v in commands)]
                 for f in dict.fromkeys(refused):
@@ -1246,6 +1320,7 @@ def main():
     p.add_argument("--max-size", type=int, default=65536)
     p.add_argument("--timeout", type=float, default=5, help="seconds for one case")
     p.add_argument("--max-restarts", type=int, default=20)
+    p.add_argument("--max-output", type=int, default=512, help="MB of output of one program for the cases of one source")
     p.add_argument("--min-free-gb", type=float, default=4)
     p.add_argument("--no-asan", action="store_true")
     p.add_argument("--keep", action="store_true", help="keep the work directory")

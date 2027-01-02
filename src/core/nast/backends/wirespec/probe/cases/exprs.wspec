@@ -1,0 +1,4 @@
+module p.exprs
+@endian big
+enum K: u8 { A = 1, B = 2 }
+packet P { k: K, n: u8, xs: [u8; n], v: if k == 1 { u16 }, require n < 5 }

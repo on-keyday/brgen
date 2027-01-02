@@ -1,6 +1,7 @@
 /*license*/
 #pragma once
 #include "../codegen.hpp"
+#include <ebmcodegen/stub/f32_element.hpp>
 
 namespace CODEGEN_NAMESPACE {
 
@@ -207,6 +208,9 @@ namespace CODEGEN_NAMESPACE {
         if (!expr) {
             return false;
         }
+        if (ebmcodegen::util::is_f32_element(ctx, target)) {
+            return true;
+        }
         if (expr->body.kind == ebm::ExpressionKind::INDEX_ACCESS || expr->body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
             return true;
         }
@@ -224,6 +228,42 @@ namespace CODEGEN_NAMESPACE {
 
     template <typename Ctx>
     expected<std::string> swift_place(Ctx& ctx, const ebm::ExpressionRef& target);
+
+    // Is the place an f32 that is kept as one? It is read and written without a way through a Double, which
+    // makes a signalling NaN quiet
+    template <typename Ctx>
+    expected<bool> swift_keeps_f32(Ctx& ctx, const ebm::ExpressionRef& target) {
+        MAYBE(expr, ctx.get(target));
+        if (expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
+            MAYBE(id, expr.body.id());
+            if (auto var = ctx.template get_field<"var_decl">(from_weak(id)); var && var->is_reference()) {
+                return swift_keeps_f32(ctx, var->initial_value);
+            }
+        }
+        if (!swift_is_kept_place(ctx, target)) {
+            return false;
+        }
+        MAYBE(info, swift_type_info(ctx, expr.body.type));
+        return info.value == SwiftValue::float32 && !info.optional;
+    }
+
+    // The f32 in the value of a place that keeps one: x of `Double(x)`. Nothing if the value is of another form
+    inline std::optional<std::string> swift_f32_of_value(std::string_view value) {
+        constexpr std::string_view begin = "Double(", end = ")";
+        if (value.size() < begin.size() + end.size() || !value.starts_with(begin) || !value.ends_with(end)) {
+            return std::nullopt;
+        }
+        value.remove_prefix(begin.size());
+        value.remove_suffix(end.size());
+        int depth = 0;
+        for (char c : value) {
+            depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+            if (depth < 0) {
+                return std::nullopt;
+            }
+        }
+        return std::string(value);
+    }
 
     // `place = value`: the value is converted to the type of the place
     template <typename Ctx>
@@ -359,8 +399,27 @@ namespace CODEGEN_NAMESPACE {
         return std::format("bgn{}", variable);
     }
 
+    // The input of a decode is an `inout ArraySlice<UInt8>`, and this variable is where the last read of it
+    // starts: the place of a check that fails (ADR 0074). The output of an encode is an `inout [UInt8]`.
+    inline std::string swift_last_read(std::string_view io) {
+        return std::format("{}_last", io);
+    }
+
+    inline std::string swift_input_arguments(std::string_view io) {
+        return std::format("{}, {}", io, swift_last_read(io));
+    }
+
+    // Does the function read or write the input or the output of a codec? It is not for the user of the file
+    template <typename Ctx>
+    bool swift_takes_io(Ctx& ctx, const ebm::FunctionDecl& fn) {
+        return std::ranges::any_of(fn.params.container, [&](auto& ref) {
+            auto param = ctx.template get_field<"param_decl">(ref);
+            return param && (ctx.is(ebm::TypeKind::DECODER_INPUT, param->param_type) || ctx.is(ebm::TypeKind::ENCODER_INPUT, param->param_type));
+        });
+    }
+
     // The place of an error (BgnError only: an error of a reader or a fn of the user keeps its type)
-    // and what it means for the one outside. method: placed(in:), inRange, inWholeInput or inEncode
+    // and what it means for the one outside. method: placed(in:), inRange, inWholeInput, inBytes or inEncode
     inline void swift_write_guarded(CodeWriter& w, const CodeWriter& inner, std::string_view call) {
         w.writeln("do {");
         {

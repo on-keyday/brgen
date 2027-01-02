@@ -5,6 +5,7 @@
 #include "websocket.hpp"
 #include "bgp.hpp"
 #include "input_from_bytes_offset.hpp"
+#include "failing_function.hpp"
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -187,6 +188,22 @@ static void input_from_data() {
     expect("data short", decode(w, cut), Kind::short_input, "OffsetLongBytes.data", "OffsetLongBytes.data: input ends", 20, 1);
 }
 
+static void failing_function() {
+    // failing_function.bgn: the error of a function goes through the functions and the formats that call it
+    FailMethod m;
+    expect("method", decode(m, {10, 20}), Kind::invalid, "FailMethod.a", "FailMethod.a: check failed: a < 10", 0, -1);
+    FailVoid v;
+    expect("error() in a function", decode(v, {10, 1}), Kind::invalid, "small", "small: not small", 0, -1);
+    FailNested n;
+    expect("two functions deep", decode(n, {3, 1}), Kind::invalid, "", "check failed: n % 2 == 0", 0, -1);
+    v.a = 10;
+    std::string out;
+    CHECK(brgen::rt::error_kind(encode(v, out)) == Kind::invalid, "the same error from an encode");
+    FailMethod ok;
+    std::uint8_t result = 0;
+    CHECK(!decode(ok, {9, 18}) && !ok.get(result) && result == 18, "a function that does not fail gives its result");
+}
+
 static void no_false_kind() {
     // errors that are not made by the generated code have no kind
     CHECK(brgen::rt::error_kind(futils::error::Error<>("x", futils::error::Category::lib)) == Kind::unspecified, "lib 0");
@@ -219,6 +236,7 @@ int main() {
     invalid_if_short();
     range_of_known_length();
     input_from_data();
+    failing_function();
     no_false_kind();
     success();
 #ifdef BRGEN_ERROR_DETAIL

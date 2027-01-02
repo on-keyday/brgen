@@ -313,7 +313,9 @@ val BgnBreak = new BgnBreakEx
 final class BgnContinueEx extends scala.util.control.ControlThrowable
 val BgnContinue = new BgnContinueEx
 // base: where buf(0) is in the input of the outermost decode, or -1
-final class BgnInput private[@] (var buf: Array[Byte], base: Int) {
+// BgnInput and BgnOutput are of the generated code, as the codecs that take them: a program gives an
+// Array[Byte] to decode and gets one from encode
+private[@] final class BgnInput private[@] (var buf: Array[Byte], base: Int) {
   def this(buf: Array[Byte]) = this(buf, 0)
   var offset: Int = 0
   // where the last read starts in buf
@@ -370,7 +372,16 @@ final class BgnInput private[@] (var buf: Array[Byte], base: Int) {
     throw new BgnError(BgnErrorKind.SHORT_INPUT, path, what).missing(end - size, size - (last - offset)).inWholeInput(this)
   }
 }
-final class BgnOutput {
+// the input data from data(offset) on, where offsets of errors count from data(0)
+private[@] def bgnInputFrom(data: Array[Byte], offset: Int): BgnInput = {
+  if (offset < 0 || offset > data.length) {
+    throw new BgnError("the offset " + offset + " is not in the data of " + data.length + " bytes")
+  }
+  val in = new BgnInput(data, 0)
+  in.offset = offset
+  in
+}
+private[@] final class BgnOutput {
   var buf: Array[Byte] = new Array[Byte](64)
   var offset: Int = 0
   private def ensure(n: Int): Unit = {
@@ -426,6 +437,56 @@ def append[T <: scala.AnyRef](a: Array[T], n: Int, v: T): Array[T] = { val r = i
         w.writeln("} catch {");
         w.indent_writeln("case _e: BgnError => throw _e.", how, ";");
         w.writeln("}");
+    }
+
+    // The codec the EBM gives, which takes a BgnInput or a BgnOutput and is of the
+    // object, then the public ones, which take and give an Array[Byte]:
+    // decode(data, offset) returns where the value ends in data. A codec with a
+    // wrapper is called through it, with its other (state variable) parameters.
+    inline expected<Result> scala_codec_with_public_overloads(Context_Statement_STRUCT_DECL& sctx, ebm::StatementRef fn_ref, bool is_encode) {
+        MAYBE(body, sctx.visit(fn_ref));
+        CodeWriter w;
+        w.write(body.to_writer());
+        MAYBE(fd, sctx.get_field<"func_decl">(fn_ref));
+        ebm::StatementRef target = fn_ref;
+        if (fd.attribute.has_wrapper()) {
+            if (auto wref = fd.wrapper_function()) {
+                target = *wref;
+            }
+        }
+        MAYBE(decl, sctx.get_field<"func_decl">(target));
+        auto name = sctx.identifier(target);
+        CodeWriter def, use;
+        for (size_t i = 1; i < decl.params.container.size(); i++) {
+            auto p = decl.params.container[i];
+            MAYBE(param, sctx.visit(p));
+            def.write(", ", param.to_writer());
+            use.write(", ", sctx.identifier(p));
+        }
+        auto rest = def.to_string();
+        if (is_encode) {
+            w.writeln("def ", name, "(", rest.empty() ? "" : rest.substr(2), ") : Array[Byte] = {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("val _w = new BgnOutput()");
+                w.writeln(name, "(_w", use, ")");
+                w.writeln("_w.toBytes()");
+            }
+            w.writeln("}");
+        }
+        else {
+            w.writeln("/** Decodes data from offset on; returns where the value ends in data. */");
+            w.writeln("def ", name, "(data : Array[Byte], offset : Int", def, ") : Int = {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("val _in = bgnInputFrom(data, offset)");
+                w.writeln(name, "(_in", use, ")");
+                w.writeln("_in.offset");
+            }
+            w.writeln("}");
+            w.writeln("def ", name, "(data : Array[Byte]", def, ") : Int = ", name, "(data, 0", use, ")");
+        }
+        return w;
     }
 
 }  // namespace CODEGEN_NAMESPACE
@@ -503,6 +564,12 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
     config.methods_inner_class = true;
+    config.struct_encode_start_wrapper = [](Context_Statement_STRUCT_DECL& sctx, ebm::StatementRef encode_fn) -> expected<Result> {
+        return scala_codec_with_public_overloads(sctx, encode_fn, true);
+    };
+    config.struct_decode_start_wrapper = [](Context_Statement_STRUCT_DECL& sctx, ebm::StatementRef decode_fn) -> expected<Result> {
+        return scala_codec_with_public_overloads(sctx, decode_fn, false);
+    };
     // Anon variant-arm structs get their property accessors hoisted onto the
     // parent format: the accessor bodies reference sibling fields of the
     // outer instance (`this.header`, the union storage), which do not exist
@@ -600,7 +667,7 @@ DEFINE_VISITOR(entry_before) {
         }
         auto name = fctx.identifier();
         if (is_whole_input_field(fctx, fctx.item_id)) {
-            return CODELINE("var ", name, " : BgnInput = new BgnInput(new Array[Byte](0));");
+            return CODELINE("private[", fctx.flags().object_name, "] var ", name, " : BgnInput = new BgnInput(new Array[Byte](0));");
         }
         CodeWriter w;
         // STRUCT_UNION fields carry their variant-arm struct decls; hoist the
@@ -648,6 +715,11 @@ DEFINE_VISITOR(entry_before) {
         // the property dispatcher may sit on a different class).
         if (auto inner = hoisted_accessor_inner_ident(fctx)) {
             emit_name = *inner + "_" + emit_name;
+            visibility = "private[" + std::string(fctx.flags().object_name) + "] ";
+        }
+        // a codec that takes a BgnInput or a BgnOutput is of the object, as they are; the public ones take an Array[Byte]
+        auto params_text = params.to_string();
+        if (params_text.find(": BgnInput") != std::string::npos || params_text.find(": BgnOutput") != std::string::npos) {
             visibility = "private[" + std::string(fctx.flags().object_name) + "] ";
         }
         w.writeln(visibility, "def ", emit_name, "(", params, ") : ", ret, " = {");

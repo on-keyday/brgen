@@ -32,6 +32,9 @@ DEFINE_VISITOR(entry) {
     if (!ctx.module().location_names_enabled()) {
         ctx.module().enable_location_names();
     }
+    // ADR 0044: two types whose names become one after the letters that are not ASCII are written as
+    // u<hex> (データ and u30c7u30fcu30bf) are an error, not renamed
+    MAYBE_VOID(letters, ebmcodegen::util::check_type_names(ctx, [&](ebm::StatementKind, std::string_view written) { return ctx.module().name_letters(written); }));
     MAYBE(entry_point, ctx.get_entry_point());
     MAYBE(result, ctx.visit(entry_point));
     ctx.flags().debug_timing("code generated");

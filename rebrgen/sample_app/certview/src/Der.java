@@ -5,30 +5,28 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
-import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** From the values of the generated code (X509.java, made from bgn/) to those of Java. */
 final class Der {
     private Der() {}
 
     /** Gives all of the bytes to a decode of the generated code; bytes after the value are an error. */
-    static <T> T read(byte[] bytes, T into, java.util.function.BiConsumer<T, X509.BgnInput> decode) throws CertException {
-        var in = new X509.BgnInput(bytes);
+    static <T> T read(byte[] bytes, T into, java.util.function.ToIntBiFunction<T, byte[]> decode) throws CertException {
+        int end;
         try {
-            decode.accept(into, in);
+            end = decode.applyAsInt(into, bytes);
         } catch (X509.BgnError e) {
             throw new CertException(e.getMessage(), e);
         }
-        if (in.remaining() != 0) {
-            throw new CertException(in.remaining() + " bytes after the end of the value");
+        if (end != bytes.length) {
+            throw new CertException((bytes.length - end) + " bytes after the end of the value");
         }
         return into;
     }
 
-    static byte[] write(Consumer<X509.BgnOutput> encode) {
-        var out = new X509.BgnOutput();
-        encode.accept(out);
-        return out.toBytes();
+    static byte[] write(Supplier<byte[]> encode) {
+        return encode.get();
     }
 
     /** X.690 8.19: 1.2.840.113549 from the subidentifiers. */

@@ -7,13 +7,40 @@ namespace CODEGEN_NAMESPACE {
     // What every generated file starts with. The index of an array is 0 from the first element, as
     // in .bgn: these functions check it and add the 1 of Lua.
     // A byte array ([n]u8, []u8) is a string, and other arrays are tables of their elements.
-    constexpr std::string_view lua_runtime = R"(-- The generated code reaches the global variables only through these
+    constexpr std::string_view lua_runtime = R"LUA(-- The generated code reaches the global variables only through these
 local string, table, math, error, type, tostring, setmetatable, getmetatable = string, table, math, error, type, tostring, setmetatable, getmetatable
 
 local _bgn = {}
 
+-- An error of a decode or an encode: kind ("SHORT_INPUT", "INVALID", "VALUE",
+-- "SHORT_OUTPUT", "UNSUPPORTED", "UNSPECIFIED"), path (the names of the .bgn, or ""), what, offset
+-- (from the start of the input, or nil) and needed (the bytes that are missing, or 0).
+-- tostring gives "<path>: <what>".
+local Error = {}
+Error.__index = Error
+Error.__tostring = function(e)
+    local text = e.path ~= "" and e.path .. ": " .. e.what or e.what
+    if e.offset then
+        text = text .. " (at offset " .. e.offset .. ")"
+    end
+    return text
+end
+_bgn.Error = Error
+
+function _bgn.fail(kind, path, what, offset, needed)
+    error(setmetatable({ kind = kind, path = path, what = what, offset = offset, needed = needed or 0 }, Error), 0)
+end
+
 local Reader = {}
 Reader.__index = Reader
+
+-- a short input where the reader r is: wrong data if r is a range of a known length
+function _bgn.short(r, path, what, needed)
+    if r.bounded then
+        _bgn.fail("INVALID", path, what, r:offset())
+    end
+    _bgn.fail("SHORT_INPUT", path, what, r:offset(), needed)
+end
 
 -- pos: where to start, 1 for the first byte
 function _bgn.reader(data, pos)
@@ -24,17 +51,61 @@ function _bgn.reader(data, pos)
     if math.type(pos) ~= "integer" or pos < 1 or pos > #data + 1 then
         error("the position " .. tostring(pos) .. " is not in the string", 3)
     end
-    return setmetatable({ data = data, pos = pos - 1 }, Reader)
+    return setmetatable({ data = data, pos = pos - 1, base = 0, bounded = false }, Reader)
 end
 
-function Reader:read(n)
-    local rest = #self.data - self.pos
-    if math.type(n) ~= "integer" or n < 0 or n > rest then
-        error(string.format("unexpected EOF: need %s bytes but got %d", tostring(n), rest), 2)
+-- the reader of a range: a Reader that take made, or bytes that were read (`x :T(input = data)`),
+-- which more input does not change. base: where data starts in the input (nil if not known);
+-- bounded: false where the range goes to the end of the input.
+function _bgn.range(data, base, bounded)
+    if getmetatable(data) == Reader then
+        return data
     end
+    return setmetatable({ data = data, pos = 0, base = base, bounded = bounded ~= false }, Reader)
+end
+
+-- where the reader is, from the start of the input (nil if it reads bytes that were read)
+function Reader:offset()
+    return self.base and self.base + self.pos
+end
+
+local function need(self, n, path)
+    local rest = #self.data - self.pos
+    if math.type(n) ~= "integer" or n < 0 then
+        _bgn.fail("INVALID", path or "", "a length is negative: " .. tostring(n), self:offset())
+    end
+    if n > rest then
+        if self.bounded then
+            -- more input does not help: the range has its length
+            _bgn.fail("INVALID", path or "", string.format("the range ends early: %d bytes needed, %d left", n, rest), self:offset())
+        end
+        _bgn.fail("SHORT_INPUT", path or "", string.format("input ends: %d bytes needed, %d left", n, rest), self:offset(), n - rest)
+    end
+end
+
+function Reader:read(n, path)
+    need(self, n, path)
     local s = string.sub(self.data, self.pos + 1, self.pos + n)
     self.pos = self.pos + n
     return s
+end
+
+-- the reader of the next n bytes, a range of a known length
+function Reader:take(n, path, bounded)
+    need(self, n, path)
+    local sub = setmetatable({ data = string.sub(self.data, self.pos + 1, self.pos + n), pos = 0, base = self:offset(), bounded = bounded ~= false }, Reader)
+    self.pos = self.pos + n
+    return sub
+end
+
+-- the reader of the rest of the bytes: it ends where this reader ends
+function Reader:take_rest(n, path)
+    return self:take(n, path, self.bounded)
+end
+
+-- the reader of the rest of the input: more input may help
+function Reader:take_open(n, path)
+    return self:take(n, path, false)
 end
 
 function Reader:remaining()
@@ -60,7 +131,7 @@ end
 
 local function check_index(a, i, level)
     if math.type(i) ~= "integer" or i < 0 or i >= #a then
-        error(string.format("index %s is out of range: the length is %d", tostring(i), #a), level + 1)
+        _bgn.fail("UNSPECIFIED", "", string.format("index %s is out of range: the length is %d", tostring(i), #a))
     end
 end
 
@@ -94,7 +165,7 @@ end
 -- the first n bytes, to write
 function _bgn.head(a, n)
     if math.type(n) ~= "integer" or n < 0 or n > #a then
-        error(string.format("need %s bytes but the length is %d", tostring(n), #a), 2)
+        _bgn.fail("VALUE", "", string.format("need %s bytes but the length is %d", tostring(n), #a))
     end
     return string.sub(a, 1, n)
 end
@@ -223,7 +294,7 @@ end
 -- the division of two u64
 function _bgn.udiv(a, b)
     if b == 0 then
-        error("division by zero", 2)
+        _bgn.fail("UNSPECIFIED", "", "division by zero")
     end
     if b < 0 then
         return math.ult(a, b) and 0 or 1
@@ -242,14 +313,14 @@ end
 -- a value that is written in n bits (n < 64)
 function _bgn.check_uint(v, n)
     if math.type(v) ~= "integer" or math.ult((1 << n) - 1, v) then
-        error(string.format("%s does not fit in u%d", tostring(v), n), 2)
+        _bgn.fail("VALUE", "", string.format("%s does not fit in u%d", tostring(v), n))
     end
 end
 
 function _bgn.check_int(v, n)
     local limit = 1 << (n - 1)
     if math.type(v) ~= "integer" or v < -limit or v >= limit then
-        error(string.format("%s does not fit in i%d", tostring(v), n), 2)
+        _bgn.fail("VALUE", "", string.format("%s does not fit in i%d", tostring(v), n))
     end
 end
 
@@ -260,6 +331,6 @@ function _bgn.sar(a, n)
     end
     return a // (1 << n)
 end
-)";
+)LUA";
 
 }  // namespace CODEGEN_NAMESPACE

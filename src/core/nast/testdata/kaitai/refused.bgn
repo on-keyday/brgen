@@ -1,4 +1,4 @@
-# What nast2kaitai refuses (ADR 0078), read by test/kaitai_refused_test.py, which takes each format
+# What nast2kaitai refuses (ADR 0078), read by test/declarative_refused_test.py, which takes each format
 # as the root.
 #   `# ! text`  the format is refused at this line with this text (`# !v text`: at the next line)
 #   `# = text`  the format is written, and the .ksy has this line
@@ -646,3 +646,15 @@ format NumberOfEnum:
         x :u8
     if plain == Tag.first: # = if: 'plain == tag::first'
         y :u8
+
+# u4 * 4 is calculated in 8 bits, as in nast2go and nast2ts (test/compute_width_test.py).
+format Narrow: # = size: n * 4
+    n :u4
+    x :u4
+    data :[n * 4]u8
+
+format NotNarrow: # = expr: c == ((a + b) & 0xf) ^ 0xf
+    a :u4
+    b :u4
+    c :u8
+    c == !(a + b)

@@ -35,6 +35,9 @@ namespace CODEGEN_NAMESPACE {
 }  // namespace CODEGEN_NAMESPACE
 
 DEFINE_VISITOR(entry_before) {
+    // ADR 0044: the letters of a name that are not ASCII are written as they are (the language or this
+    // generator takes them: non_ascii_names.bgn), not as the u<hex> of the mapping
+    ctx.module().keep_name_letters();
     using namespace CODEGEN_NAMESPACE;
     // two names that are one after `_` is added (end and end_) are an error, as two of the same
     // name (ADR 0044). A field and a function are not in one namespace in Julia.
@@ -704,6 +707,21 @@ DEFINE_VISITOR(entry_before) {
                     w.writeln("bgnobj = ", obj_default);
                     w.writeln(ctx.identifier(decode->fn), "(bgnobj, bgnr", extra.second, ")");
                     w.writeln("(bgnobj, Core.Int64(Base.firstindex(data) + bgnr.pos))");
+                }
+                w.writeln("end");
+                w.writeln();
+                w.writeln("\"\"\"");
+                w.writeln("    decode!(self::", name, ", data, pos = firstindex(data)) -> next");
+                w.writeln();
+                w.writeln("Decodes the bytes of data from the index pos into self, and returns the index where the next one starts.");
+                w.writeln("After a failure self has the fields read before it.");
+                w.writeln("\"\"\"");
+                w.writeln("function decode!(self::", name, ", data::Base.AbstractVector{Core.UInt8}, pos::Core.Integer = Base.firstindex(data)", extra.first, ")");
+                {
+                    auto scope2 = w.indent_scope();
+                    w.writeln("bgnr = bgnreader(data, Core.Int64(pos - Base.firstindex(data)))");
+                    w.writeln(ctx.identifier(decode->fn), "(self, bgnr", extra.second, ")");
+                    w.writeln("Core.Int64(Base.firstindex(data) + bgnr.pos)");
                 }
                 w.writeln("end");
                 w.writeln();

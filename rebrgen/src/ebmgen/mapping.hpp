@@ -166,6 +166,18 @@ namespace ebmgen {
             identifier_modifier = std::move(modifier);
         }
 
+        // The letters of a name of the .bgn in the language (ADR 0044), before the identifier modifier and
+        // the style of the names of the place. By default a letter that is not ASCII is u<hex> (🎅 is
+        // u1f385, データ is u30c7u30fcu30bf); a language that takes such letters keeps them
+        // (keep_name_letters) or sets its own rule. A name of ASCII letters is never changed.
+        void set_name_letters(std::function<std::string(std::string_view)> letters) {
+            name_letters_ = std::move(letters);
+        }
+        void keep_name_letters() {
+            name_letters_ = [](std::string_view name) { return std::string(name); };
+        }
+        std::string name_letters(std::string_view name) const;
+
         // Names of the parts that the .bgn does not name, made from the format and the place
         // (ADR 0083): the struct of a case of a union (<Format>_<place>, e.g. UnionFieldLength_kind_1),
         // the union itself (<Format>_<place of its condition>, e.g. UnionFieldLength_kind), and the
@@ -212,6 +224,7 @@ namespace ebmgen {
         std::unordered_map<std::uint64_t, std::string> statement_identifier_direct_map_;
         std::unordered_map<std::uint64_t, const ebm::Loc*> debug_loc_map_;
         std::function<void(ebm::StatementRef, std::string&)> identifier_modifier;
+        std::function<std::string(std::string_view)> name_letters_;
         bool location_names_enabled_ = false;
         std::unordered_map<std::uint64_t, std::string> location_names_;
         std::vector<ebm::StatementRef> unnamed_fields_;

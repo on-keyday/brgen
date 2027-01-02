@@ -69,3 +69,36 @@ enum が出る。その名前は `Variant73` のような番号で、.bgn の離
 
 ebm2rattle は同じ hook を使うので同じ名前になる。試験は `test/branch_type_names` と、`test/refused` の
 `branch_type_name_taken`。
+
+## ASCII でない名前の文字 (Go、Dart、2027-01-02)
+
+.bgn の名前 (`format データ:`、`名前 :u8`、`format 🎅サンタΑa:`) は、言語が取れる文字ならそのまま書く。
+
+- 言語が取れない文字は `u<16 進>` にする (🎅 は `u1f385`)。Elixir の module の名前と同じ形。
+  Unicode の表は持ち込まない: 取れる文字は ASCII の英数字と `_`、Latin-1 と Latin Extended-A の文字、
+  ギリシャ、キリル、かな、CJK の漢字だけとみなし、他は全部 `u<16 進>` にする
+  (`ebmcodegen::util::escape_name_letters`、`is_common_name_letter`)。
+- Go: 公開する名前は大文字で始まる。先頭が大文字の無い文字 (`データ`、`名前`、`é`) なら、前に `X` を付ける
+  (`Xデータ`、`X名前`。protoc-gen-go と同じ)。先頭が Unicode の大文字 (`É`、`Σ`) ならそのまま。大文字かどうかは
+  ASCII、Latin-1、Latin Extended-A、ギリシャ、キリルの範囲だけで見る (`is_small_range_upper`)。
+  `🎅サンタΑa` は `U1f385サンタΑa`。
+- Dart: 名前は ASCII だけなので、ASCII でない文字は全部 `u<16 進>`。型の名前は先頭を大文字にする
+  (`データ` は `U30c7u30fcu30bf`、`名前` は `u540du524d`)。
+- 形式と場所から付ける名前 (ADR 0083) も、.bgn の文字を残したうえで同じ規則で書く。
+- 変わった後で別の名前と同じになる時 (`名前` と `X名前`、`データ` と `U30c7u30fcu30bf`) は、
+  生成器は 2 つの名前を挙げて止まる。番号を足して避ける事はしない。
+- error の文の中の名前は .bgn の名前 (UTF-8) のまま。
+
+### 全部の生成器の既定 (2027-01-02)
+
+- 既定は「ASCII でない文字は全部 `u<16 進>`」。mapping (`MappingTable::name_letters`) が、.bgn の名前には
+  identifier modifier の前に、場所の名前には style の前に当てる。ASCII だけの名前は変えない
+  (ASCII だけの .bgn の出力は、全部の生成器で 1 byte も変わらない)。
+- ASCII でない文字をそのまま書ける言語は `keep_name_letters()` で既定を外す: Ada、C、Elixir、Julia、Nim、
+  OCaml、PHP、Ruby、Swift (この生成器がそのまま書き、言語が取る)。Go と Dart は上の自分の規則を持つ。
+- 既定の下で 2 つの型の名前が同じになる時も、上と同じく error (`check_type_names`)。
+- 生成後の名前は test_info.json の `type_names` (.bgn の名前 -> code の名前) でたどれる。試験の
+  harness は format をこの名前で書く。
+- nast2kaitai の .ksy と nast2wirespec の .wspec の名前も `u<16 進>` (どちらも名前は ASCII だけ)。
+
+試験は `src/test/non_ascii_names.bgn` (inputs の `non_ascii_names_*`)。

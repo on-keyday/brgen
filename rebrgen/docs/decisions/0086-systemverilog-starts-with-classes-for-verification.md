@@ -6,14 +6,15 @@
 
 ## 状態
 
-案 (2027-01-02)。code はまだ無い。親の task と operator の確認を待つ。
+採用 (2027-01-02、operator の確認)。問いの答えは下の「問い」に。
 
 ## 判断
 
 最初の ebm2systemverilog は、testbench で使う形 (検証用) を書く。format は `class`、可変長の配列は動的配列 `byte unsigned x[]`、
 入力と出力は queue `byte unsigned q[$]`、失敗は関数が返す `BgnError` の handle (成功は `null`)。
 試験の道具は image にある Verilator 5.054 (`verilator --binary`)。Icarus Verilog 13.0 は、この形を通せない (下の表) ので使わない。
-合成できる形 (回路) は、固定長の format だけを `typedef struct packed` にする形を、別の ADR で後に考える。
+回路にできなくて良い。合成できる形 (固定長の format だけを `typedef struct packed` にする形) は、後で足せる別の mode として残し、今は作らない。
+合成の道具 (yosys など) では何も試していない (image に無い)。
 
 下の「確かめた」は `rebrgen/save/sv_probe/` の手書きの probe で、Verilator 5.054 と Icarus 13.0 で試した物。
 
@@ -63,8 +64,10 @@ SV に例外は無い。`decode` と `encode` と fallible な fn は `BgnError`
 
 ## 試験 (unictest)
 
-format ごとに harness の `module` を書き、`verilator --binary` で 1 回 build して入力ごとに走らせる (Julia の precompile と同じ形)。
-build が 1 つ約 10 秒なので、750 の format で 2 並列なら 1 組 1 時間強。C++ の compile は ccache (`OBJCACHE`) で速くなる見込み (未確認)。
+source ごとに 1 回 build する。harness は 1 つの `module` で、format の名前を `+format=` で受けて dispatch する
+(kotlin、swift の unictest と同じ形)。全 format を入れた build が失敗した時は、format ごとの build に戻る (1 つの format が
+compile できない時に、その source の全部が落ちないように)。format ごとに build すると、1 つ約 10 秒 × 750 format で
+CI に 1 時間の job が増えるため。`verilator -j` と `OBJCACHE` (ccache) の効果は、最初の版で測って書く。
 option set の 2 つ目の候補は `-O3` (最適化で結果が変わらない事)。
 
 ## 代替案
@@ -73,8 +76,12 @@ option set の 2 つ目の候補は `-O3` (最適化で結果が変わらない�
 - Icarus でも動く小さい部分集合に書く (class を使わず、module の task と global の配列): 1 つの program に同じ format を 2 つ持てず、再帰を書けない。
 - DPI で C (ebm2c) を呼ぶ: SV の code ではなくなる。既に ebm2c があるので、利用者はそれを使える。
 
-## 問い
+## 問い (答えは operator、2027-01-02)
 
-1. 最初を検証用にしてよいか。
-2. 合成できる形 (固定長の format の `struct packed`) は、別の ADR で後にする、でよいか。
-3. 名前: `ebm2systemverilog` か `ebm2sv` か。
+1. 最初を検証用にしてよいか。→ 良い。回路にできなくて良い。
+2. 合成できる形 (固定長の format の `struct packed`) は、別の ADR で後にする、でよいか。→ 後で足せる別の mode として残し、今は作らない。
+3. 名前: `ebm2systemverilog` か `ebm2sv` か。→ `ebm2systemverilog`。
+
+## 引き渡しの段
+
+固定長の整数 → 配列 → union → fn の順に、段ごとに commit する。

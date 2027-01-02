@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Test logic for ebm2lua
+import unictest_names
 import sys
 import os
 import subprocess
@@ -34,15 +35,23 @@ local input = assert(io.open(input_path, "rb"))
 local data = input:read("a")
 input:close()
 
+-- an error of the generated code is a table with its kind (ADR 0074)
+local function say(e)
+    if type(e) == "table" and e.kind then
+        return e.kind .. ": " .. tostring(e)
+    end
+    return tostring(e)
+end
+
 local ok, object = xpcall(format.decode, debug.traceback, data)
 if not ok then
-    io.stderr:write("Decode error: " .. tostring(object) .. "\n")
+    io.stderr:write("Decode error: " .. say(object) .. "\n")
     os.exit(10)
 end
 local encoded
 ok, encoded = xpcall(object.encode, debug.traceback, object)
 if not ok then
-    io.stderr:write("Encode error: " .. tostring(encoded) .. "\n")
+    io.stderr:write("Encode error: " .. say(encoded) .. "\n")
     os.exit(20)
 end
 local output = assert(io.open(output_path, "wb"))
@@ -55,7 +64,8 @@ def main():
     TEST_TARGET_FILE = sys.argv[1]
     INPUT_FILE = sys.argv[2]
     OUTPUT_FILE = sys.argv[3]
-    TEST_TARGET_FORMAT = sys.argv[4]
+    # the name of the format in the code (type_names of the test info: データ is u30c7u30fcu30bf, ADR 0044)
+    TEST_TARGET_FORMAT = unictest_names.generated_name(TEST_TARGET_FILE, sys.argv[4])
 
     print(f"Testing {TEST_TARGET_FILE} with {INPUT_FILE} and {OUTPUT_FILE}")
 

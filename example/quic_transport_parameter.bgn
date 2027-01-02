@@ -5,7 +5,7 @@ enum TransportParameterID:
     original_destination_connection_id = 0x0000
     max_idle_timeout = 0x0001
     stateless_reset_token = 0x0002
-    max_packet_size = 0x0003
+    max_udp_payload_size = 0x0003 # RFC 9000 section 18.2 (max_packet_size in the drafts)
     initial_max_data = 0x0004
     initial_max_stream_data_bidi_local = 0x0005
     initial_max_stream_data_bidi_remote = 0x0006

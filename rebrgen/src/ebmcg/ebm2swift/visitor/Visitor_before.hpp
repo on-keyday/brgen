@@ -16,3 +16,5 @@ bool as_place = false;
 // a format of the file has a decode: the head of the file says what its arguments are
 bool has_decode = false;
 
+// the function being written makes the runtime state: its input is the whole input
+bool starts_whole_input = false;

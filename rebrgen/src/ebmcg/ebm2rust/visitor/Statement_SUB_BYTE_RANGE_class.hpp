@@ -30,6 +30,7 @@
 #include "../codegen.hpp"
 #include "whole_input.hpp"
 DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
+    MAYBE(range_path, ebmcodegen::util::range_error_path(ctx, ctx.sub_byte_range));
     // `x :T(input = data)` (ADR 0070)
     if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::expression) {
         const auto io = std::string(ctx.identifier(ctx.sub_byte_range.io_ref));
@@ -55,7 +56,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             else {
                 w.writeln("let ", io, ": &'a [u8] = match &", bytes.to_writer(), " {");
                 w.indent_writeln("std::borrow::Cow::Borrowed(b) => *b,");
-                w.indent_writeln("std::borrow::Cow::Owned(_) => return Err(Error::DecodeError(\"", io, "\", std::io::Error::new(std::io::ErrorKind::InvalidData, \"input = bytes: the bytes are not borrowed from the input\"))),");
+                w.indent_writeln("std::borrow::Cow::Owned(_) => return Err(bgn_fail(BgnErrorKind::Unsupported, \"", range_path, "\", \"input = bytes: the bytes are not borrowed from the input\")),");
                 w.writeln("};");
             }
             w.writeln("let mut ", off, "_base: usize = 0;");
@@ -158,7 +159,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         // 切り詰めデータで slice indexing が panic しないよう、先に bounds check で Err を返す。
         w.writeln("let _sz = ", length_str.to_writer(), " as usize;");
         w.writeln("if ", parent_io_, ".len() - ", parent_off_ref, " < _sz {");
-        w.indent_writeln("return Err(Error::DecodeError(\"", parent_io_, "\", std::io::Error::new(std::io::ErrorKind::UnexpectedEof, format!(\"unexpected EOF: sub_byte_range needs {} bytes from ", parent_io_, "\", _sz))));");
+        w.indent_writeln("return Err(bgn_short_input(\"", range_path, "\", _sz, ", parent_io_, ".len() - ", parent_off_ref, ", ", parent_off_ref, "));");
         w.writeln("}");
         w.writeln("let ", io_, ": &'a [u8] = &", parent_io_, "[", parent_off_ref, "..", parent_off_ref, " + _sz];");
         w.writeln(parent_off_ref, " += _sz;");
@@ -185,7 +186,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         {
             auto scope = w.indent_scope();
             w.writeln("let _sz = ", length_str.to_writer(), " as usize;");
-            ebm2rust::write_read_vec(w, parent_io_, "&mut " + io_, ebm2rust::map_io_err(true, parent_io_, ctx.flags().use_async));
+            ebm2rust::write_read_vec(w, parent_io_, "&mut " + io_, ebm2rust::map_io_err(true, range_path, ctx.flags().use_async));
         }
         w.writeln("}");
         w.writeln("let mut ", io_, " = std::io::Cursor::new(", io_, ");");
@@ -198,9 +199,9 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     end_offset_window();
     if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
         w.writeln("if (", length_str.to_writer(), " as usize) != ", io_, ".get_ref().len() {");
-        w.indent_writeln("return Err(Error::ArrayLengthMismatch(\"", io_, "\", (", length_str.to_writer(), ") as usize, ", io_, ".get_ref().len()));");
+        w.indent_writeln("return Err(bgn_fail(BgnErrorKind::Value, \"", range_path, "\", format!(\"the range has {} bytes, but its length is {}\", ", io_, ".get_ref().len(), ", length_str.to_writer(), ")));");
         w.writeln("}");
-        w.writeln(parent_io_, ".write_all(&", io_, ".get_ref())", ebm2rust::map_io_err(false, parent_io_, ctx.flags().use_async), ";");
+        w.writeln(parent_io_, ".write_all(&", io_, ".get_ref())", ebm2rust::map_io_err(false, range_path, ctx.flags().use_async), ";");
     }
 
     auto& flags = ctx.config().function_markers[get_id(ctx.config().current_function)];

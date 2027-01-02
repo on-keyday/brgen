@@ -19,6 +19,7 @@
 #include "elixir_helpers.hpp"
 #include "elixir_names.hpp"
 #include "runtime.hpp"
+#include "ebmcodegen/stub/equality_chain.hpp"
 
 namespace CODEGEN_NAMESPACE {
 
@@ -392,6 +393,9 @@ namespace CODEGEN_NAMESPACE {
 }  // namespace CODEGEN_NAMESPACE
 
 DEFINE_VISITOR(entry_before) {
+    // ADR 0044: the letters of a name that are not ASCII are written as they are (the language or this
+    // generator takes them: non_ascii_names.bgn), not as the u<hex> of the mapping
+    ctx.module().keep_name_letters();
     using namespace CODEGEN_NAMESPACE;
     MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::separate));
     auto& config = ctx.config();
@@ -943,6 +947,31 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(left_expr, ctx.get(ctx.left));
         MAYBE(right_expr, ctx.get(ctx.right));
+        // `x == a or x == b or ...` with many terms (the getter of a union has one for each arm):
+        // a deep `or` takes elixirc minutes and gigabytes, so it is one test over a list
+        if (ctx.bop == ebm::BinaryOp::logical_or) {
+            if (auto chain = ebmcodegen::util::equality_chain(ctx, ctx.item_id, 3)) {
+                MAYBE(subject_expr, ctx.get(chain->subject));
+                MAYBE(subject_enum, enum_of(ctx, subject_expr.body.type));
+                bool fits = subject_enum || ctx.is(ebm::TypeKind::INT, subject_expr.body.type) || ctx.is(ebm::TypeKind::UINT, subject_expr.body.type) || ctx.is(ebm::TypeKind::BOOL, subject_expr.body.type);
+                for (auto& v : chain->values) {
+                    MAYBE(value_expr, ctx.get(v));
+                    fits = fits && (value_expr.body.kind == ebm::ExpressionKind::ENUM_MEMBER) == bool(subject_enum);
+                }
+                if (fits) {
+                    std::string values;
+                    for (auto& v : chain->values) {
+                        MAYBE(value, visit_text(ctx, v));
+                        values += (values.empty() ? "" : ", ") + value;
+                    }
+                    MAYBE(subject, visit_text(ctx, chain->subject));
+                    if (subject_enum) {
+                        return Result(std::format("Enum.any?([{}], &{}.same?(&1, {}))", values, ctx.identifier(*subject_enum), subject));
+                    }
+                    return Result(std::format("Enum.any?([{}], &(&1 == {}))", values, subject));
+                }
+            }
+        }
         MAYBE(l, visit_text(ctx, ctx.left));
         if (ctx.bop == ebm::BinaryOp::logical_and || ctx.bop == ebm::BinaryOp::logical_or) {
             const bool is_and = ctx.bop == ebm::BinaryOp::logical_and;

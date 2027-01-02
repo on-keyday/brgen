@@ -101,6 +101,27 @@ $B/nast2kaitai -i example/websocket.bgn --root Frame     # 入口を選ぶ (.bgn
 同じ名前の field が 2 つ以上の腕にある時だけ、`.ksy` の名前は `value_kind_1` や `value_else` のように `名前_腕` になり、
 `value` は通った腕の値を選ぶ instance になる。腕の名前は、比べる値か条件を snake_case にした物。元の名前は `-orig-id` に残る。
 
+## nast2wirespec
+
+`.bgn` から wirespec の `.wspec` を書く。`wirespec compile x.wspec -t c -o out` で C の parser と serializer になる。
+`.wspec` で同じ意味にできない形は、行つきの error で断る。形ごとの対応と理由は
+`rebrgen/docs/decisions/0080-nast2wirespec-writes-wspec-from-the-tree.md`。試したのは wirespec 0.4.2 の C の出力だけ。
+
+```sh
+B=src/core/nast/build/fast/bin
+$B/nast2wirespec -i example/arp.bgn -o arp.wspec           # 最後の format を入口にする
+$B/nast2wirespec -i example/arp.bgn --root ArpPacket       # 入口を選ぶ (.bgn に config.wirespec.root("ArpPacket") でもよい)
+$B/nast2wirespec -i example/arp.bgn --max-len 1024         # 配列の要素の上限 (既定 256)
+```
+
+生成した C を使う時に知っておく事:
+
+- serialize は値を検査しない。`require`、`if` の条件、長さの field と byte 列の長さの食い違いを、どれも見ずに書く。値は serialize の前に調べる。
+- serialize は `let` の値を見ない。`x_word` から取り出した値を変えるには、`x_word` を変える。
+- 長さの決まらない配列は 256 要素まで。越える入力は `ERR_CAPACITY` か `ERR_CONSTRAINT` で失敗する。上限を上げると C の struct がその分大きくなる。
+- 条件が偽の field は、整数と packet なら `has_x` が false、byte 列と配列なら空、`let` なら 0 になる。
+- `h.x` が `h_x` になるなど、名前が `.bgn` と違う field には、行の comment に元の名前がある。
+
 ## Web Playground
 
 バックエンド (`nast2<lang>`) は wasm にして Playground に載る。組み込みは
@@ -116,8 +137,8 @@ side table) / `json` (nast_dump と同じ中身) / `unparse` / `unparse-self` (�
 .bgn に戻す。後者は暗黙のレシーバも綴る) / `size` / `endian` / `lower` / `bits`
 (nast_probe の各モード)。載せる道具は `nastwebgen.py` の `EXTRA_TOOLS`。
 
-言語ごとの追加フラグはそのまま設定欄と API の option になる。`nast-kaitai` の入口の format は `root` で選ぶ
-(空なら最後の format)。バックエンドが 0 以外で終われば、画面には error の文が出て、API の結果は `isError: true` になる。
+言語ごとの追加フラグはそのまま設定欄と API の option になる。`nast-kaitai` と `nast-wirespec` の入口の format は
+`root` で選ぶ (空なら最後の format)。バックエンドが 0 以外で終われば、画面には error の文が出て、API の結果は `isError: true` になる。
 
 ```sh
 # emscripten で建てる (futils は wasm-em の Release を使う)

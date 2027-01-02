@@ -2,6 +2,7 @@
 # Test logic for ebm2ts (TypeScript / JavaScript). Runs a round-trip
 # decode -> re-encode against the generated module via Node.js (which
 # supports both .ts and .js natively).
+import unictest_names
 import json
 import os
 import pathlib as pl
@@ -18,7 +19,8 @@ def main():
     TEST_TARGET_FILE = sys.argv[1]
     INPUT_FILE = sys.argv[2]
     OUTPUT_FILE = sys.argv[3]
-    TEST_TARGET_FORMAT = sys.argv[4]
+    # the name of the format in the code (type_names of the test info: データ is u30c7u30fcu30bf, ADR 0044)
+    TEST_TARGET_FORMAT = unictest_names.generated_name(TEST_TARGET_FILE, sys.argv[4])
     OPTION_SET_NAME = sys.argv[5]
     ADDITIONAL_ARGS = sys.argv[6:] if len(sys.argv) > 6 else []
 

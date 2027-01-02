@@ -22,14 +22,24 @@
 #include "dart_helpers.hpp"
 
 DEFINE_VISITOR(entry_before) {
+    // ADR 0044: the letters of a name that are not ASCII go by the rule of the language (the identifier
+    // modifier and the style of the names of the place), not the u<hex> of all of them of the mapping
+    ctx.module().keep_name_letters();
     using namespace CODEGEN_NAMESPACE;
     // a field or a getter of the format and one of a branch of a match have one name space (val, get, def)
-    MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::shared_with_accessors));
+    MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::shared_with_accessors, [](std::string_view written) { return dart_letters(ebm::StatementKind::FIELD_DECL, written); }));
+    MAYBE_VOID(type_names, ebmcodegen::util::check_type_names(ctx, dart_letters));
     MAYBE(globals, global_variables_of(ctx));
     ctx.config().global_variables = std::move(globals);
     auto& config = ctx.config();
 
     // Names without a name in the .bgn are not for the user of the file (ADR 0044)
+    // the names of the place (ADR 0083) in the letters of Dart (ADR 0044); those of a prefix with `_`
+    // are private, as the names of the ids were
+    ctx.module().enable_location_names([](std::string_view prefix, std::string_view name) {
+        const auto letters = dart_letters(ebm::StatementKind::FIELD_DECL, name);
+        return prefix.starts_with("_") ? "_" + letters : letters;
+    });
     ctx.module().register_default_prefix(ebm::StatementKind::STRUCT_DECL, "_Struct");
     ctx.module().register_default_prefix(ebm::StatementKind::ENUM_DECL, "_Enum");
     ctx.module().register_default_prefix(ebm::StatementKind::FIELD_DECL, "_tmp");
@@ -78,7 +88,7 @@ DEFINE_VISITOR(entry_before) {
 
     config.metadata_comment_prefix = "/*";
     config.metadata_comment_suffix = "*/";
-    config.native_endian_check = "Bgn.le()";
+    config.native_endian_check = "_Bgn.le()";
 
     // An array of bytes is a Uint8List, the others a List
     config.array_type_wrapper = [](Context_Type_ARRAY& ctx) -> expected<Result> {
@@ -120,8 +130,8 @@ DEFINE_VISITOR(entry_before) {
     };
     config.encoder_return_type = "";
     config.decoder_return_type = "";
-    config.encoder_input_type = "BgnWriter";
-    config.decoder_input_type = "BgnReader";
+    config.encoder_input_type = "_BgnWriter";
+    config.decoder_input_type = "_BgnReader";
 
     // An integer of an expression is an int of 64 bits: + - * take the low 64 bits. A u64 is its
     // bits: its order, its division and >> are those of an unsigned one. / and % of 0 throw. A
@@ -137,10 +147,10 @@ DEFINE_VISITOR(entry_before) {
         auto l = left.to_string();
         auto r = right.to_string();
         // In the right operand of + - * Dart looks for a num, and takes the element of a List<int> as one
-        if (const auto kind = right_expr.body.kind; kind == ebm::ExpressionKind::INDEX_ACCESS && r.starts_with("Bgn.at(") &&
+        if (const auto kind = right_expr.body.kind; kind == ebm::ExpressionKind::INDEX_ACCESS && r.starts_with("_Bgn.at(") &&
                                                     (right_type.body.kind == ebm::TypeKind::INT || right_type.body.kind == ebm::TypeKind::UINT) &&
                                                     (ctx.bop == ebm::BinaryOp::add || ctx.bop == ebm::BinaryOp::sub || ctx.bop == ebm::BinaryOp::mul)) {
-            r.insert(std::string_view("Bgn.at").size(), "<int>");
+            r.insert(std::string_view("_Bgn.at").size(), "<int>");
         }
         const bool u64 = is_u64(left_type) || is_u64(right_type);
         const bool is_float = left_type.body.kind == ebm::TypeKind::FLOAT || right_type.body.kind == ebm::TypeKind::FLOAT;
@@ -152,11 +162,11 @@ DEFINE_VISITOR(entry_before) {
         const bool shift_literal = is_shift_literal_below_64(right_expr);
         // a comparison, a division and a remainder of a u64 are functions of the runtime
         if (u64) {
-            if (auto cmp = unsigned_comparison(ctx.bop, l, r, "Bgn.ult")) {
+            if (auto cmp = unsigned_comparison(ctx.bop, l, r, "_Bgn.ult")) {
                 return Result(std::move(*cmp));
             }
         }
-        static const IntDivisionFunctions division{.div = "Bgn.div", .mod = "Bgn.mod", .udiv = "Bgn.udiv", .umod = "Bgn.umod"};
+        static const IntDivisionFunctions division{.div = "_Bgn.div", .mod = "_Bgn.mod", .udiv = "_Bgn.udiv", .umod = "_Bgn.umod"};
         switch (ctx.bop) {
             case ebm::BinaryOp::logical_and:
                 return op("&&");
@@ -171,10 +181,10 @@ DEFINE_VISITOR(entry_before) {
             case ebm::BinaryOp::greater_or_eq:
                 return op(">=");
             case ebm::BinaryOp::equal:
-                if (bytes) return Result(std::format("Bgn.bytesEqual({}, {})", l, r));
+                if (bytes) return Result(std::format("_Bgn.bytesEqual({}, {})", l, r));
                 return op("==");
             case ebm::BinaryOp::not_equal:
-                if (bytes) return Result(std::format("(!Bgn.bytesEqual({}, {}))", l, r));
+                if (bytes) return Result(std::format("(!_Bgn.bytesEqual({}, {}))", l, r));
                 return op("!=");
             case ebm::BinaryOp::add:
                 return op("+");
@@ -191,13 +201,13 @@ DEFINE_VISITOR(entry_before) {
             case ebm::BinaryOp::right_shift:
                 if (is_u64(left_type)) {
                     if (shift_literal) return op(">>>");
-                    return Result(std::format("Bgn.shr({}, {})", l, r));
+                    return Result(std::format("_Bgn.shr({}, {})", l, r));
                 }
                 if (shift_literal) return op(">>");
-                return Result(std::format("Bgn.sar({}, {})", l, r));
+                return Result(std::format("_Bgn.sar({}, {})", l, r));
             case ebm::BinaryOp::left_shift:
                 if (shift_literal) return op("<<");
-                return Result(std::format("Bgn.shl({}, {})", l, r));
+                return Result(std::format("_Bgn.shl({}, {})", l, r));
             case ebm::BinaryOp::bit_and:
                 return op("&");
             case ebm::BinaryOp::bit_or:
@@ -317,13 +327,13 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(numeric, float_cast(ctx));
         if (numeric) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
-            return CODE(float_cast_call(*numeric, source.to_string(), "Bgn.", [](const std::string& integer) { return std::format("({}).toDouble()", integer); }));
+            return CODE(float_cast_call(*numeric, source.to_string(), "_Bgn.", [](const std::string& integer) { return std::format("({}).toDouble()", integer); }));
         }
         MAYBE(float_bits, float_field_bits(ctx));
         if (float_bits) {
             MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
             const auto fn = std::format("f{}{}", float_bits->bits, float_bits->to_float ? "" : "bits");
-            return CODE("Bgn.", fn, "(", source.to_writer(), ")");
+            return CODE("_Bgn.", fn, "(", source.to_writer(), ")");
         }
         MAYBE(cast_type, ctx.get(ctx.type));
         MAYBE(from_type, ctx.get(ctx.type_cast_desc.from_type));
@@ -362,7 +372,7 @@ DEFINE_VISITOR(entry_before) {
                 return Result(src);
             }
             MAYBE(kept, ctx.visit(to_ref));
-            MAYBE(v, dart_to_value(ctx, to_ref, std::format("Bgn.cast<{}>({})", kept.to_string(), src)));
+            MAYBE(v, dart_to_value(ctx, to_ref, std::format("_Bgn.cast<{}>({})", kept.to_string(), src)));
             return Result(v);
         }
         if (to_kind == ebm::TypeKind::STRUCT_UNION || to_kind == ebm::TypeKind::VARIANT || to_kind == ebm::TypeKind::META) {
@@ -424,7 +434,7 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(base, ctx.visit(ctx.base));
         MAYBE(index, ctx.visit(ctx.index));
-        auto at = std::format("Bgn.at({}, {})", base.to_string(), index.to_string());
+        auto at = std::format("_Bgn.at({}, {})", base.to_string(), index.to_string());
         MAYBE(v, dart_to_value(ctx, ctx.type, at));
         return Result(v);
     };
@@ -487,7 +497,7 @@ DEFINE_VISITOR(entry_before) {
         std::string v = value.to_string();
         if (dart_is_bytes(ctx, target_expr.body.type)) {
             // a Uint8List does not grow: a new one is made
-            return CODELINE(place, " = Bgn.append(", place, ", ", v, ");");
+            return CODELINE(place, " = _Bgn.append(", place, ", ", v, ");");
         }
         if (elem) {
             MAYBE(k, dart_to_kept(ctx, value_expr.body.type, *elem, v));
@@ -546,7 +556,7 @@ DEFINE_VISITOR(entry_before) {
             return Result{};
         }
         if (is_whole_input_field(ctx, ctx.item_id)) {
-            return CODELINE("BgnReader ", ctx.identifier(), " = BgnReader(Uint8List(0));");
+            return CODELINE("_BgnReader ", ctx.identifier(), " = _BgnReader(Uint8List(0));");
         }
         MAYBE(struct_members, struct_union_members(ctx, ctx.field_decl.field_type));
         for (auto& m : struct_members) {
@@ -615,8 +625,8 @@ DEFINE_VISITOR(entry_before) {
                     }
                     {
                         auto scope2 = w.indent_scope();
-                        w.writeln("Bgn.check();");
-                        w.writeln("final r = BgnReader(data, offset);");
+                        w.writeln("_Bgn.check();");
+                        w.writeln("final r = _BgnReader(data, offset);");
                         w.writeln("final obj = ", name, "();");
                         w.writeln("obj.", ctx.identifier(decode->fn), "(r", extra.second, ");");
                         w.writeln("return (obj, r.pos);");
@@ -629,8 +639,8 @@ DEFINE_VISITOR(entry_before) {
                     w.writeln("Uint8List encode(", extra.first.empty() ? "" : extra.first.substr(2), ") {");
                     {
                         auto scope2 = w.indent_scope();
-                        w.writeln("Bgn.check();");
-                        w.writeln("final w = BgnWriter();");
+                        w.writeln("_Bgn.check();");
+                        w.writeln("final w = _BgnWriter();");
                         w.writeln("this.", ctx.identifier(encode->fn), "(w", extra.second, ");");
                         w.writeln("return w.data();");
                     }
@@ -892,11 +902,19 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("// WebAssembly (dart2wasm), not JavaScript (dart2js)");
         w.writeln();
         w.writeln("import 'dart:typed_data';");
-        w.writeln();
-        if (!ctx.flags().no_runtime) {
-            w.write_unformatted(std::string(dart_runtime));
+        if (ctx.flags().runtime_import.empty()) {
             w.writeln();
         }
+        if (!ctx.flags().runtime_import.empty()) {
+            w.writeln("import ", dart_string_literal(ctx.flags().runtime_import), " show BgnErrorKind, BgnException;");
+            w.writeln();
+        }
+        else if (!ctx.flags().no_runtime) {
+            w.write_unformatted(std::string(dart_error));
+            w.writeln();
+        }
+        w.write_unformatted(std::string(dart_runtime));
+        w.writeln();
         if (ctx.config().value_copies->nested) {
             w.write_unformatted(R"(abstract interface class _BgnCopyable {
     Object _copied();
@@ -1006,7 +1024,7 @@ T _bgnCopy<T>(T v) {
         if (ctx.write_data.lowered_statement()) return pass;
         MAYBE(size_str, get_size_str(ctx, ctx.write_data.size));
         CodeWriter w;
-        w.writeln(io_, ".write(Bgn.head(", target.to_writer(), ", ", size_str, "));");
+        w.writeln(io_, ".write(_Bgn.head(", target.to_writer(), ", ", size_str, "));");
         ebmcodegen::util::append_runtime_offset(ctx, ctx.write_data.io_ref, w, size_str);
         return w;
     };
@@ -1057,7 +1075,7 @@ T _bgnCopy<T>(T v) {
                 }
             }
             else {
-                w.writeln("final ", io_, " = BgnWriter();");
+                w.writeln("final ", io_, " = _BgnWriter();");
                 w.write(do_io.to_writer());
                 w.writeln("if (", io_, ".size() != sub_len) {");
                 w.indent_writeln("throw ", dart_new_error(ebm::ErrorKind::VALUE, path, std::format("'subrange length mismatch: expected $sub_len, got ${{{}.size()}}'", io_)), ";");
@@ -1077,12 +1095,12 @@ T _bgnCopy<T>(T v) {
             auto scope = w.indent_scope();
             if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
                 const auto place = ebmcodegen::util::range_source_place(ctx, ctx.sub_byte_range);
-                w.writeln("final ", io_, " = BgnReader.sub(", bytes.to_writer(), ", ", place ? dart_place_variable(*place) : "-1", ");");
+                w.writeln("final ", io_, " = _BgnReader.sub(", bytes.to_writer(), ", ", place ? dart_place_variable(*place) : "-1", ");");
                 const bool fixed = ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) == ebmcodegen::util::RangeEnd::fixed;
                 dart_write_guarded(w, do_io.to_writer(), std::format("{}({})", fixed ? "inRange" : "placedIn", io_));
             }
             else {
-                w.writeln("final ", io_, " = BgnWriter();");
+                w.writeln("final ", io_, " = _BgnWriter();");
                 w.write(do_io.to_writer());
                 w.writeln(bytes.to_writer(), " = ", io_, ".data();");
             }
@@ -1152,7 +1170,7 @@ T _bgnCopy<T>(T v) {
             const bool any = base_type.body.kind == ebm::TypeKind::STRUCT_UNION ||
                              (base_type.body.kind == ebm::TypeKind::VARIANT && base_type.body.variant_desc() && is_nil(base_type.body.variant_desc()->common_type));
             if (auto fd = member_stmt->body.field_decl(); any && fd && !is_nil(fd->parent_struct)) {
-                base = std::format("Bgn.cast<{}>({})", mctx.identifier(fd->parent_struct), base);
+                base = std::format("_Bgn.cast<{}>({})", mctx.identifier(fd->parent_struct), base);
             }
         }
         std::string access = std::format("{}.{}", base, ident);

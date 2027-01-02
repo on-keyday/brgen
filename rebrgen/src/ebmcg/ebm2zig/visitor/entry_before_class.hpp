@@ -652,6 +652,29 @@ DEFINE_VISITOR(entry_before) {
         return pass;
     };
 
+    // a call of a function that can fail (ADR 0057): its error is that of this one
+    config.fallible_call_visitor = [](Context_Statement_FALLIBLE_CALL& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        auto add = ctx.add_writer();
+        MAYBE(call, ctx.visit(ctx.fallible_call.call));
+        MAYBE(got, ctx.get_writer());
+        w.write(std::move(got.get()));
+        MAYBE(call_expr, ctx.get(ctx.fallible_call.call));
+        // the call of a function that allocates has its `try` already
+        auto text = call.to_string();
+        if (!text.starts_with("(try ")) {
+            text = "try " + text;
+        }
+        if (is_nil(ctx.fallible_call.target)) {
+            w.writeln(ctx.is(ebm::TypeKind::VOID, call_expr.body.type) ? "" : "_ = ", text, ";");
+            return w;
+        }
+        MAYBE(target, ctx.visit(ctx.fallible_call.target));
+        w.writeln(target.to_writer(), " = ", text, ";");
+        return w;
+    };
+
     config.as_arg_visitor = [](Context_Expression_AS_ARG& ctx) -> expected<Result> {
         MAYBE(target, ctx.visit(ctx.as_arg.target_expr));
         if (ctx.as_arg.is_inout()) {
@@ -813,7 +836,10 @@ DEFINE_VISITOR(entry_before) {
         }
         if (allocates && kind != ebm::FunctionKind::ENCODE) {
             params = params.empty() ? CODE("allocator: std.mem.Allocator") : CODE("allocator: std.mem.Allocator, ", params);
-            // functions that call each other in a cycle need an explicit error set
+        }
+        // a function that can fail (ADR 0057) returns an error union, as one that allocates does;
+        // functions that call each other in a cycle need an explicit error set
+        if (((allocates && kind != ebm::FunctionKind::ENCODE) || fctx.func_decl.attribute.can_fail()) && ret_str.find('!') == std::string::npos) {
             ret_str = "anyerror!" + ret_str;
         }
         if (fctx.config().function_peeks) {
@@ -1255,6 +1281,10 @@ DEFINE_VISITOR(entry_before) {
             rctx.config().use_range_reader = true;
             return CODELINE("return brgen_input_ends(@TypeOf(", rctx.config().function_reader, ")); // ", escaped);
         }
+        // a form that the generated code cannot do yet
+        if (rctx.error_report.kind == ebm::ErrorKind::UNSUPPORTED) {
+            return CODELINE("return error.Unsupported; // ", escaped);
+        }
         return CODELINE("return error.ValidationFailed; // ", escaped);
     };
 
@@ -1485,7 +1515,7 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("var ", io_, " = sub_range.writer();");
                 w.writeln("_ = &", io_, ";");
                 w.write(do_io.to_writer());
-                w.writeln("if (sub_range.left != 0) return error.LengthMismatch;");
+                w.writeln("if (sub_range.left != 0) return error.ValidationFailed; // fewer bytes than the length of the range");
             }
             w.writeln("}");
         }

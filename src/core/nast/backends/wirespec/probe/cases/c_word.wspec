@@ -1,0 +1,3 @@
+module p.c_word
+@endian big
+packet P { int: u8, }

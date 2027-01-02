@@ -1,0 +1,4 @@
+# made by build.sh from example/quic_*.bgn
+internal/gen/*/*.gen.go
+internal/gen/*/*.ebm
+bin/

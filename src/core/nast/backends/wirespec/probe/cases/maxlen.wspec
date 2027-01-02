@@ -1,0 +1,3 @@
+module p.maxlen
+@endian big
+packet P { n: u32, @max_len(1048576) xs: [u16; n] }

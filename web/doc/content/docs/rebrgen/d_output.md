@@ -28,12 +28,12 @@ ebm2d --runtime-module frame -i other.ebm -o other.d
 
 生成した code は全部 `@safe`。format は `struct` (値) になる (`format Message` → `Message`)。名前は次のように変わる。
 
-- 予約語、型の property (`init` `sizeof` `min` `max` など)、生成した code が使う名前 (`decode` `decodeNext` `encode` `encodeTo` `main` など) と `bgn` `Bgn` で始まる名前は、後ろに `_` が付く (`body` → `body_`)。
+- 予約語、型の property (`init` `sizeof` `min` `max` など)、生成した code が使う名前 (`decode` `decodeNext` `decodeInto` `encode` `encodeTo` `main` など) と `bgn` `Bgn` で始まる名前は、後ろに `_` が付く (`body` → `body_`)。
 - `__` で始まる名前 (D が予約する) は前に `x` が付く (`__x` → `x__x`)。
 - 付けた後に他の名前と重なる時 (`encode` と `encode_` の両方がある時) は、生成の時に 2 つの名前と行を挙げた error になる (番号を付けて逃げない、ADR 0044)。
 - enum の member は `Kind.text` のまま。
 - ASCII でない名前は、D の識別子に使える文字ならそのまま使える。絵文字などは使えない (compile の error になる)。
-- `bgn` `Bgn` で始まる型と関数 (`BgnReader`、`bgnKeep` など) は runtime の物で、変わりうる。使うのは下の表の物と `bgnCopy` だけにする。
+- `bgn` `Bgn` で始まる型と関数 (`BgnReader`、`bgnKeep` など) は runtime の物 (中の物) で、変わりうる。`--runtime-module` で 2 つ目の file が使うので public だが、使うのは下の表の物と `bgnCopy` だけにする。`BgnReader` と `BgnWriter` を取る `decode` と `encode` は `private` (ADR 0079)。
 
 ## decode と encode
 
@@ -61,6 +61,7 @@ format Message:
 | `Message()` | 既定の値の struct |
 | `Message.decode(data, pos = 0)` | 値。`data` は `const(ubyte)[]`、`pos` は読み始める位置 |
 | `Message.decodeNext(data, pos)` | 値。`pos` (`ref size_t`) を次の値が始まる位置に進める |
+| `value.decodeInto(data, pos = 0)` | 今ある `value` へ読み、次の値が始まる位置 (`size_t`) を返す |
 | `value.encode()` | `ubyte[]` |
 | `value.encodeTo(buf)` | `buf` (`ref ubyte[]`) の後ろに書く |
 
@@ -182,5 +183,11 @@ auto copied = bgnCopy(m);   // m.body_ と copied.body_ は別の memory
 
 - `@nogc` と betterC は対象外 (失敗は GC の例外、配列は GC の slice)。C から使う時は ebm2c を使う。
 - 入力を写さずに指す形 (ADR 0082 の `--borrow-input`) はまだ無い。
-- decode の途中の状態は取り出せない。失敗した時、それまでに読めた field は返らない。
+- `decode` と `decodeNext` は、失敗した時、それまでに読めた field を返さない。`decodeInto` は、失敗した時、`value` に失敗より前に読めた field が入っている (残りは前の値のまま)。
 - 入力は byte の列 1 つ。stream から少しずつ読む口は無い (上の `feed` の形にする)。
+
+## 利用者が直す事 (ADR 0079 より前の生成物から)
+
+- `value.decode(reader)` と `value.encode(writer)` (`ref BgnReader` / `ref BgnWriter` を取る物) は `private` になり、別の module から呼べない。
+  今ある値へ読むのは `value.decodeInto(data, pos)` (次の位置を返す)、書くのは `encode()` か `encodeTo(buf)`。
+- `.bgn` の名前 `decodeInto` は、他の生成した名前と同じく `decodeInto_` になる。

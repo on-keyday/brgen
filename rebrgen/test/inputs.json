@@ -272,6 +272,38 @@
         "hex": true
     },
     {
+        "name": "non_ascii_names_small",
+        "binary": "$WORK_DIR/test/binary_data/non_ascii_names/small.dat",
+        "format_name": "データ",
+        "source": "$WORK_DIR/src/test/non_ascii_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "non_ascii_names_large",
+        "binary": "$WORK_DIR/test/binary_data/non_ascii_names/large.dat",
+        "format_name": "データ",
+        "source": "$WORK_DIR/src/test/non_ascii_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "non_ascii_names_santa",
+        "binary": "$WORK_DIR/test/binary_data/non_ascii_names/santa.dat",
+        "format_name": "🎅サンタΑa",
+        "source": "$WORK_DIR/src/test/non_ascii_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "non_ascii_names_santa_short",
+        "binary": "$WORK_DIR/test/binary_data/non_ascii_names/santa_short.dat",
+        "format_name": "🎅サンタΑa",
+        "source": "$WORK_DIR/src/test/non_ascii_names.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "wasm_src2json",
         "binary": "$WORK_DIR/test/binary_data/wasm_src2json.dat",
         "format_name": "WasmModule",
@@ -17568,6 +17600,70 @@
         "hex": true
     },
     {
+        "name": "failing_function_twice_ok",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/twice_ok.dat",
+        "format_name": "FailTwice",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_twice_swapped",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/twice_swapped.dat",
+        "format_name": "FailTwice",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_twice_same",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/twice_same.dat",
+        "format_name": "FailTwice",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_twice_first_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/twice_first_fails.dat",
+        "format_name": "FailTwice",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_twice_second_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/twice_second_fails.dat",
+        "format_name": "FailTwice",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_inner_ok",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/inner_ok.dat",
+        "format_name": "FailInner",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_inner_other",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/inner_other.dat",
+        "format_name": "FailInner",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_inner_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/inner_fails.dat",
+        "format_name": "FailInner",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "union_index_first",
         "binary": "$WORK_DIR/test/binary_data/union_index/first.dat",
         "format_name": "UnionIndex",
@@ -19374,6 +19470,38 @@
         "binary": "$WORK_DIR/test/binary_data/parameter_store/changed.dat",
         "format_name": "ParameterStore",
         "source": "$WORK_DIR/src/test/parameter_store.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "union_length_first",
+        "binary": "$WORK_DIR/test/binary_data/union_length/first.dat",
+        "format_name": "UnionLength",
+        "source": "$WORK_DIR/src/test/union_length.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_length_second",
+        "binary": "$WORK_DIR/test/binary_data/union_length/second.dat",
+        "format_name": "UnionLength",
+        "source": "$WORK_DIR/src/test/union_length.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_length_absent",
+        "binary": "$WORK_DIR/test/binary_data/union_length/absent.dat",
+        "format_name": "UnionLength",
+        "source": "$WORK_DIR/src/test/union_length.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "union_length_total",
+        "binary": "$WORK_DIR/test/binary_data/union_length/total.dat",
+        "format_name": "UnionLength",
+        "source": "$WORK_DIR/src/test/union_length.bgn",
         "failure_case": true,
         "hex": true
     }

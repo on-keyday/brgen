@@ -1,0 +1,3 @@
+module p.le_items
+@endian big
+packet P { xs: [u16le; 2], }

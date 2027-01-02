@@ -63,8 +63,15 @@ pub struct BrgenWholeStream<'w> {
 }
 
 fn brgen_out_of_input(offset: u64, length: Option<u64>, size: usize) -> Error {
+    let needed = offset.saturating_add(length.unwrap_or(0)).saturating_sub(size as u64);
     let length = length.map_or("the bytes".to_string(), |n| format!("{} bytes", n));
-    Error::DecodeError("subrange", brgen_mark_whole_input(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, format!("subrange out of the input: {} at offset {}, but the input has {}", length, offset, size))))
+    bgn_failure(BgnErrorKind::ShortInput, BgnFailure {
+        path: "",
+        what: format!("subrange out of the input: {} at offset {}, but the input has {}", length, offset, size).into(),
+        offset: None,
+        needed,
+        source: Some(brgen_mark_whole_input(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "input ends"))),
+    })
 }
 
 fn brgen_part_of_input(data: &[u8], offset: u64, length: Option<u64>) -> Result<&[u8], Error> {
@@ -96,7 +103,7 @@ impl<'w> BrgenWholeInput<'w> {
             },
             None => None,
         };
-        @FILL@.map_err(|e| Error::DecodeError("subrange", brgen_mark_whole_input(e)))?;
+        @FILL@.map_err(|e| brgen_whole_input_error(bgn_read_error("", e)))?;
         brgen_part_of_input(&stream.borrow().data, offset, length).map(|data| data.to_vec())
     }
 }

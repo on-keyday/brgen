@@ -494,8 +494,17 @@ DEFINE_VISITOR(entry_before) {
     config.failure_is_exception = true;
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(literal_text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
-        return CODELINE("error(\"", escape_bytes_as_hex(literal_text), "\")");
+        // ADR 0074: a table whose tostring is <path>: <what>
+        MAYBE(literal_text, error_text(ctx, ctx.error_report));
+        MAYBE(path, error_path(ctx, from_weak(ctx.error_report.related_field)));
+        auto what = path.empty() ? literal_text : literal_text.substr(path.size() + 2);
+        // a SHORT_INPUT can say how many bytes are missing
+        std::string needed;
+        if (const auto& arguments = ctx.error_report.arguments.container; ctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && !arguments.empty()) {
+            MAYBE(needed_str, ctx.visit(arguments[0]));
+            needed = needed_str.to_string();
+        }
+        return CODELINE(lua_fail(ctx, ctx.error_report.kind, path, lua_text(what), needed));
     };
 
     // IS_PRESENT: a getter gives a null value when the property is not there
@@ -512,7 +521,8 @@ DEFINE_VISITOR(entry_before) {
         CodeWriter w;
         if (ctx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
             w.writeln("if getmetatable(", field.to_writer(), ") ~= ", type.to_writer(), " then");
-            w.indent_writeln("error(\"the union field does not hold the member that is written\")");
+            MAYBE(path, union_error_path(ctx, ctx.init_check));
+            w.indent_writeln(lua_fail(ctx, ebm::ErrorKind::VALUE, path, lua_text(union_error_text)));
             w.writeln("end");
         }
         else {
@@ -609,7 +619,8 @@ end
         if (!fmt) return pass;
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         auto io_ = ctx.identifier(ctx.read_data.io_ref);
-        MAYBE(assign, lua_assign(ctx, ctx.read_data.target, std::format("(string.unpack(\"{}\", {}:read({})))", *fmt, io_, size_str.to_string())));
+        MAYBE(path, io_error_path(ctx, from_weak(ctx.read_data.field)));
+        MAYBE(assign, lua_assign(ctx, ctx.read_data.target, std::format("(string.unpack(\"{}\", {}:read({}, {})))", *fmt, io_, size_str.to_string(), lua_text(path))));
         CodeWriter w;
         w.write(assign);
         ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
@@ -624,16 +635,17 @@ end
     config.read_data_bytes_io_wrapper = [](Context_Statement_READ_DATA& ctx, BytesType /*cand*/, Result /*target*/, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.read_data.lowered_statement()) return pass;
+        MAYBE(path, io_error_path(ctx, from_weak(ctx.read_data.field)));
         CodeWriter w;
         if (auto dyn = ctx.read_data.size.ref(); dyn && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
-            MAYBE(assign, lua_assign(ctx, ctx.read_data.target, std::format("{0}:read({0}:remaining())", io_)));
+            MAYBE(assign, lua_assign(ctx, ctx.read_data.target, std::format("{0}:read({0}:remaining(), {1})", io_, lua_text(path))));
             w.write(assign);
             MAYBE(target, ctx.visit(ctx.read_data.target));
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, CODE("#", target.to_writer()));
             return w;
         }
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
-        MAYBE(assign, lua_assign(ctx, ctx.read_data.target, std::format("{}:read({})", io_, size_str.to_string())));
+        MAYBE(assign, lua_assign(ctx, ctx.read_data.target, std::format("{}:read({}, {})", io_, size_str.to_string(), lua_text(path))));
         w.write(assign);
         if (ctx.read_data.attribute.is_peek()) {
             w.writeln(io_, ".pos = ", io_, ".pos - (", size_str, ")");
@@ -706,11 +718,24 @@ end
             w.writeln("local bgn_whole_len = #bgn_whole.data - bgn_whole.pos");
             w.writeln("local bgn_sub_offset = ", offset.to_writer());
             w.writeln("local bgn_sub_len = ", length ? CODE(length->to_writer()) : CODE("bgn_whole_len - bgn_sub_offset"));
-            w.writeln("if bgn_sub_offset < 0 or bgn_sub_offset > bgn_whole_len or bgn_sub_len < 0 or bgn_sub_len > bgn_whole_len - bgn_sub_offset then");
-            w.writeln("    error(string.format(\"subrange out of the input: %d bytes at offset %d, but the input has %d\", bgn_sub_len, bgn_sub_offset, bgn_whole_len))");
+            MAYBE(path, range_error_path(ctx, ctx.sub_byte_range));
+            // the reader of the range is not there yet: the errors say where the whole input is
+            auto range_input = std::exchange(ctx.config().error_input, "bgn_whole");
+            w.writeln("if bgn_sub_offset < 0", length ? " or bgn_sub_len < 0" : "", " then");
+            w.indent_writeln(lua_fail(ctx, ebm::ErrorKind::INVALID, path, "string.format(\"the range is not in the input: offset %d, length %d\", bgn_sub_offset, bgn_sub_len)"));
             w.writeln("end");
+            if (length) {
+                w.writeln("if bgn_sub_offset > bgn_whole_len or bgn_sub_len > bgn_whole_len - bgn_sub_offset then");
+                w.indent_writeln(lua_fail(ctx, ebm::ErrorKind::SHORT_INPUT, path, "string.format(\"subrange out of the input: %d bytes at offset %d, but the input has %d\", bgn_sub_len, bgn_sub_offset, bgn_whole_len)", "bgn_sub_offset + bgn_sub_len - bgn_whole_len"));
+            }
+            else {
+                w.writeln("if bgn_sub_offset > bgn_whole_len then");
+                w.indent_writeln(lua_fail(ctx, ebm::ErrorKind::SHORT_INPUT, path, "string.format(\"subrange out of the input: the bytes at offset %d, but the input has %d\", bgn_sub_offset, bgn_whole_len)", "bgn_sub_offset - bgn_whole_len"));
+            }
+            w.writeln("end");
+            ctx.config().error_input = std::move(range_input);
             w.writeln("local bgn_sub_start = bgn_whole.pos + bgn_sub_offset");
-            w.writeln("local ", io_, " = _bgn.reader(string.sub(bgn_whole.data, bgn_sub_start + 1, bgn_sub_start + bgn_sub_len))");
+            w.writeln("local ", io_, " = _bgn.range(string.sub(bgn_whole.data, bgn_sub_start + 1, bgn_sub_start + bgn_sub_len), bgn_whole.base + bgn_sub_start, ", length ? "true" : "false", ")");
             w.writeln("local rs_start = runtime_state.offset");
             w.writeln("runtime_state.offset = bgn_sub_offset");
             w.write(do_io.to_writer());
@@ -719,11 +744,78 @@ end
         w.writeln("end");
         return w;
     };
+    // `x :T(input = data)`: the reader of the bytes ends where data ends, and more input helps only
+    // if data goes to the end of the input (ADR 0074)
+    config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result bytes, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+            std::string bounded = "true";
+            switch (range_end(ctx, ctx.sub_byte_range)) {
+                case RangeEnd::fixed:
+                    break;
+                case RangeEnd::end_of_parent:
+                    bounded = std::format("{}.bounded", ctx.identifier(ctx.sub_byte_range.parent_io_ref));
+                    break;
+                case RangeEnd::end_of_input:
+                    bounded = "false";
+                    break;
+            }
+            w.writeln("local ", io_, " = _bgn.range(", bytes.to_writer(), ", nil, ", bounded, ")");
+            w.write(do_io.to_writer());
+        }
+        else {
+            w.writeln("local ", io_, " = _bgn.writer()");
+            w.write(do_io.to_writer());
+            w.writeln(bytes.to_writer(), " = ", io_, ":result()");
+        }
+        return w;
+    };
+    // A range of the stream: as the spelling below writes it, with the reader of a range that
+    // goes to the end of its parent or of the input, where more input may help (ADR 0074)
+    config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length, Result do_io, bool track_offset) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        const bool input = ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT;
+        if (input) {
+            std::string_view take = ":take";
+            switch (range_end(ctx, ctx.sub_byte_range)) {
+                case RangeEnd::fixed:
+                    break;
+                case RangeEnd::end_of_parent:
+                    take = ":take_rest";
+                    break;
+                case RangeEnd::end_of_input:
+                    take = ":take_open";
+                    break;
+            }
+            MAYBE(path, range_error_path(ctx, ctx.sub_byte_range));
+            w.writeln("local ", io_, " = ", parent_io_, take, "(", length.to_writer(), ", ", lua_text(path), ")");
+        }
+        else {
+            w.writeln("local ", io_, " = _bgn.writer()");
+        }
+        if (track_offset) {
+            w.writeln("local _rs_start = runtime_state.offset");
+        }
+        w.write(do_io.to_writer());
+        if (track_offset) {
+            w.writeln("runtime_state.offset = _rs_start + (", length.to_writer(), ")");
+        }
+        if (!input) {
+            w.writeln("if ", io_, ".size ~= ", length.to_writer(), " then");
+            MAYBE(path, range_error_path(ctx, ctx.sub_byte_range));
+            w.indent_writeln(lua_fail(ctx, ebm::ErrorKind::VALUE, path, std::format("string.format(\"the range has %d bytes, but its length is %d\", {}.size, {})", io_, length.to_string())));
+            w.writeln("end");
+            w.writeln(parent_io_, ":write(", io_, ":result())");
+        }
+        return w;
+    };
     {
         ebmcodegen::util::SubByteRangeSpelling sp;
         sp.local_decl = "local ";
-        sp.reader_begin = "_bgn.reader(";
-        sp.read_method = ":read";
+        sp.reader_begin = "_bgn.range(";
+        sp.read_method = ":take";
         sp.writer_new = "_bgn.writer()";
         sp.rs_start = "_rs_start";
         sp.offset = "runtime_state.offset";
@@ -731,7 +823,7 @@ end
         sp.size = ".size";
         sp.not_equal = " ~= ";
         sp.check_end = " then";
-        sp.mismatch = "error(\"length mismatch\")";
+        sp.mismatch = "_bgn.fail(\"VALUE\", \"\", \"length mismatch\")";
         sp.check_close = "end";
         sp.write_method = ":write(";
         sp.bytes = ":result()";

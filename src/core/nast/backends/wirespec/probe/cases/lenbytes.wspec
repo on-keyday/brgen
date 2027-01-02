@@ -1,0 +1,3 @@
+module p.lenbytes
+@endian big
+packet P { n: u8, d: bytes[n], m: u16, e: bytes[m - 1] }

@@ -1,0 +1,3 @@
+module p.unicode
+@endian big
+packet P { 長さ: u8 }

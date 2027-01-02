@@ -17,50 +17,6 @@
 
 #include "../codegen.hpp"
 
-inline std::string to_camel_case(const std::string& s, bool upper_first) {
-    std::string result;
-    bool upper_next = upper_first;
-    for (char ch : s) {
-        if (ch == '_' || ch == '-') {
-            upper_next = true;
-        }
-        else {
-            if (upper_next) {
-                result += std::toupper(ch);
-                upper_next = false;
-            }
-            else {
-                result += ch;
-            }
-        }
-    }
-    return result;
-}
-
-inline bool is_full_upper(const std::string& s) {
-    for (char ch : s) {
-        if (std::isalpha(ch) && !std::isupper(ch)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// Go name of a declaration before collision handling.
-inline void go_base_name(std::string& name) {
-    if (name.contains(".") || is_full_upper(name)) {
-        return;
-    }
-    // ADR 0039: the compiler-synthesized RuntimeState companion parameter /
-    // wrapper local. lowerCamel keeps it unexported and avoids colliding
-    // with the `RuntimeState` struct type name.
-    if (name == "runtime_state") {
-        name = "runtimeState";
-        return;
-    }
-    name = to_camel_case(name, true);
-}
-
 // Go name of a user method (`fn` in a format). It is suffixed with `_` while it
 // equals a method ebm2go generates on the struct or the Go name of one of its
 // fields, as nast2go does; Go rejects both duplicates.

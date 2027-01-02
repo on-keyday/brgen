@@ -470,10 +470,52 @@
                 this.updateView();
             },
 
+            // The published page has results_index.json (script/split_unictest_results.py of
+            // rebrgen): every test without its output, which is in outputs/<n>.json.gz and is
+            // loaded when a cell is opened. The artifact of the CI has test_results.json only.
+            async fetchResults() {
+                const res = await fetch("results_index.json");
+                if (!res.ok) {
+                    const whole = await fetch("test_results.json");
+                    if (!whole.ok) throw new Error(`test_results.json: HTTP ${whole.status}`);
+                    return whole.json();
+                }
+                const { fields, interned, strings, rows, ...rest } = await res.json();
+                rest.results = rows.map(row => {
+                    const tc = {};
+                    fields.forEach((f, i) => { tc[f] = i < interned && row[i] !== null ? strings[row[i]] : row[i]; });
+                    return tc;
+                });
+                return rest;
+            },
+
+            outputChunks: new Map(),
+            loadChunk(n) {
+                if (!this.outputChunks.has(n)) {
+                    const load = async () => {
+                        const res = await fetch(`outputs/${n}.json.gz`);
+                        if (!res.ok) throw new Error(`outputs/${n}.json.gz: HTTP ${res.status}`);
+                        return new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).json();
+                    };
+                    const chunk = load();
+                    chunk.catch(() => this.outputChunks.delete(n)); // tried again the next time
+                    this.outputChunks.set(n, chunk);
+                }
+                return this.outputChunks.get(n);
+            },
+
+            // [stdout, stderr] of a test
+            async outputOf(tc) {
+                if (tc.output === undefined) return [tc.output_stdout, tc.output_stderr]; // test_results.json
+                if (tc.output === null) return ['', ''];
+                const [chunk, at] = tc.output;
+                return (await this.loadChunk(chunk))[at];
+            },
+
             async mayLoadTestData() {
                 try {
                     this.state.dataLoading = true;
-                    const json = await fetch("test_results.json").then(res => res.json());
+                    const json = await this.fetchResults();
                     if (json.results && Array.isArray(json.results)) {
                         this.state.testData = json;
                         this.updateView();
@@ -484,8 +526,8 @@
                         this.updateView();
                     }
                 } catch (err) {
-                    console.error("Failed to parse embedded test data:", err);
-                    this.state.error = "Failed to load embedded test data.";
+                    console.error("Failed to load the test results:", err);
+                    this.state.error = `Failed to load the test results: ${err.message}`;
                     this.updateView();
                 } finally {
                     this.state.dataLoading = false;
@@ -543,10 +585,9 @@
                         return;
                     }
 
-                    const cell = e.target.closest('[data-cell-data]');
+                    const cell = e.target.closest('[data-cell]');
                     if (cell) {
-                        const rawData = decodeURIComponent(cell.getAttribute('data-cell-data'));
-                        this.state.selectedTestCases = JSON.parse(rawData);
+                        this.state.selectedTestCases = this.cells[Number(cell.dataset.cell)];
                         this.openModal();
                         return;
                     }
@@ -807,11 +848,22 @@
                 theadHtml += `</tr>`;
                 this.el.matrixThead.innerHTML = theadHtml;
 
-                let tbodyHtml = '';
+                this.cells = [];
+                this.rowObserver?.disconnect();
                 if (filteredRows.length === 0) {
-                    tbodyHtml = `<tr><td colspan="${columns.length + 1}" class="empty-matrix-msg">No cases match the filters.</td></tr>`;
-                } else {
-                    filteredRows.forEach(row => {
+                    this.el.matrixTbody.innerHTML = `<tr><td colspan="${columns.length + 1}" class="empty-matrix-msg">No cases match the filters.</td></tr>`;
+                    return;
+                }
+                this.el.matrixTbody.innerHTML = '';
+                this.appendMatrixRows(columns, filteredRows, 0);
+            },
+
+            // 100 rows, and the next ones when the last of them comes near
+            appendMatrixRows(columns, rows, from) {
+                const to = Math.min(from + 100, rows.length);
+                let tbodyHtml = '';
+                {
+                    rows.slice(from, to).forEach(row => {
                         tbodyHtml += `<tr>
                             <td class="matrix-td-rowname">${this.escapeHTML(row.inputName)}</td>`;
                         
@@ -822,9 +874,9 @@
                             if (results && results.length > 0) {
                                 const allSuccess = results.every(tc => tc.success);
                                 const title = allSuccess ? 'All Passed' : 'Failures Detected';
-                                const dataAttr = encodeURIComponent(JSON.stringify(results));
+                                const cell = this.cells.push(results) - 1;
                                 
-                                tbodyHtml += `<div data-cell-data="${dataAttr}" class="cell-content" title="${title}">`;
+                                tbodyHtml += `<div data-cell="${cell}" class="cell-content" title="${title}">`;
                                 
                                 if (allSuccess) {
                                     tbodyHtml += `<svg class="icon-success" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path></svg>`;
@@ -848,7 +900,16 @@
                         tbodyHtml += `</tr>`;
                     });
                 }
-                this.el.matrixTbody.innerHTML = tbodyHtml;
+                this.el.matrixTbody.insertAdjacentHTML('beforeend', tbodyHtml);
+                if (to < rows.length) {
+                    this.rowObserver = new IntersectionObserver((entries, observer) => {
+                        if (entries.some(e => e.isIntersecting)) {
+                            observer.disconnect();
+                            this.appendMatrixRows(columns, rows, to);
+                        }
+                    }, { rootMargin: '600px' });
+                    this.rowObserver.observe(this.el.matrixTbody.lastElementChild);
+                }
             },
 
             openModal() {
@@ -893,17 +954,29 @@
                         <div class="tc-output">
                             <div class="tc-output-label">Standard Error (stderr)</div>
                             <div class="tc-output-box">
-                                <pre class="tc-output-pre custom-scrollbar tc-output-stderr">${this.escapeHTML(tc.output_stderr || '(No standard error)')}</pre>
+                                <pre class="tc-output-pre custom-scrollbar tc-output-stderr">Loading...</pre>
                             </div>
                         </div>
                         <div class="tc-output">
                             <div class="tc-output-label">Standard Output (stdout)</div>
                             <div class="tc-output-box">
-                                <pre class="tc-output-pre custom-scrollbar tc-output-stdout">${this.escapeHTML(tc.output_stdout || '(No standard output)')}</pre>
+                                <pre class="tc-output-pre custom-scrollbar tc-output-stdout">Loading...</pre>
                             </div>
                         </div>
                     </div>
                 `).join('');
+                const blocks = this.el.modalBody.querySelectorAll('.tc-block');
+                testCases.forEach(async (tc, i) => {
+                    const out = blocks[i].querySelector('.tc-output-stdout');
+                    const err = blocks[i].querySelector('.tc-output-stderr');
+                    try {
+                        const [stdout, stderr] = await this.outputOf(tc);
+                        out.textContent = stdout || '(No standard output)';
+                        err.textContent = stderr || '(No standard error)';
+                    } catch (e) {
+                        out.textContent = err.textContent = `Failed to load the output: ${e.message}`;
+                    }
+                });
 
                 this.el.modalOverlay.classList.remove('hidden');
                 // Force reflow

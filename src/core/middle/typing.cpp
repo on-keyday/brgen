@@ -1440,12 +1440,16 @@ namespace brgen::middle {
             idx->constant_level = decide_constant_level(idx->expr->constant_level, idx->index->constant_level);
         }
 
+        void typing_array_length(ast::MemberAccess* selector, ast::ConstantLevel level) {
+            selector->member->usage = ast::IdentUsage::reference_builtin_fn;
+            selector->expr_type = std::make_shared<ast::IntType>(selector->loc, 64, ast::Endian::unspec, false);
+            selector->constant_level = level;
+        }
+
         void typing_builtin_member_access(ast::MemberAccess* selector) {
             if (auto arr = ast::as<ast::ArrayType>(selector->target->expr_type)) {
                 if (selector->member->ident == "length") {
-                    selector->member->usage = ast::IdentUsage::reference_builtin_fn;
-                    selector->expr_type = std::make_shared<ast::IntType>(selector->loc, 64, ast::Endian::unspec, false);
-                    selector->constant_level = arr->length_value ? ast::ConstantLevel::constant : ast::ConstantLevel::immutable_variable;
+                    typing_array_length(selector, arr->length_value ? ast::ConstantLevel::constant : ast::ConstantLevel::immutable_variable);
                     return;  // length is a builtin function of array
                 }
                 error(selector->member->loc, "member ", selector->member->ident, " is not usable for array; use `.length` instead")
@@ -1494,6 +1498,11 @@ namespace brgen::middle {
                 // from the target's expr_type for downstream passes.
                 typing_union_type(union_.get());
                 auto common = union_->common_type;
+                if (ast::as<ast::ArrayType>(common) && selector->member->ident == "length") {
+                    // not a constant, even of a fixed length: the field may not be there
+                    typing_array_length(selector, ast::ConstantLevel::immutable_variable);
+                    return;
+                }
                 if (!common || !lookup_struct(common)) {
                     error(selector->target->loc,
                           "member access through union type is only supported when its present candidates share a common struct type")

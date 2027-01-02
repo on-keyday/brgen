@@ -1,0 +1,268 @@
+# What nast2wirespec refuses (ADR 0080), read by test/declarative_refused_test.py, which takes each format
+# as the root.
+#   `# ! text`  the format is refused at this line with this text (`# !v text`: at the next line)
+#   `# = text`  the format is written, and the .wspec has this line
+# A format with neither has to be written too.
+input.endian = config.endian.big
+
+state Shared:
+    wide :u8
+shared :Shared
+
+enum Kind:
+    :u8
+    one = 1
+    two = 2
+
+format Pair:
+    x :u8
+    y :u8
+
+format Rest:
+    items :[..]u8
+
+# ---- written ----
+
+# wirespec 0.4.2 reads the elements of [u16le; n] as big endian: each is a packet.
+format LittleItems: # = items: [U16Le; n],
+    n :u8
+    items :[n]ul16
+
+# It joins two groups of bits side by side into one.
+format TwoGroups: # = sep: bytes[0],  # keeps the next group of bits apart
+    a :u4
+    b :u4
+    c :u4
+    d :u12
+
+# It reads a group of 24 bits as 4 bytes.
+format Group24: # = let a: u8 = a_word >> 20,
+    a :u4
+    b :u20
+
+# u4 * 4 is calculated in 8 bits, as in nast2go and nast2ts.
+format Narrow: # = data: bytes[length: (n * 4) - 4],
+    n :u4
+    x :u4
+    data :[u8(n * 4) - 4]u8
+
+format NotNarrow: # = require c == ((a + b) & 0xf) ^ 0xf,
+    a :u4
+    b :u4
+    c :u8
+    c == !(a + b)
+
+# The length is a fixed one, and the range has to be the same.
+format FixedInRange: # = require n == 4,
+    n :u8
+    data :[4]u8(input = input.subrange(n))
+
+format ValueInRange: # = require n == 2,
+    n :u8
+    v :u16(input = input.subrange(n))
+
+format RestInRange: # = v_items: bytes[length: n],  # v.items in the .bgn
+    n :u8
+    v :Rest(input = input.subrange(n))
+    after :u8
+
+format FormatInRange: # = v_data: bytes[length: n - 1],  # v.data in the .bgn
+    n :u8
+    v :Headed(input = input.subrange(n))
+    after :u8
+
+format Headed:
+    head :u8
+    data :[..]u8
+
+format Arms: # = value_2: if kind == 2 { u16be },  # value in the .bgn
+    kind :u8
+    match kind:
+        1 => value :u8
+        2 => value :u16
+
+format ArmBytes: # = data: bytes[length: (kind == 1) * n],
+    kind :u8
+    n :u8
+    if kind == 1:
+        data :[n]u8
+
+format BitsOverArms: # = let value_0: u8 = (prefix == 0) * (prefix_word & 0x3f),  # value in the .bgn
+    prefix :u2
+    match prefix:
+        0 => value :u6
+        1 => value :u14
+        2 => value :u30
+        3 => value :u62
+
+format Names: # = int_: u8,  # int in the .bgn
+    int :u8
+
+format Magic: # = require magic == 0x50c70304,
+    magic :"P\xc7\x03\x04"
+
+format MemberOfField: # = h_x: u8,  # h.x in the .bgn
+    h :Pair
+    data :[h.x]u8
+
+format EnumMembers: # = require kind == 1,
+    kind :Kind
+    kind == Kind.one
+
+format Called: # = data: bytes[length: n / 2],
+    n :u8
+    fn half() -> u8:
+        return n / 2
+    data :[half()]u8
+
+# wirespec cuts the count of an array to 32 bits.
+format LongCount: # = require n <= 256,  # --max-len of nast2wirespec
+    n :u64
+    items :[n]u16
+
+# ---- refused ----
+
+format OwnDecode:
+    v :u32
+    fn decode(): # ! format OwnDecode has its own fn decode, and a .wspec cannot run statements
+        v = u32(input.get(u8))
+    fn encode():
+        output.put(u8(v))
+
+format RestThenField:
+    data :[..]u8 # ! an array without a length, followed by something else: a .wspec cannot leave bytes for what follows
+    after :[]u8
+
+format RangeThenField:
+    n :u8
+    v :[..]Counted(input = input.subrange(n)) # ! something follows this in the same packet, and a range or the rest of the input has to be the last field of a .wspec
+    after :u8
+
+format Counted:
+    n :u8
+    data :[n]u8
+
+format Assigns:
+    n :u8
+    shared.wide = n # ! an assignment in a format: a .wspec has no state
+
+format ReadsState:
+    shared.wide == 1 # ! state variable shared: a .wspec has no state
+    n :u8
+
+format SetsEndian:
+    n :u8
+    input.endian = n == 1 ? config.endian.big : config.endian.little
+    v :u16 # ! the byte order is decided at run time, and the byte order of a .wspec is fixed
+
+format NativeEndian:
+    input.endian = config.endian.native
+    v :u16 # ! the byte order of the machine (config.endian.native) cannot be written in a .wspec
+
+format Float:
+    v :f32 # ! a floating point value: a .wspec has no type for it
+
+format Floats:
+    v :[2]f32 # ! a floating point value: a .wspec has no type for it
+
+format Recursive:
+    n :u8
+    if n == 1:
+        next :Recursive # ! format Recursive is a part of itself, and the C of wirespec 0.4.2 cannot hold it
+
+format FromBytes:
+    data :[2]u8
+    v :u16(input = data) # ! a field that is read from the bytes of another field: a .wspec reads only the input
+
+fn flip(x :u8) -> u8:
+    return x ^ 1
+
+format Mapped:
+    n :u8
+    v :[2]u8(input = input.map(flip)) # ! input.map: a .wspec cannot change the bytes that it reads
+
+format Aligned:
+    n :u8
+    v :u8(input.align = 32) # ! input.align: a .wspec cannot see the position
+
+format AtPosition:
+    n :u8
+    v :Pair(input = input.subrange(2, 4)) # ! input.subrange with a position: a .wspec reads forward only
+
+format Position:
+    n :u8
+    input.offset == 1 # ! input.offset: an expression of a .wspec cannot see the position
+
+format Loops:
+    n :[4]u8
+    fn sum() -> u8:
+        for i in 4: # ! fn sum has a loop, and an expression of a .wspec cannot repeat
+            if n[i] == 1:
+                return 1
+        return 0
+    sum() == 1
+
+format Changes:
+    n :u8
+    fn twice() -> u8:
+        s := n # ! fn twice assigns to a variable, and a value of a .wspec cannot change
+        s += n
+        return s
+    twice() == 4
+
+format OddItems:
+    v :[2]u4 # ! an array of elements of 4 bits: the elements of a .wspec are whole bytes
+
+format WideItems:
+    v :[2]u40 # ! an array of integers of 40 bits: a .wspec has no type for it
+
+format HalfByte:
+    a :u4
+    v :[2]u8 # ! an array starts in the middle of a byte
+
+format ArmsEndApart:
+    a :u4
+    if a == 1: # ! the arms of this branch end at different places in a byte
+        b :u4
+    c :u4
+    if a != 1:
+        d :u4
+
+format OpenLength:
+    data :[..]u8
+    data.length == 2 # ! the length of an array that goes on to the end of the input: an expression of a .wspec cannot see it
+
+format ItemMember:
+    items :[2]Pair
+    items[1].x == 1 # ! a field of an element of an array: the C of wirespec 0.4.2 loses the element
+
+format ItemsOfLengths:
+    n :u8
+    v :[2][n]u8 # ! an array of arrays whose length is not a constant: an element of a .wspec cannot see the fields outside of it
+
+format SameBytes:
+    a :[4]u8
+    b :[4]u8
+    a == b # ! two arrays of bytes compared with each other: a .wspec cannot repeat a comparison
+
+format RangeOfCounted:
+    n :u8
+    v :[2]Counted(input = input.subrange(n)) # ! an array with a length, read from a range of another length
+
+format BothBitOrders: # ! groups of bits in both bit orders: the bit order of a .wspec is one for the whole file
+    a :u4
+    b :u12
+    input.endian = config.endian.little
+    input.bit_order = config.bit_order.lsb
+    c :u4
+    d :u12
+
+format OverBitOrders:
+    input.bit_order = config.bit_order.lsb
+    a :u4
+    b :u12 # ! a value over a byte boundary whose bit order and byte order differ
+
+format SignedOverflow:
+    a :i32
+    b :i32
+    a + b == 1 # ! signed arithmetic whose value may not fit in its type is not supported by nast2wirespec

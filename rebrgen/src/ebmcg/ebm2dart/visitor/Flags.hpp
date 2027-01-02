@@ -24,4 +24,5 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 FILE_EXTENSIONS(".dart");
-DEFINE_BOOL_FLAG(no_runtime, false, "no-runtime", "Do not write the runtime (BgnReader, BgnWriter, Bgn): for a second file that imports the first one");
+DEFINE_BOOL_FLAG(no_runtime, false, "no-runtime", "Do not write BgnException and BgnErrorKind, for a file to which you add the import of another one that has them (--runtime-import writes it)");
+DEFINE_STRING_FLAG(runtime_import, "", "runtime-import", "The URI of a generated file that has BgnException and BgnErrorKind: this one imports them from it", "URI");

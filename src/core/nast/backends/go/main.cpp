@@ -4145,8 +4145,9 @@ namespace {
             return "Default";
         }
         auto& s = arm.label;
-        auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
-        if (std::ranges::all_of(s, word)) {
+        // ASCII でない字も語の字 (camel が u<16 進> にする): 捨てると 小 と 大 が同じ名前になる
+        auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<unsigned char>(c) >= 0x80; };
+        if (std::ranges::all_of(s, [&](char c) { return word(c) && static_cast<unsigned char>(c) < 0x80; })) {
             return s == "Default" || s == "Variant" || s == "Arm" ? s + "_" : s;
         }
         static constexpr std::pair<std::string_view, std::string_view> marks[] = {

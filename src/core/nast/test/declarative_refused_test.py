@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""nast2kaitai が、.ksy に書けない形を場所つきの理由で断ることと、入口の format の選び方。
+"""宣言を書くバックエンド (nast2kaitai、nast2wirespec) が、書けない形を場所つきの理由で断ることと、入口の format の選び方。
 
-使い方: kaitai_refused_test.py <nast2kaitai> <testdata/kaitai/refused.bgn>
+使い方: declarative_refused_test.py <nast2kaitai> <testdata/kaitai/refused.bgn>
+        declarative_refused_test.py <nast2wirespec> <testdata/wirespec/refused.bgn>
 
-refused.bgn の format を 1 つずつ入口にする。`# ! 文言` はその行 (`# !v` は次の行) で断る文、`# = 文言` は .ksy に出る行。
+refused.bgn の format を 1 つずつ入口にする。`# ! 文言` はその行 (`# !v` は次の行) で断る文、`# = 文言` は出力に出る行。
 """
+import pathlib
 import re
 import subprocess
 import sys
@@ -14,15 +16,16 @@ ENDIAN = "input.endian = config.endian.big\n"
 PART = ENDIAN + "format Part:\n    a :u8\nformat Whole:\n    p :Part\n"
 # (名前, 入力, 引数, .ksy に出る文か、断る文)
 ROOTS = [
-    ("the last format", PART, [], True, "It reads format Whole (the last format of the file)."),
-    ("--root", PART, ["--root", "Part"], True, "It reads format Part (chosen by --root)."),
-    ("config.kaitai.root", 'config.kaitai.root("Part")\n' + PART, [], True, "It reads format Part (chosen by config.kaitai.root)."),
-    ("--root goes first", 'config.kaitai.root("Part")\n' + PART, ["--root", "Whole"], True, "It reads format Whole (chosen by --root)."),
-    ("formats left out", PART, ["--root", "Part"], True, "Formats that it does not use, and that are not here: Whole"),
+    ("the last format", PART, [], True, "reads format Whole (the last format of the file)."),
+    ("--root", PART, ["--root", "Part"], True, "reads format Part (chosen by --root)."),
+    ("config.LANG.root", 'config.LANG.root("Part")\n' + PART, [], True, "reads format Part (chosen by config.LANG.root)."),
+    ("--root goes first", 'config.LANG.root("Part")\n' + PART, ["--root", "Whole"], True, "reads format Whole (chosen by --root)."),
+    ("formats left out", PART, ["--root", "Part"], True, "not LEFT here: Whole"),
     ("no such format", PART, ["--root", "Nothing"], False, "--root: there is no format Nothing (leave root empty to read the default format)"),
     ("the last one is a part", ENDIAN + "format Whole:\n    p :Part\nformat Part:\n    a :u8\n", [], False,
-     "Part, the last format of the file, is a part of Whole; choose the format to read with --root or config.kaitai.root"),
+     "Part, the last format of the file, is a part of Whole; choose the format to read with --root or config.LANG.root"),
 ]
+LEFT = {"kaitai": "Formats that it does not use, and that are not here: Whole", "wirespec": "Formats that have no packet of their own here: Whole"}
 
 
 def run(tool, source, args):
@@ -32,6 +35,7 @@ def run(tool, source, args):
 
 def main():
     tool, source = sys.argv[1:3]
+    lang = re.search(r"nast2(\w+)", pathlib.Path(tool).name)[1]
     failures = []
     formats = {}  # 名前 -> [(種類, 行, 文言)]
     with open(source, encoding="utf-8") as f:
@@ -56,8 +60,9 @@ def main():
         lines = [line.strip().removeprefix("- ") for line in out.split("\n")]
         for _, _, text in marks:
             if text not in lines:
-                failures.append(f"{name}: no line `{text}` in the .ksy")
+                failures.append(f"{name}: no line `{text}` in the output")
     for name, text, args, written, want in ROOTS:
+        text, want = text.replace("LANG", lang), want.replace("LANG", lang).replace("not LEFT here: Whole", LEFT[lang])
         with tempfile.NamedTemporaryFile("w", suffix=".bgn", encoding="utf-8") as f:
             f.write(text)
             f.flush()

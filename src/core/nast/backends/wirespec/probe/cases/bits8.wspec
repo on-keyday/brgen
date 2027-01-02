@@ -1,0 +1,3 @@
+module p.bits8
+@endian big
+packet P { a: bits[3], b: bits[5], z: u8 }

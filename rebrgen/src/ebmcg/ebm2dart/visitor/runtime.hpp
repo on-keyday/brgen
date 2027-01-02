@@ -4,11 +4,8 @@
 
 namespace CODEGEN_NAMESPACE {
 
-    // What every generated file has before its formats (--no-runtime leaves it out, for a second
-    // file that imports the first one). An integer is an int of 64 bits: a u64 is its bits (2^63
-    // and above are negative). An int of JavaScript (dart2js) is not one of 64 bits: decode and
-    // encode throw an UnsupportedError there.
-    constexpr std::string_view dart_runtime = R"DART(/// What went wrong in a decode or an encode. A program tells failures apart by [BgnException.kind].
+    // The error of every generated file (--no-runtime and --runtime-import leave it out)
+    constexpr std::string_view dart_error = R"DART(/// What went wrong in a decode or an encode. A program tells failures apart by [BgnException.kind].
 enum BgnErrorKind {
   /// not known
   unspecified,
@@ -26,50 +23,66 @@ enum BgnErrorKind {
 
 /// A failure of a decode or an encode. The text can change; [kind] does not.
 class BgnException implements Exception {
-  BgnErrorKind _kind;
+  final BgnErrorKind kind;
+
   /// The field, as "Message.body", or the format or the function. '' if it is not known.
   final String path;
+
+  /// Of a decode: where the read that failed starts, from the first byte of the input (also with an offset to
+  /// decode). For a check, where the last read before it starts. -1 if it is not known, and always -1 for an encode.
+  final int offset;
+
+  /// Of a shortInput: with fewer bytes more than this the decode cannot get past the field. 0 if it is not known.
+  final int needed;
   final String _what;
+
+  BgnException(String message, {this.kind = BgnErrorKind.unspecified, this.path = '', this.offset = -1, this.needed = 0}) : _what = message;
+
+  /// "<path>: <what> (at offset N)"
+  String get message {
+    final text = path.isEmpty ? _what : '$path: $_what';
+    return offset < 0 ? text : '$text (at offset $offset)';
+  }
+
+  @override
+  String toString() => 'BgnException: $message';
+}
+)DART";
+
+    // What every generated file has for itself: a name with _ is seen in its library only. An integer is an
+    // int of 64 bits: a u64 is its bits (2^63 and above are negative). An int of JavaScript (dart2js) is not
+    // one of 64 bits: decode and encode throw an UnsupportedError there.
+    constexpr std::string_view dart_runtime = R"DART(// The error that the code of this file throws: it learns its place on its way out of a decode. Each of the
+// methods below changes it and returns it, and it is thrown again with rethrow.
+class _BgnFailure extends BgnException {
+  BgnErrorKind _kind;
   int _offset = -1;
   int _needed = 0;
   int _left = -1;
   bool _placed = false;
   bool _ofWholeInput = false;
 
-  BgnException(String message) : this.of(BgnErrorKind.unspecified, '', message);
+  _BgnFailure(this._kind, String path, String what) : super(what, path: path);
 
-  /// For the generated code
-  BgnException.of(this._kind, this.path, this._what);
-
-  BgnErrorKind get kind => _kind;
-
-  /// Of a decode: where the read that failed starts, from the first byte of the input (also with an offset to
-  /// decode). For a check, where the last read before it starts. -1 if it is not known, and always -1 for an encode.
-  int get offset => _offset;
-
-  /// Of a shortInput: with fewer bytes more than this the decode cannot get past the field. 0 if it is not known.
-  int get needed => _needed;
-
-  /// "<path>: <what> (at offset N)"
-  String get message {
-    final text = path.isEmpty ? _what : '$path: $_what';
-    return _offset < 0 ? text : '$text (at offset $_offset)';
-  }
+  // of a helper, which does not know the field
+  _BgnFailure.of(String what) : this(BgnErrorKind.unspecified, '', what);
 
   @override
-  String toString() => 'BgnException: $message';
+  BgnErrorKind get kind => _kind;
+  @override
+  int get offset => _offset;
+  @override
+  int get needed => _needed;
 
-  // For the generated code. Each changes this error and returns it, which is thrown again with rethrow.
-
-  /// the input ends: missing more bytes are needed where left bytes are left
-  BgnException missing(int missing, int left) {
+  // the input ends: missing more bytes are needed where left bytes are left
+  _BgnFailure missing(int missing, int left) {
     _needed = missing;
     _left = left;
     return this;
   }
 
-  /// r is the innermost reader that the error passes: only it knows the place
-  BgnException placedIn(BgnReader r) {
+  // r is the innermost reader that the error passes: only it knows the place
+  _BgnFailure placedIn(_BgnReader r) {
     if (_placed) {
       return this;
     }
@@ -80,8 +93,8 @@ class BgnException implements Exception {
     return this;
   }
 
-  /// the bytes of a range of a known length are there: an end inside it is wrong data
-  BgnException inRange(BgnReader r) {
+  // the bytes of a range of a known length are there: an end inside it is wrong data
+  _BgnFailure inRange(_BgnReader r) {
     placedIn(r);
     if (_kind == BgnErrorKind.shortInput && !_ofWholeInput) {
       _kind = BgnErrorKind.invalid;
@@ -90,15 +103,15 @@ class BgnException implements Exception {
     return this;
   }
 
-  /// a range that is read at an offset of the whole input ends with it, also inside of another range
-  BgnException inWholeInput(BgnReader r) {
+  // a range that is read at an offset of the whole input ends with it, also inside of another range
+  _BgnFailure inWholeInput(_BgnReader r) {
     placedIn(r);
     _ofWholeInput = true;
     return this;
   }
 
-  /// an encode has no input that could be wrong or go on
-  BgnException inEncode() {
+  // an encode has no input that could be wrong or go on
+  _BgnFailure inEncode() {
     _placed = true;
     if (_kind == BgnErrorKind.invalid || _kind == BgnErrorKind.shortInput) {
       _kind = BgnErrorKind.value;
@@ -108,24 +121,24 @@ class BgnException implements Exception {
   }
 }
 
-class BgnReader {
+class _BgnReader {
   final Uint8List data;
   int pos;
-  /// For the generated code: where data[0] is in the input of the outermost decode, or -1
+  // where data[0] is in the input of the outermost decode, or -1
   final int base;
-  /// For the generated code: where the last read starts in data
+  // where the last read starts in data
   int last;
 
-  BgnReader(this.data, [this.pos = 0])
+  _BgnReader(this.data, [this.pos = 0])
       : base = 0,
         last = pos {
     if (pos < 0 || pos > data.length) {
-      throw BgnException('the offset $pos is not in the data');
+      throw _BgnFailure.of('the offset $pos is not in the data');
     }
   }
 
-  /// For the generated code: bytes that are at base in the input of the outermost decode (-1: not known)
-  BgnReader.sub(this.data, this.base)
+  // bytes that are at base in the input of the outermost decode (-1: not known)
+  _BgnReader.sub(this.data, this.base)
       : pos = 0,
         last = 0;
 
@@ -142,45 +155,45 @@ class BgnReader {
     return Uint8List.fromList(s);
   }
 
-  BgnException _failedRead(int n, int rest, String path, String who) {
+  _BgnFailure _failedRead(int n, int rest, String path, String who) {
     if (n < 0) {
-      return BgnException.of(BgnErrorKind.invalid, path, 'length out of range: $n').placedIn(this);
+      return _BgnFailure(BgnErrorKind.invalid, path, 'length out of range: $n').placedIn(this);
     }
     final bytes = '$n ${n == 1 ? 'byte' : 'bytes'}';
-    return BgnException.of(BgnErrorKind.shortInput, path, 'input ends: ${who.isEmpty ? '$bytes needed, ' : '$who$bytes, '}$rest left')
+    return _BgnFailure(BgnErrorKind.shortInput, path, 'input ends: ${who.isEmpty ? '$bytes needed, ' : '$who$bytes, '}$rest left')
         .missing(n - rest, rest)
         .placedIn(this);
   }
 
-  /// For the generated code: the reader that is the next n bytes of this one
-  BgnReader range(int n, String path) {
+  // the reader that is the next n bytes of this one
+  _BgnReader range(int n, String path) {
     last = pos;
     final rest = data.length - pos;
     if (n < 0 || n > rest) {
       throw _failedRead(n, rest, path, 'the range needs ');
     }
-    final r = BgnReader.sub(Uint8List.sublistView(data, pos, pos + n), base < 0 ? -1 : base + pos);
+    final r = _BgnReader.sub(Uint8List.sublistView(data, pos, pos + n), base < 0 ? -1 : base + pos);
     pos += n;
     return r;
   }
 
-  /// For the generated code: where the last read starts in the input of the outermost decode, or -1
+  // where the last read starts in the input of the outermost decode, or -1
   int at() => base < 0 ? -1 : base + last;
 
-  /// For the generated code: the input from here on, for the ranges at an offset of it
-  BgnReader whole() => BgnReader.sub(data, base)
+  // the input from here on, for the ranges at an offset of it
+  _BgnReader whole() => _BgnReader.sub(data, base)
     ..pos = pos
     ..last = pos;
 
-  /// For the generated code: the reader that is n bytes at the offset start of this one, which is the whole
-  /// input; n null: all from there
-  BgnReader rangeAt(int start, int? n, String path) {
+  // the reader that is n bytes at the offset start of this one, which is the whole
+  // input; n null: all from there
+  _BgnReader rangeAt(int start, int? n, String path) {
     final size = data.length - pos;
     if (start >= 0 && start <= size) {
       last = pos + start;
       final len = n ?? size - start;
       if (len >= 0 && len <= size - start) {
-        return BgnReader.sub(Uint8List.sublistView(data, last, last + len), base < 0 ? -1 : base + last);
+        return _BgnReader.sub(Uint8List.sublistView(data, last, last + len), base < 0 ? -1 : base + last);
       }
     } else {
       last = pos;
@@ -188,9 +201,9 @@ class BgnReader {
     final what = 'subrange out of the input: ${n ?? 'all'} bytes at offset $start, but the input has $size';
     final end = start + (n ?? 0);
     if (start < 0 || (n ?? 0) < 0 || end < 0) {
-      throw BgnException.of(BgnErrorKind.invalid, path, what).placedIn(this);
+      throw _BgnFailure(BgnErrorKind.invalid, path, what).placedIn(this);
     }
-    throw BgnException.of(BgnErrorKind.shortInput, path, what).missing(end - size, size - (last - pos)).inWholeInput(this);
+    throw _BgnFailure(BgnErrorKind.shortInput, path, what).missing(end - size, size - (last - pos)).inWholeInput(this);
   }
 
   // An unsigned integer of n bytes (1 to 8): one of 8 bytes is its bits
@@ -214,11 +227,11 @@ class BgnReader {
 
   double float(int n, bool le, [String path = '']) {
     final bits = uint(n, le, path);
-    return n == 4 ? Bgn.f32(bits) : Bgn.f64(bits);
+    return n == 4 ? _Bgn.f32(bits) : _Bgn.f64(bits);
   }
 }
 
-class BgnWriter {
+class _BgnWriter {
   Uint8List _buf = Uint8List(64);
   int _len = 0;
 
@@ -251,11 +264,11 @@ class BgnWriter {
   }
 
   void float(double v, int n, bool le) {
-    uint(n == 4 ? Bgn.f32bits(v) : Bgn.f64bits(v), n, le);
+    uint(n == 4 ? _Bgn.f32bits(v) : _Bgn.f64bits(v), n, le);
   }
 }
 
-abstract final class Bgn {
+abstract final class _Bgn {
   // An int of 64 bits: not on JavaScript (dart2js), where an int is a double, 1 is 1.0, and the
   // bits above 32 are lost
   static final bool int64 = !identical(1, 1.0);
@@ -268,7 +281,7 @@ abstract final class Bgn {
 
   static int index(int size, int i) {
     if (i < 0 || i >= size) {
-      throw BgnException('index $i is out of range: the length is $size');
+      throw _BgnFailure.of('index $i is out of range: the length is $size');
     }
     return i;
   }
@@ -282,7 +295,7 @@ abstract final class Bgn {
 
   static Uint8List head(Uint8List a, int n) {
     if (n < 0 || n > a.length) {
-      throw BgnException('need $n bytes but the length is ${a.length}');
+      throw _BgnFailure.of('need $n bytes but the length is ${a.length}');
     }
     return Uint8List.sublistView(a, 0, n);
   }
@@ -306,19 +319,19 @@ abstract final class Bgn {
     return true;
   }
 
-  static T unwrap<T>(T? x) => x ?? (throw BgnException('the value is not set'));
+  static T unwrap<T>(T? x) => x ?? (throw _BgnFailure.of('the value is not set'));
 
-  static T cast<T>(Object? x) => x is T ? x : throw BgnException('the union field does not hold $T');
+  static T cast<T>(Object? x) => x is T ? x : throw _BgnFailure.of('the union field does not hold $T');
 
   // / and % round to zero, as in C
-  static int div(int a, int b) => b == 0 ? throw BgnException('division by zero') : a ~/ b;
-  static int mod(int a, int b) => b == 0 ? throw BgnException('division by zero') : a.remainder(b);
+  static int div(int a, int b) => b == 0 ? throw _BgnFailure.of('division by zero') : a ~/ b;
+  static int mod(int a, int b) => b == 0 ? throw _BgnFailure.of('division by zero') : a.remainder(b);
 
   // the order, the division and % of two u64
   static bool ult(int a, int b) => (a ^ 0x8000000000000000) < (b ^ 0x8000000000000000);
   static int udiv(int a, int b) {
     if (b == 0) {
-      throw BgnException('division by zero');
+      throw _BgnFailure.of('division by zero');
     }
     if (b < 0) {
       return ult(a, b) ? 0 : 1;
@@ -336,7 +349,7 @@ abstract final class Bgn {
   // the integer of a float, toward zero
   static int f2i(double x) {
     if (!(x >= -9.2233720368547758e18 && x < 9.2233720368547758e18)) {
-      throw BgnException('$x does not fit in 64 bits');
+      throw _BgnFailure.of('$x does not fit in 64 bits');
     }
     return x.toInt();
   }

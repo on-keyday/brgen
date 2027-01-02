@@ -1,0 +1,4 @@
+module p.within_last
+@endian big
+packet Q { x: u8 }
+packet P { n: u8, qs: [Q; fill] within n }

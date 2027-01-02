@@ -1,0 +1,3 @@
+module p.bits40
+@endian big
+packet P { a: bits[8], b: bits[32] }

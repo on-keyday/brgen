@@ -42,7 +42,12 @@ DEFINE_VISITOR(Statement_INIT_CHECK) {
             w.indent_writeln(field.to_writer(), " = Some(Box::new(Default::default()));");
         }
         else {
-            w.indent_writeln("return Err(Error::AssertError(\"field not initialized\"));");
+            std::string path;
+            if (auto id = ctx.get_field<"member.body.id">(ctx.init_check.target_field)) {
+                MAYBE(field_path, ebmcodegen::util::error_path(ctx, from_weak(*id)));
+                path = std::move(field_path);
+            }
+            w.indent_writeln("return Err(", ebm2rust::error_value(ctx, ebm::ErrorKind::VALUE, path, ebm2rust::rust_text("the field is not set"), "field not initialized"), ");");
         }
         w.writeln("}");
         return w;
@@ -89,7 +94,8 @@ DEFINE_VISITOR(Statement_INIT_CHECK) {
         w.writeln("if !matches!(", target.to_writer(), ", ", alt, "(_)) {");
         {
             auto scope = w.indent_scope();
-            w.writeln("return Err(Error::AssertError(\"unexpected value\"));");
+            MAYBE(path, ebmcodegen::util::union_error_path(ctx, ctx.init_check));
+            w.writeln("return Err(", ebm2rust::error_value(ctx, ebm::ErrorKind::VALUE, path, ebm2rust::rust_text(ebmcodegen::util::union_error_text), "unexpected value"), ");");
         }
         w.writeln("}");
     }

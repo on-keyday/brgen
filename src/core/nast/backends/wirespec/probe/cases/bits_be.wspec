@@ -1,0 +1,3 @@
+module p.bits_be
+@endian big
+packet P { a: bits[3], b: bits[5], c: bits[4], d: bits[12] }

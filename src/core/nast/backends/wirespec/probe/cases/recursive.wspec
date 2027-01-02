@@ -1,0 +1,3 @@
+module p.recursive
+@endian big
+packet P { more: u8, next: if more == 1 { P } }

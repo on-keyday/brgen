@@ -1,0 +1,3 @@
+module p.bits_le8
+@endian little
+packet P { a: bits[3], b: bits[5], c: u16be }

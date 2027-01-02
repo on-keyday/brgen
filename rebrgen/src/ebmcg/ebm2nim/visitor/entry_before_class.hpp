@@ -21,6 +21,9 @@
 #include "nim_decls.hpp"
 
 DEFINE_VISITOR(entry_before) {
+    // ADR 0044: the letters of a name that are not ASCII are written as they are (the language or this
+    // generator takes them: non_ascii_names.bgn), not as the u<hex> of the mapping
+    ctx.module().keep_name_letters();
     using namespace CODEGEN_NAMESPACE;
     // two names that are one in Nim (fooBar and foo_bar) are an error, as two of the same name (ADR 0081)
     MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::shared_with_accessors, [](std::string_view n) { return nim_normalize(nim_fix_name(std::string(n))); }));
@@ -547,7 +550,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value_expr, ctx.get(ctx.value));
         auto elem = element_type_of(ctx, target_expr.body.type);
         std::string v = value.to_string();
-        if (nim_is_f32_element(ctx, ctx.value) && elem && ctx.is(ebm::TypeKind::FLOAT, *elem)) {
+        if (is_f32_element(ctx, ctx.value) && elem && ctx.is(ebm::TypeKind::FLOAT, *elem)) {
             MAYBE(kept, nim_place(ctx, ctx.value));
             v = std::move(kept);
         }
@@ -644,6 +647,15 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln();
                 w.writeln("proc decode*(T: typedesc[", name, "], data: string, pos: int = 0", extra.first, "): (", name, ", int) =");
                 w.indent_writeln(name, ".decode(data.toOpenArrayByte(0, data.len - 1), pos", extra.second, ")");
+                w.writeln();
+                w.writeln("proc decodeInto*(self: var ", name, ", data: openArray[byte], pos: int = 0", extra.first, "): int =");
+                {
+                    auto scope = w.indent_scope();
+                    w.writeln("## decodes data from pos into self, and returns where the value ends. After a failure self has the fields read before it");
+                    w.writeln("var r = bgnReader(data, int64(pos))");
+                    w.writeln("self.", ctx.identifier(decode->fn), "(r", extra.second, ")");
+                    w.writeln("int(r.pos)");
+                }
                 w.writeln();
             }
             if (auto& encode = entries.encode) {
@@ -769,7 +781,7 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(v, nim_to_value(ctx, ctx.type, std::string(ctx.identifier(from_weak(ctx.id)))));
             return Result(v);
         }
-        if (auto var = ctx.template get_field<"var_decl">(from_weak(ctx.id)); var && nim_is_f32_element(ctx, *var) && !ctx.config().as_place) {
+        if (auto var = ctx.template get_field<"var_decl">(from_weak(ctx.id)); var && is_f32_element(ctx, *var) && !ctx.config().as_place) {
             return CODE(std::format("float64({})", ctx.identifier(from_weak(ctx.id))));
         }
         return pass;
@@ -838,7 +850,7 @@ DEFINE_VISITOR(entry_before) {
         }
         const bool global = ctx.config().global_variables.contains(get_id(ctx.item_id));
         MAYBE(type, nim_value_type(ctx, ctx.var_decl.var_type));
-        if (nim_is_f32_element(ctx, ctx.var_decl)) {
+        if (is_f32_element(ctx, ctx.var_decl)) {
             type = "float32";
         }
         std::string value;

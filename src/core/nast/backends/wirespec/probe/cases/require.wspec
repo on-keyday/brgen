@@ -1,0 +1,3 @@
+module p.require
+@endian big
+packet P { a: u8, b: u8, require a + b < 10 and a != 3 }

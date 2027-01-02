@@ -242,6 +242,8 @@ if(EMSCRIPTEN)
     target_link_libraries(nast2ts PRIVATE nast_core)
     add_executable(nast2kaitai "backends/kaitai/main.cpp")
     target_link_libraries(nast2kaitai PRIVATE nast_core)
+    add_executable(nast2wirespec "backends/wirespec/main.cpp")
+    target_link_libraries(nast2wirespec PRIVATE nast_core)
     add_executable(nast2ir ${NAST_IR_SOURCES})
     target_link_libraries(nast2ir PRIVATE nast_core)
     # install 先 (既定 build/web/bin) を web/dev/src/lib/nast に写すのは
@@ -249,6 +251,7 @@ if(EMSCRIPTEN)
     install(FILES "$<TARGET_FILE:nast2go>" "$<TARGET_FILE_DIR:nast2go>/nast2go.wasm"
                   "$<TARGET_FILE:nast2ts>" "$<TARGET_FILE_DIR:nast2ts>/nast2ts.wasm"
                   "$<TARGET_FILE:nast2kaitai>" "$<TARGET_FILE_DIR:nast2kaitai>/nast2kaitai.wasm"
+                  "$<TARGET_FILE:nast2wirespec>" "$<TARGET_FILE_DIR:nast2wirespec>/nast2wirespec.wasm"
                   "$<TARGET_FILE:nast2ir>" "$<TARGET_FILE_DIR:nast2ir>/nast2ir.wasm" DESTINATION .)
     return()
 endif()
@@ -345,8 +348,15 @@ endif()
 # nast2kaitai が .ksy に書けない形を場所つきで断ることと、入口の format の選び方 (ADR 0078)。
 if(TARGET nast2kaitai)
     add_test(NAME nast2kaitai_refused
-             COMMAND Python3::Interpreter ${NAST_DIR}/test/kaitai_refused_test.py $<TARGET_FILE:nast2kaitai>
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/declarative_refused_test.py $<TARGET_FILE:nast2kaitai>
                      ${NAST_DIR}/testdata/kaitai/refused.bgn)
+endif()
+
+# nast2wirespec が .wspec に書けない形を断ることと、wirespec 0.4.2 の誤りを避けた書き方 (ADR 0080)。
+if(TARGET nast2wirespec)
+    add_test(NAME nast2wirespec_refused
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/declarative_refused_test.py $<TARGET_FILE:nast2wirespec>
+                     ${NAST_DIR}/testdata/wirespec/refused.bgn)
 endif()
 
 # size_t が 32 bit の生成器でも、大きい固定長を切らないこと。

@@ -15,7 +15,9 @@ them twice: as it is, and with BRGEN_ERROR_DETAIL. It checks that:
 - with BRGEN_ERROR_DETAIL: brgen::rt::ErrorDetail with the path, the bytes that are missing, and
   the offset (-1 where it is not known, and " (at offset N)" in the text where it is), also inside of
   `x :T(input = data)` (src/test/input_from_bytes_offset.bgn), where it counts from the input, not
-  from data.
+  from data;
+- the error of a function that can fail is the error of the decode or the encode that calls it, with
+  its kind and its path (src/test/failing_function.bgn, ADR 0057).
 
 The exit code is 1 when a test fails.
 
@@ -39,8 +41,8 @@ TOOLS = pl.Path(os.environ.get("EBM_TOOL_DIR", WORK_DIR / "tool"))
 EXE = ".exe" if os.name == "nt" else ""
 
 FORMATS = ["dns", "websocket", "bgp"]
-# `x :T(input = data)` where the position of the input is counted
-SOURCES = [WORK_DIR / ".." / "example" / f"{name}.bgn" for name in FORMATS] + [WORK_DIR / "src" / "test" / "input_from_bytes_offset.bgn"]
+# `x :T(input = data)` where the position of the input is counted, and functions that can fail
+SOURCES = [WORK_DIR / ".." / "example" / f"{name}.bgn" for name in FORMATS] + [WORK_DIR / "src" / "test" / f"{name}.bgn" for name in ("input_from_bytes_offset", "failing_function")]
 MODES = [[], ["-DBRGEN_ERROR_DETAIL"]]
 
 

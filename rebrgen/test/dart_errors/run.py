@@ -2,7 +2,8 @@
 """Checks the kind, the offset, the missing bytes and the text of the errors of ebm2dart (ADR 0074).
 
 The formats and the inputs are those of exception_errors (test/exception_errors/probe.bgn). Each .bgn is
-its own library with its own runtime; main.dart imports them with a prefix. It also checks that
+its own library; main.dart imports them with a prefix. The second and the third are made with
+--runtime-import: they throw the BgnException of the first. It also checks that
 BgnException(message) is unspecified and that an error of the user passes as it is.
 
 Usage (from rebrgen/, after the tools are built into tool/; dart is in PATH or in DART):
@@ -98,10 +99,10 @@ void show(void Function() f) {
   try {
     f();
   } catch (e) {
-    if (e is dns.BgnException || e is websocket.BgnException || e is probe.BgnException) {
-      final d = e as dynamic;
-      r = '${(d.kind as Enum).name} ${d.offset} ${d.needed} ${d.message}';
-      if ((d.path as String).isNotEmpty && !(d.message as String).startsWith('${d.path}: ')) {
+    if (e is dns.BgnException) {
+      final d = e;
+      r = '${d.kind.name} ${d.offset} ${d.needed} ${d.message}';
+      if (d.path.isNotEmpty && !d.message.startsWith('${d.path}: ')) {
         r += ' / the path ${d.path} is not the start';
       }
       if (e.toString() != 'BgnException: ${d.message}') {
@@ -142,7 +143,7 @@ def main() -> int:
         cases.append((f"{format} {values}", f"{kind} -1 0 {message}"))
         calls.append(f"  show(() {{ final x = {lib}.{format}(); {values} x.encode(); }});")
     cases.append(("BgnException(message)", "unspecified -1 0 mine"))
-    calls.append("  show(() => throw probe.BgnException('mine'));")
+    calls.append("  show(() => throw dns.BgnException('mine'));")
     cases.append(("a StateError of the user", "another error: StateError: Bad state: mine"))
     calls.append("  show(() => throw StateError('mine'));")
     try:
@@ -156,7 +157,7 @@ def main() -> int:
                 source = work / "probe.bgn"
                 source.write_text(text[:start] + text[end:], encoding="utf-8")
             sp.run([WORK_DIR / "tool" / "ebmgen", "-i", source, "-o", work / "a.ebm"], check=True, capture_output=True)
-            out = sp.run([WORK_DIR / "tool" / "ebm2dart", "-i", work / "a.ebm"], check=True, capture_output=True).stdout
+            out = sp.run([WORK_DIR / "tool" / "ebm2dart", "-i", work / "a.ebm", *(["--runtime-import=dns.dart"] if name != "dns" else [])], check=True, capture_output=True).stdout
             (work / f"{name}.dart").write_bytes(out)
         (work / "main.dart").write_text(MAIN + "\n".join(calls) + "\n}\n", encoding="utf-8")
         # --suppress-analytics: the analytics of the dart command write to $HOME, which may not be writable

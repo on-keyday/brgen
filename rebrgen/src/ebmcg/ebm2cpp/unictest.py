@@ -9,6 +9,7 @@ import pathlib
 import json
 
 import unictest_accessor
+import unictest_names
 import unictest_compile
 import unictest_report
 
@@ -190,10 +191,10 @@ int main(int argc, char* argv[]) {
 
 # The program of all the formats of the source: its first argument names the format, and the
 # others are those of the program of that format alone
-def main_all_code(formats: list[tuple[str, object]]) -> str:
+def main_all_code(formats: list[tuple[str, object]], code_name=lambda name: name) -> str:
     code = MAIN_HEAD
     for i, (format_name, accessor_id) in enumerate(formats):
-        code += test_code(format_name, accessor_id, f"_{i}")
+        code += test_code(code_name(format_name), accessor_id, f"_{i}")
     code += """
 int main(int argc, char* argv[]) {
     if (argc < 2) {
@@ -271,8 +272,13 @@ def main():
     accessor_off = os.environ.get("UNICTEST_ACCESSOR", "1") == "0"
     accessor_structs = unictest_accessor.load(generated_cpp_file.parent / "test_info.json")
 
+    # the name of a format in the code (type_names of the test info: データ is u30c7u30fcu30bf, ADR 0044);
+    # the name of the .bgn chooses the test of a format in the program of all the formats
+    def code_name(format_name):
+        return unictest_names.generated_name(TEST_TARGET_FILE, format_name)
+
     def accessor_entry_of(format_name):
-        return unictest_accessor.find_struct(accessor_structs, format_name) if accessor_structs else None
+        return unictest_accessor.find_struct(accessor_structs, code_name(format_name)) if accessor_structs else None
 
     accessor_entry = accessor_entry_of(TEST_TARGET_FORMAT)
     accessor_skip = None
@@ -299,7 +305,7 @@ def main():
 
         def compile_all(proj_dir: pathlib.Path) -> subprocess.CompletedProcess:
             shutil.copyfile(generated_cpp_file, proj_dir / GENERATED_H_NAME)
-            (proj_dir / "main.cpp").write_text(main_all_code([(f, e["id"] if e else None) for f, e in entries]), encoding="utf-8")
+            (proj_dir / "main.cpp").write_text(main_all_code([(f, e["id"] if e else None) for f, e in entries], code_name), encoding="utf-8")
             with_accessor = [e for _, e in entries if e]
             if with_accessor:
                 (proj_dir / "accessor.inc").write_text(unictest_accessor.cpp_code(accessor_structs, with_accessor), encoding="utf-8")
@@ -329,7 +335,7 @@ def main():
 
         def compile_project(proj_dir: pathlib.Path) -> subprocess.CompletedProcess:
             shutil.copyfile(generated_cpp_file, proj_dir / GENERATED_H_NAME)
-            (proj_dir / "main.cpp").write_text(main_code(TEST_TARGET_FORMAT, accessor_entry["id"] if accessor_entry else 0), encoding="utf-8")
+            (proj_dir / "main.cpp").write_text(main_code(code_name(TEST_TARGET_FORMAT), accessor_entry["id"] if accessor_entry else 0), encoding="utf-8")
             if accessor_skip is None:
                 accessor_inc.write_text(unictest_accessor.cpp_code(accessor_structs, accessor_entry), encoding="utf-8")
             print(f"Building: {' '.join(command)}", flush=True)

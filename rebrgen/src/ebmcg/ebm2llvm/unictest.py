@@ -7,6 +7,7 @@
 #   %Stream = type { ptr, i64, i64 }  ; data, len(dec)/cap(enc), offset
 #   define i32 @<Format>_decode(ptr %self, ptr %stream)  ; 0 = ok, nonzero = error
 #   define i32 @<Format>_encode(ptr %self, ptr %stream)
+import unictest_names
 import sys
 import os
 import subprocess
@@ -123,7 +124,8 @@ def main():
     TEST_TARGET_FILE = sys.argv[1]  # The generated .ll file
     INPUT_FILE = sys.argv[2]
     OUTPUT_FILE = sys.argv[3]
-    TEST_TARGET_FORMAT = sys.argv[4]
+    # the name of the format in the code (type_names of the test info: データ is u30c7u30fcu30bf, ADR 0044)
+    TEST_TARGET_FORMAT = unictest_names.generated_name(TEST_TARGET_FILE, sys.argv[4])
 
     print(f"Testing {TEST_TARGET_FILE} with {INPUT_FILE} and {OUTPUT_FILE}")
 

@@ -197,7 +197,9 @@ public class BgnError : System.Exception {
         return this;
     }
 }
-public sealed class BgnInput {
+// BgnInput and BgnOutput are of the generated code, as the codecs that take them: a program gives a
+// byte[] to decode and gets one from encode
+internal sealed class BgnInput {
     public byte[] buf;
     public int offset;
     // where buf[0] is in the input of the outermost decode, or -1, and where the last read starts in buf
@@ -205,6 +207,13 @@ public sealed class BgnInput {
     private int last;
     public BgnInput(byte[] buf) : this(buf, 0) {}
     internal BgnInput(byte[] buf, int origin) { this.buf = buf; this.origin = origin; }
+    // the input data from data[offset] on, where offsets of errors count from data[0]
+    internal static BgnInput From(byte[] data, int offset) {
+        if (offset < 0 || offset > data.Length) {
+            throw new BgnError("the offset " + offset + " is not in the data of " + data.Length + " bytes");
+        }
+        return new BgnInput(data, 0) { offset = offset };
+    }
     public int Remaining() { return buf.Length - offset; }
     public byte[] ReadBytes(ulong n) { return Take(n, "", ""); }
     internal byte[] ReadBytes(ulong n, string path) { return Take(n, path, ""); }
@@ -257,7 +266,7 @@ public sealed class BgnInput {
         throw new BgnError(BgnErrorKind.SHORT_INPUT, path, what).Missing(end - size, size - (ulong) (last - offset)).InWholeInput(this);
     }
 }
-public sealed class BgnOutput {
+internal sealed class BgnOutput {
     public byte[] buf = new byte[64];
     public int offset;
     private void Ensure(int n) {
@@ -307,12 +316,14 @@ static T[] Resized<T>(T[] a, int n) { System.Array.Resize(ref a, n); return a; }
         w.writeln("}");
     }
 
-    // System.IO.Stream convenience overloads. The core codec stays on
-    // BgnInput/BgnOutput (exposed offset); the overload buffers the whole
-    // stream and converts the boundary System.IO.IOException into BgnError.
-    // Wrapper-attributed codecs delegate to the public wrapper function,
-    // forwarding any extra (state variable) parameters.
-    inline expected<void> csharp_emit_stream_overload(Context_Statement_STRUCT_DECL& sctx, ebm::StatementRef fn_ref, bool is_encode, CodeWriter& w) {
+    // The public codecs. The one the EBM gives takes a BgnInput or a BgnOutput and
+    // is internal; these take and give a byte[]: decode(byte[] data, int offset)
+    // returns where the value ends in data. With stream, also the System.IO.Stream
+    // convenience overloads, which buffer the whole stream and convert the
+    // boundary System.IO.IOException into BgnError. Wrapper-attributed codecs
+    // delegate to the wrapper function, forwarding any extra (state variable)
+    // parameters.
+    inline expected<void> csharp_emit_public_overloads(Context_Statement_STRUCT_DECL& sctx, ebm::StatementRef fn_ref, bool is_encode, bool stream, CodeWriter& w) {
         MAYBE(fd, sctx.get_field<"func_decl">(fn_ref));
         ebm::StatementRef target = fn_ref;
         if (fd.attribute.has_wrapper()) {
@@ -328,6 +339,34 @@ static T[] Resized<T>(T[] a, int n) { System.Array.Resize(ref a, n); return a; }
             MAYBE(param, sctx.visit(p));
             def.write(", ", param.to_writer());
             use.write(", ", sctx.identifier(p));
+        }
+        auto rest = def.to_string();
+        if (is_encode) {
+            w.writeln("public byte[] ", name, "(", rest.empty() ? "" : rest.substr(2), ") {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("BgnOutput _w = new BgnOutput();");
+                w.writeln(name, "(_w", use, ");");
+                w.writeln("return _w.ToBytes();");
+            }
+            w.writeln("}");
+        }
+        else {
+            w.writeln("/// <summary>Decodes data from offset on; returns where the value ends in data.</summary>");
+            w.writeln("public int ", name, "(byte[] data, int offset", def, ") {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("BgnInput _in = BgnInput.From(data, offset);");
+                w.writeln(name, "(_in", use, ");");
+                w.writeln("return _in.offset;");
+            }
+            w.writeln("}");
+            w.writeln("public int ", name, "(byte[] data", def, ") {");
+            w.indent_writeln("return ", name, "(data, 0", use, ");");
+            w.writeln("}");
+        }
+        if (!stream) {
+            return {};
         }
         if (is_encode) {
             w.writeln("public void ", name, "(System.IO.Stream _out", def, ") {");
@@ -361,14 +400,12 @@ static T[] Resized<T>(T[] a, int n) { System.Array.Resize(ref a, n); return a; }
     }
 
     // The struct codec entry: emit the EBM-generated function, then the
-    // stream convenience overload unless --no-stream-io.
+    // byte[] overloads and the stream ones unless --no-stream-io.
     inline expected<Result> csharp_codec_with_stream_overload(Context_Statement_STRUCT_DECL& sctx, ebm::StatementRef fn_ref, bool is_encode) {
         MAYBE(body, sctx.visit(fn_ref));
         CodeWriter w;
         w.write(body.to_writer());
-        if (!sctx.flags().no_stream_io) {
-            MAYBE_VOID(_s, csharp_emit_stream_overload(sctx, fn_ref, is_encode, w));
-        }
+        MAYBE_VOID(_s, csharp_emit_public_overloads(sctx, fn_ref, is_encode, !sctx.flags().no_stream_io, w));
         return w;
     }
 
@@ -658,7 +695,7 @@ DEFINE_VISITOR(entry_before) {
         }
         auto name = fctx.identifier();
         if (is_whole_input_field(fctx, fctx.item_id)) {
-            return CODELINE("public BgnInput ", name, " = new BgnInput(new byte[0]);");
+            return CODELINE("internal BgnInput ", name, " = new BgnInput(new byte[0]);");
         }
         CodeWriter w;
         // STRUCT_UNION fields carry their variant-arm struct decls; emit the
@@ -711,6 +748,12 @@ DEFINE_VISITOR(entry_before) {
             signature += (i ? ", " : "") + type_text.to_string();
         }
         MAYBE_VOID(claimed, claim_function_name(fctx, signature + ")"));
+        // a codec that takes a BgnInput or a BgnOutput is internal, as they are; the public ones take a byte[]
+        if (signature.find("BgnInput") != std::string::npos || signature.find("BgnOutput") != std::string::npos) {
+            if (std::string_view(visibility) == "public") {
+                visibility = "internal";
+            }
+        }
         w.writeln(visibility, " ", is_static ? "static " : "", ret, " ", emit_name, "(", params, ") {");
         return w;
     };

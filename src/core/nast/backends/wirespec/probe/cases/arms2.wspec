@@ -1,0 +1,5 @@
+module p.arms2
+@endian big
+packet A1 { x: u8, y: u16 }
+packet A2 { z: u32 }
+packet P { a: u8, b1: if a == 1 { A1 }, b2: if a >= 2 and a <= 4 { A2 }, t: u8, require t != 7 }

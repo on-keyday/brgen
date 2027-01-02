@@ -4,6 +4,23 @@
 
 namespace CODEGEN_NAMESPACE {
 
+    // ADR 0044 (the letters of a name): a name of Dart is ASCII, so every other letter is u<hex>
+    // (名前 is u540du524d), and a type starts with a capital letter (データ is U30c7u30fcu30bf)
+    inline std::string dart_letters(ebm::StatementKind kind, std::string_view written) {
+        std::string name(written);
+        if (!std::ranges::any_of(written, [](char c) { return static_cast<unsigned char>(c) >= 0x80; })) {
+            return name;
+        }
+        const bool starts_other = static_cast<unsigned char>(written[0]) >= 0x80;
+        name = ebmcodegen::util::escape_name_letters(written, [](std::uint32_t code) {
+            return code < 0x80 && (std::isalnum(static_cast<int>(code)) || code == '_');
+        });
+        if (starts_other && (kind == ebm::StatementKind::STRUCT_DECL || kind == ebm::StatementKind::ENUM_DECL)) {
+            name[0] = 'U';
+        }
+        return name;
+    }
+
     // A string literal of Dart
     inline std::string dart_string_literal(std::string_view s) {
         std::string r = "\"";
@@ -129,7 +146,7 @@ namespace CODEGEN_NAMESPACE {
         MAYBE(from_info, dart_type_info(ctx, from));
         MAYBE(to_info, dart_type_info(ctx, to));
         if (from_info.optional && !to_info.optional) {
-            value = std::format("Bgn.unwrap({})", value);
+            value = std::format("_Bgn.unwrap({})", value);
             from_info.optional = false;
         }
         return value;
@@ -141,7 +158,7 @@ namespace CODEGEN_NAMESPACE {
         MAYBE(from_info, dart_type_info(ctx, from));
         MAYBE(to_info, dart_type_info(ctx, to));
         if (from_info.optional && !to_info.optional) {
-            return std::format("Bgn.unwrap({})", value);
+            return std::format("_Bgn.unwrap({})", value);
         }
         return value;
     }
@@ -244,7 +261,7 @@ namespace CODEGEN_NAMESPACE {
             MAYBE(index, expr.body.index());
             MAYBE(place, dart_place(ctx, base));
             MAYBE(index_str, ctx.visit(index));
-            return std::format("{0}[Bgn.index({0}.length, {1})]", place, index_str.to_string());
+            return std::format("{0}[_Bgn.index({0}.length, {1})]", place, index_str.to_string());
         }
         if (expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS || expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
             auto saved = ctx.config().as_place;
@@ -299,7 +316,7 @@ namespace CODEGEN_NAMESPACE {
         if (!io) {
             return std::nullopt;
         }
-        return std::optional<DartScalarIO>(DartScalarIO{std::string(io->method()), io->bytes, io->order("true", "false", "Bgn.le()")});
+        return std::optional<DartScalarIO>(DartScalarIO{std::string(io->method()), io->bytes, io->order("true", "false", "_Bgn.le()")});
     }
 
     // The kind of an error, a value of BgnErrorKind
@@ -323,7 +340,7 @@ namespace CODEGEN_NAMESPACE {
     // A failure (ADR 0074). what: an expression of Dart. The place comes from placedIn(), where the
     // error leaves the decode.
     inline std::string dart_new_error(ebm::ErrorKind kind, std::string_view path, std::string_view what) {
-        return std::format("BgnException.of({}, {}, {})", dart_error_kind(kind), dart_string_literal(path), what);
+        return std::format("_BgnFailure({}, {}, {})", dart_error_kind(kind), dart_string_literal(path), what);
     }
 
     // The variable of Dart with the place of the bytes of a field in the input (util::RangeSourcePlaces)
@@ -331,7 +348,7 @@ namespace CODEGEN_NAMESPACE {
         return std::format("bgn{}", variable);
     }
 
-    // The place of an error (BgnException only: another error, of a fn of the user, passes as it
+    // The place of an error (_BgnFailure only: another error, of a fn of the user, passes as it
     // is) and what it means for the one outside. call: placedIn, inRange, inWholeInput or inEncode,
     // with its arguments
     inline void dart_write_guarded(CodeWriter& w, const CodeWriter& inner, std::string_view call) {
@@ -340,7 +357,7 @@ namespace CODEGEN_NAMESPACE {
             auto scope = w.indent_scope();
             w.write(inner);
         }
-        w.writeln("} on BgnException catch (bgn_e) {");
+        w.writeln("} on _BgnFailure catch (bgn_e) {");
         w.indent_writeln("bgn_e.", call, ";");
         w.indent_writeln("rethrow;");
         w.writeln("}");

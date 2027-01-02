@@ -17,3 +17,5 @@ enum class OutputPhase {
 OutputPhase output_phase = OutputPhase::Normal;
 // which values can be moved, and which variables can be a reference
 std::optional<ebmcodegen::util::ValueLifetimes> value_lifetimes;
+// in a function that can fail (ADR 0057): it returns the Error, and its result goes to bgn_result
+bool in_failing_function = false;

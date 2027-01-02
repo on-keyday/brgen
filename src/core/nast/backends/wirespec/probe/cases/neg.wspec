@@ -1,0 +1,3 @@
+module p.neg
+@endian big
+packet P { a: i8, require a > -3 }

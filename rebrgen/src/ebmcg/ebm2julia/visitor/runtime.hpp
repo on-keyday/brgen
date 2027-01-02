@@ -11,6 +11,11 @@ namespace CODEGEN_NAMESPACE {
     // InexactError): it checks first and throws a BgnError (ADR 0085).
     inline constexpr std::string_view jl_runtime = R"JL(module BgnRuntime
 
+# BgnReader, BgnWriter and the bgn functions are of the generated code: they are exported
+# for the module of the formats and for the files that use this runtime (--runtime-module). A program
+# decodes with decode(T, data, pos) and decode!(self, data, pos), and encodes with encode and encode!;
+# the methods of decode and encode that take a BgnReader or a BgnWriter are of the generated code too
+
 export BgnErrorKind, BgnError, BgnReader, BgnWriter, bgncopy
 export bgnreader, bgnrangereader, bgnremaining, bgnbounded, bgnsub, bgntake, bgnrest
 export bgnread, bgnpeek, bgnreaduint, bgnreadint, bgnsize, bgnwrite, bgnwriteuint, bgnle

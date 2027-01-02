@@ -13,6 +13,63 @@
 #include <format>
 #include <regex>
 #include "escape/escape.h"
+#include "ebmcodegen/stub/util.hpp"
+
+// The Go names of the declarations (the identifier modifier of pre_visitor and the checks of entry_before)
+inline std::string to_camel_case(const std::string& s, bool upper_first) {
+    std::string result;
+    bool upper_next = upper_first;
+    for (char ch : s) {
+        if (ch == '_' || ch == '-') {
+            upper_next = true;
+        }
+        else {
+            if (upper_next) {
+                result += std::toupper(ch);
+                upper_next = false;
+            }
+            else {
+                result += ch;
+            }
+        }
+    }
+    return result;
+}
+
+inline bool is_full_upper(const std::string& s) {
+    for (char ch : s) {
+        if (std::isalpha(ch) && !std::isupper(ch)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Go name of a declaration before collision handling.
+inline void go_base_name(std::string& name) {
+    if (name.contains(".")) {
+        return;
+    }
+    // ADR 0039: the compiler-synthesized RuntimeState companion parameter /
+    // wrapper local. lowerCamel keeps it unexported and avoids colliding
+    // with the `RuntimeState` struct type name.
+    if (name == "runtime_state") {
+        name = "runtimeState";
+        return;
+    }
+    // ADR 0044 (the letters of a name): a letter that Go does not take (an emoji) is u<hex>
+    name = ebmcodegen::util::escape_name_letters(name, ebmcodegen::util::is_common_name_letter);
+    if (!is_full_upper(name)) {
+        name = to_camel_case(name, true);
+    }
+    // a name is public when it starts with a capital letter: one that starts with a letter that
+    // has none (データ, 名前, é) gets X before it, as protoc-gen-go does. É and Σ are capital letters
+    const auto first = ebmcodegen::util::first_code_point(name);
+    if (first >= 0x80 && !ebmcodegen::util::is_small_range_upper(first)) {
+        name.insert(0, "X");
+    }
+}
+
 namespace ebm2go {
     // ---- the error of a file (ADR 0074) ----
     // Each generated file has one unexported error type, named after its first format
@@ -20,6 +77,35 @@ namespace ebm2go {
     // through an interface of its methods (BgnKind, BgnPath, BgnCheck, BgnOffset), and at the
     // standard error it wraps with errors.Is (io.ErrUnexpectedEOF, io.ErrShortBuffer,
     // errors.ErrUnsupported).
+
+    // Whether every way through a statement ends with a return (a terminating statement of Go):
+    // a return, a block that ends with one, or an if (or a match, which is written as an if)
+    // with an else whose branches both do.
+    // A statement after it is unreachable, which go vet reports.
+    inline bool always_returns(const ebmgen::MappingTable& module_, ebm::StatementRef ref) {
+        auto stmt = module_.get_statement(ref);
+        if (!stmt) {
+            return false;
+        }
+        switch (stmt->body.kind) {
+            case ebm::StatementKind::RETURN:
+                return true;
+            case ebm::StatementKind::BLOCK: {
+                auto block = stmt->body.block();
+                return block && !block->container.empty() && always_returns(module_, block->container.back());
+            }
+            case ebm::StatementKind::IF_STATEMENT: {
+                auto if_ = stmt->body.if_statement();
+                return if_ && !is_nil(if_->else_block) && always_returns(module_, if_->then_block) && always_returns(module_, if_->else_block);
+            }
+            case ebm::StatementKind::MATCH_STATEMENT: {  // written as its if statement
+                auto match = stmt->body.match_statement();
+                return match && always_returns(module_, match->lowered_if_statement.id);
+            }
+            default:
+                return false;
+        }
+    }
 
     // The name of the error type of this file; empty if the file has no format.
     std::string go_error_type(auto&& ctx) {

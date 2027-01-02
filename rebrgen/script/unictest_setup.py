@@ -125,6 +125,15 @@ if mode == "setup" and is_nast:
         sys.exit(result.returncode)
     with open(setup_target_file, "wb") as f:
         f.write(result.stdout)
+    # the backend writes no test_info.json: the harness finds the name of a format in the code
+    # from this one (unictest_names.generated_name), as for the ebm2<lang> generators
+    sys.path.insert(0, str(pl.Path(__file__).parent))
+    import unictest_names
+
+    formats = [f for f in unictest_env_vars.get("UNICTEST_CANDIDATE_FORMATS", "").split(",") if f]
+    formats.append(unictest_env_vars.get("UNICTEST_INPUT_FORMAT", ""))
+    type_names = unictest_names.names_in_code(result.stdout.decode("utf-8", errors="replace"), [f for f in formats if f])
+    (pl.Path(runner_dir) / "test_info.json").write_text(json.dumps({"type_names": type_names}, ensure_ascii=False), encoding="utf-8")
 
 elif mode == "setup":
     # The formats of this source that the inputs test: a runner may compile the generated code

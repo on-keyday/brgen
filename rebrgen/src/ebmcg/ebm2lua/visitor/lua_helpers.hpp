@@ -4,6 +4,26 @@
 
 namespace CODEGEN_NAMESPACE {
 
+    // A string literal of Lua
+    inline std::string lua_text(std::string_view text) {
+        return "\"" + ebmcodegen::util::escape_bytes_as_hex(text) + "\"";
+    }
+
+    // The call that raises an error (ADR 0074): what is a Lua expression of a string; needed one of
+    // the bytes that are missing, or empty. In a decode the error says where the reader is.
+    template <typename Ctx>
+    std::string lua_fail(Ctx& ctx, ebm::ErrorKind kind, std::string_view path, std::string_view what, std::string_view needed = "") {
+        const auto& input = ctx.config().error_input;
+        auto offset = input.empty() ? std::string("nil") : std::format("{}:offset()", input);
+        kind = ebmcodegen::util::error_kind_here(ctx, kind);
+        if (kind == ebm::ErrorKind::SHORT_INPUT && !input.empty()) {
+            // in a range of a known length more input does not help
+            return std::format("_bgn.short({}, {}, {}{})", input, lua_text(path), what, needed.empty() ? "" : std::format(", {}", needed));
+        }
+        return std::format("_bgn.fail(\"{}\", {}, {}, {}{})", ebmcodegen::util::error_kind_name(ebmcodegen::util::error_kind_here(ctx, kind)), lua_text(path), what, offset,
+                           needed.empty() ? "" : std::format(", {}", needed));
+    }
+
     // The format of string.pack and string.unpack for an integer or a float of whole bytes.
     // nullopt: the value is not one (the lowered statements read or write it)
     template <typename Ctx>

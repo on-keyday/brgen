@@ -1,0 +1,3 @@
+module p.big_hex
+@endian big
+packet P { a: u64, require a != 0xffffffffffffffff, }

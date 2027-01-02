@@ -4,11 +4,8 @@
 
 namespace CODEGEN_NAMESPACE {
 
-    // What every generated file has before its formats (--no-runtime leaves it out, for a second
-    // file of the same module). An integer in an expression is an Int (64 bits): a field, a
-    // parameter and an element of an array have the type of their width, and are converted where
-    // they are read and written. A u64 is its bits in an Int.
-    constexpr std::string_view swift_runtime = R"SWIFT(/// A failure of a decode or an encode. A program tells failures apart by `kind`; the text can change.
+    // The error of every generated file (--no-runtime leaves it out, for a second file of the same module)
+    constexpr std::string_view swift_error = R"SWIFT(/// A failure of a decode or an encode. A program tells failures apart by `kind`; the text can change.
 public struct BgnError: Error, CustomStringConvertible {
     public enum Kind: Sendable {
         /// not known
@@ -36,6 +33,8 @@ public struct BgnError: Error, CustomStringConvertible {
     var left: Int = -1
     var placed = false
     var ofWholeInput = false
+    // offset is of the input that the ranges at an offset are in, not of the one that the decode reads
+    var atOffset = false
 
     // out of line: an error made in a small function (Bgn.at) keeps it small enough to be inlined
     @inline(never)
@@ -60,17 +59,18 @@ public struct BgnError: Error, CustomStringConvertible {
         e.left = left
         return e
     }
-    // r is the innermost reader that the error passes: only it knows the place
-    func placed(in r: BgnReader) -> BgnError {
+    // r is the innermost input that the error passes, and last where the last read of it starts: only
+    // they know the place. An index of r is an index of the input of the outermost decode.
+    func placed(in r: ArraySlice<UInt8>, _ last: Int) -> BgnError {
         if placed { return self }
         var e = self
         e.placed = true
-        if r.base >= 0 { e.offset = r.base + (left < 0 ? r.last : r.data.count - left) }
+        e.offset = left < 0 ? last : r.endIndex - left
         return e
     }
     // the bytes of a range of a known length are there: an end inside it is wrong data
-    func inRange(_ r: BgnReader) -> BgnError {
-        var e = placed(in: r)
+    func inRange(_ r: ArraySlice<UInt8>, _ last: Int) -> BgnError {
+        var e = placed(in: r, last)
         if e.kind == .shortInput && !e.ofWholeInput {
             e.kind = .invalid
             e.needed = 0
@@ -78,9 +78,28 @@ public struct BgnError: Error, CustomStringConvertible {
         return e
     }
     // a range that is read at an offset of the whole input ends with it, also inside of another range
-    func inWholeInput(_ r: BgnReader) -> BgnError {
-        var e = placed(in: r)
+    func inWholeInput(_ r: ArraySlice<UInt8>, _ last: Int) -> BgnError {
+        var e = placed(in: r, last)
         e.ofWholeInput = true
+        return e
+    }
+    // it was in a range at an offset of the whole input
+    func inRangeAtOffset() -> BgnError {
+        var e = self
+        e.atOffset = true
+        return e
+    }
+    // the decode reads the whole input from here on
+    func inInputOfOffsets() -> BgnError {
+        var e = self
+        e.atOffset = false
+        return e
+    }
+    // the input was an array of its own: its first byte is at start of the input outside of it, -1 if it is not known
+    func inBytes(at start: Int) -> BgnError {
+        if atOffset || offset < 0 { return self }
+        var e = self
+        e.offset = start < 0 ? -1 : start + offset
         return e
     }
     // an encode has no input that could be wrong or go on
@@ -94,149 +113,122 @@ public struct BgnError: Error, CustomStringConvertible {
         return e
     }
 }
+)SWIFT";
 
-public final class BgnReader {
-    public let data: [UInt8]
-    public var pos: Int
-    // where data[0] is in the input of the outermost decode, or -1, and where the last read starts in data
-    let base: Int
-    var last = 0
-
-    public init(_ data: [UInt8], _ pos: Int = 0) throws {
-        if pos < 0 || pos > data.count {
-            throw BgnError("the offset \(pos) is not in the data")
+    // What every generated file has for itself. An integer in an expression is an Int (64 bits): a field,
+    // a parameter and an element of an array have the type of their width, and are converted where they
+    // are read and written. A u64 is its bits in an Int.
+    constexpr std::string_view swift_runtime = R"SWIFT(// The input is what is left of it: a read takes the bytes off its front, and puts where it starts into last.
+fileprivate extension ArraySlice where Element == UInt8 {
+    // the input of a decode
+    init(bgnInput data: [UInt8], at offset: Int) throws {
+        if offset < 0 || offset > data.count {
+            throw BgnError("the offset \(offset) is not in the data")
         }
-        self.data = data
-        self.pos = pos
-        self.base = 0
-        self.last = pos
+        self = data[offset...]
     }
-
-    init(_ data: [UInt8], base: Int) {
-        self.data = data
-        self.pos = 0
-        self.base = base
-    }
-
-    public func remaining() -> Int { data.count - pos }
-
-    public func read(_ n: Int) throws -> [UInt8] { try take(n, "", "") }
-
-    func read(_ n: Int, _ path: StaticString) throws -> [UInt8] { try take(n, path, "") }
 
     // the path is a StaticString: no String is made until there is an error
-    private func take(_ n: Int, _ path: StaticString, _ who: StaticString) throws -> [UInt8] {
-        last = pos
-        let left = data.count - pos
-        if n < 0 || n > left {
-            throw failedTake(n, left, path, who)
+    private mutating func take(_ n: Int, _ path: StaticString, _ who: StaticString, _ last: inout Int) throws -> ArraySlice<UInt8> {
+        last = startIndex
+        if n < 0 || n > count {
+            throw failedTake(n, path, who)
         }
-        let s = Array(data[pos..<(pos + n)])
-        pos += n
+        let s = self[last..<(last + n)]
+        self = self[(last + n)...]
         return s
     }
 
     // out of the way of the reads that do not fail, which stay small enough to be inlined
     @inline(never)
-    private func failedTake(_ n: Int, _ left: Int, _ path: StaticString, _ who: StaticString) -> BgnError {
+    private func failedTake(_ n: Int, _ path: StaticString, _ who: StaticString) -> BgnError {
         if n < 0 {
-            return BgnError(.invalid, "\(path)", "length out of range: \(n)").placed(in: self)
+            return BgnError(.invalid, "\(path)", "length out of range: \(n)").placed(in: self, startIndex)
         }
         let bytes = "\(n) " + (n == 1 ? "byte" : "bytes")
         let before = "\(who)"
-        return BgnError(.shortInput, "\(path)", "input ends: " + (before.isEmpty ? bytes + " needed, " : before + bytes + ", ") + "\(left) left").missing(n - left, left).placed(in: self)
+        return BgnError(.shortInput, "\(path)", "input ends: " + (before.isEmpty ? bytes + " needed, " : before + bytes + ", ") + "\(count) left").missing(n - count, count).placed(in: self, startIndex)
     }
 
-    // the reader that is the next n bytes of this one
-    func range(_ n: Int, _ path: StaticString) throws -> BgnReader {
-        BgnReader(try take(n, path, "the range needs "), base: at())
+    mutating func read(_ n: Int, _ path: StaticString, _ last: inout Int) throws -> [UInt8] {
+        Array(try take(n, path, "", &last))
     }
 
-    // where the last read starts in the input of the outermost decode, or -1
-    func at() -> Int { base < 0 ? -1 : base + last }
-
-    // the input from here on, for the ranges at an offset of it
-    func whole() -> BgnReader {
-        let r = BgnReader(data, base: base)
-        r.pos = pos
-        r.last = pos
-        return r
+    // the next n bytes, which stay in the input
+    func peek(_ n: Int, _ path: StaticString, _ last: inout Int) throws -> [UInt8] {
+        var ahead = self
+        return try ahead.read(n, path, &last)
     }
 
-    // the reader that is n bytes at the offset start of this one, which is the whole input; n nil: all from there
-    func rangeAt(_ start: Int, _ n: Int?, _ path: String) throws -> BgnReader {
-        let size = remaining()
-        if start >= 0 && start <= size {
-            last = pos + start
-            let len = n ?? (size - start)
-            if len >= 0 && len <= size - start {
-                return BgnReader(Array(data[last..<(last + len)]), base: at())
+    // the input that is the next n bytes of this one
+    mutating func range(_ n: Int, _ path: StaticString, _ last: inout Int) throws -> ArraySlice<UInt8> {
+        try take(n, path, "the range needs ", &last)
+    }
+
+    // the input that is n bytes at the offset start of this one, which is the whole input; n nil: all from there
+    func rangeAt(_ start: Int, _ n: Int?, _ path: String) throws -> ArraySlice<UInt8> {
+        var last = startIndex
+        if start >= 0 && start <= count {
+            last += start
+            let len = n ?? (count - start)
+            if len >= 0 && len <= count - start {
+                return self[last..<(last + len)]
             }
-        } else {
-            last = pos
         }
-        let what = "subrange out of the input: " + (n.map { "\($0)" } ?? "all") + " bytes at offset \(start), but the input has \(size)"
+        let what = "subrange out of the input: " + (n.map { "\($0)" } ?? "all") + " bytes at offset \(start), but the input has \(count)"
         if start < 0 || (n ?? 0) < 0 || start &+ (n ?? 0) < 0 {
-            throw BgnError(.invalid, path, what).placed(in: self)
+            throw BgnError(.invalid, path, what).placed(in: self, last).inRangeAtOffset()
         }
-        throw BgnError(.shortInput, path, what).missing(start + (n ?? 0) - size, size - (last - pos)).inWholeInput(self)
+        throw BgnError(.shortInput, path, what).missing(start + (n ?? 0) - count, endIndex - last).inWholeInput(self, last).inRangeAtOffset()
     }
 
     // An unsigned integer of n bytes (1 to 8): one of 8 bytes is its bits
-    public func uint(_ n: Int, _ le: Bool) throws -> Int { try uint(n, le, "") }
-
-    func uint(_ n: Int, _ le: Bool, _ path: StaticString) throws -> Int {
-        let s = try take(n, path, "")
+    mutating func uint(_ n: Int, _ le: Bool, _ path: StaticString, _ last: inout Int) throws -> Int {
+        let s = try take(n, path, "", &last)
         var v: UInt64 = 0
         for i in 0..<n {
-            v = (v << 8) | UInt64(s[le ? n - 1 - i : i])
+            v = (v << 8) | UInt64(s[last + (le ? n - 1 - i : i)])
         }
         return Int(truncatingIfNeeded: v)
     }
 
-    public func int(_ n: Int, _ le: Bool) throws -> Int { try int(n, le, "") }
-
-    func int(_ n: Int, _ le: Bool, _ path: StaticString) throws -> Int {
-        let v = try uint(n, le, path)
+    mutating func int(_ n: Int, _ le: Bool, _ path: StaticString, _ last: inout Int) throws -> Int {
+        let v = try uint(n, le, path, &last)
         let unused = 64 - n * 8
         return (v << unused) >> unused
     }
 
-    public func float(_ n: Int, _ le: Bool) throws -> Double { try float(n, le, "") }
+    // as a Float: a way through a Double makes a signalling NaN quiet
+    mutating func f32(_ le: Bool, _ path: StaticString, _ last: inout Int) throws -> Float {
+        Float(bitPattern: UInt32(truncatingIfNeeded: try uint(4, le, path, &last)))
+    }
 
-    func float(_ n: Int, _ le: Bool, _ path: StaticString) throws -> Double {
-        let bits = try uint(n, le, path)
+    mutating func float(_ n: Int, _ le: Bool, _ path: StaticString, _ last: inout Int) throws -> Double {
+        let bits = try uint(n, le, path, &last)
         return n == 4 ? Double(Float(bitPattern: UInt32(truncatingIfNeeded: bits))) : Double(bitPattern: UInt64(truncatingIfNeeded: bits))
     }
 }
 
-public final class BgnWriter {
-    public var data: [UInt8] = []
-
-    public init() {}
-
-    public func size() -> Int { data.count }
-
-    public func write(_ b: [UInt8]) { data.append(contentsOf: b) }
-
+// The output is the bytes written so far
+fileprivate extension Array where Element == UInt8 {
     // The low n bytes of v: encode has checked that the value of the field fits in them
-    public func uint(_ v: Int, _ n: Int, _ le: Bool) {
-        var s = [UInt8](repeating: 0, count: n)
-        var x = UInt64(truncatingIfNeeded: v)
+    mutating func uint(_ v: Int, _ n: Int, _ le: Bool) {
         for i in 0..<n {
-            s[le ? i : n - 1 - i] = UInt8(truncatingIfNeeded: x)
-            x >>= 8
+            append(UInt8(truncatingIfNeeded: v >> (8 * (le ? i : n - 1 - i))))
         }
-        data.append(contentsOf: s)
     }
 
-    public func float(_ v: Double, _ n: Int, _ le: Bool) {
+    mutating func f32(_ v: Float, _ le: Bool) {
+        uint(Int(v.bitPattern), 4, le)
+    }
+
+    mutating func float(_ v: Double, _ n: Int, _ le: Bool) {
         uint(n == 4 ? Int(Float(v).bitPattern) : Int(truncatingIfNeeded: v.bitPattern), n, le)
     }
 }
 
-public enum Bgn {
-    public static func at<T>(_ a: [T], _ i: Int) throws -> T {
+fileprivate enum Bgn {
+    static func at<T>(_ a: [T], _ i: Int) throws -> T {
         if i < 0 || i >= a.count {
             throw BgnError("index \(i) is out of range: the length is \(a.count)")
         }
@@ -244,7 +236,7 @@ public enum Bgn {
     }
 
     // The index, to assign to the element
-    public static func idx<T>(_ a: [T], _ i: Int) throws -> Int {
+    static func idx<T>(_ a: [T], _ i: Int) throws -> Int {
         if i < 0 || i >= a.count {
             throw BgnError("index \(i) is out of range: the length is \(a.count)")
         }
@@ -252,14 +244,14 @@ public enum Bgn {
     }
 
     // the first n bytes, to write
-    public static func head(_ a: [UInt8], _ n: Int) throws -> [UInt8] {
+    static func head(_ a: [UInt8], _ n: Int) throws -> [UInt8] {
         if n < 0 || n > a.count {
             throw BgnError("need \(n) bytes but the length is \(a.count)")
         }
         return Array(a[0..<n])
     }
 
-    public static func fill<T>(_ n: Int, _ make: () throws -> T) rethrows -> [T] {
+    static func fill<T>(_ n: Int, _ make: () throws -> T) rethrows -> [T] {
         var a: [T] = []
         for _ in 0..<n {
             a.append(try make())
@@ -267,14 +259,14 @@ public enum Bgn {
         return a
     }
 
-    public static func unwrap<T>(_ x: T?) throws -> T {
+    static func unwrap<T>(_ x: T?) throws -> T {
         guard let v = x else {
             throw BgnError("the value is not set")
         }
         return v
     }
 
-    public static func cast<T>(_ x: Any?, _ t: T.Type) throws -> T {
+    static func cast<T>(_ x: Any?, _ t: T.Type) throws -> T {
         guard let v = x as? T else {
             throw BgnError("the union field does not hold \(T.self)")
         }
@@ -282,14 +274,14 @@ public enum Bgn {
     }
 
     // / and % round to zero, as in C
-    public static func div(_ a: Int, _ b: Int) throws -> Int {
+    static func div(_ a: Int, _ b: Int) throws -> Int {
         if b == 0 {
             throw BgnError("division by zero")
         }
         return a.dividedReportingOverflow(by: b).partialValue
     }
 
-    public static func mod(_ a: Int, _ b: Int) throws -> Int {
+    static func mod(_ a: Int, _ b: Int) throws -> Int {
         if b == 0 {
             throw BgnError("division by zero")
         }
@@ -297,48 +289,48 @@ public enum Bgn {
     }
 
     // the order, the division and >> of two u64
-    public static func ult(_ a: Int, _ b: Int) -> Bool {
+    static func ult(_ a: Int, _ b: Int) -> Bool {
         UInt64(truncatingIfNeeded: a) < UInt64(truncatingIfNeeded: b)
     }
 
-    public static func udiv(_ a: Int, _ b: Int) throws -> Int {
+    static func udiv(_ a: Int, _ b: Int) throws -> Int {
         if b == 0 {
             throw BgnError("division by zero")
         }
         return Int(truncatingIfNeeded: UInt64(truncatingIfNeeded: a) / UInt64(truncatingIfNeeded: b))
     }
 
-    public static func umod(_ a: Int, _ b: Int) throws -> Int {
+    static func umod(_ a: Int, _ b: Int) throws -> Int {
         if b == 0 {
             throw BgnError("division by zero")
         }
         return Int(truncatingIfNeeded: UInt64(truncatingIfNeeded: a) % UInt64(truncatingIfNeeded: b))
     }
 
-    public static func shr(_ a: Int, _ n: Int) -> Int {
+    static func shr(_ a: Int, _ n: Int) -> Int {
         Int(truncatingIfNeeded: UInt64(truncatingIfNeeded: a) >> UInt64(truncatingIfNeeded: n))
     }
 
     // the integer of a float, toward zero
-    public static func f2i(_ x: Double) throws -> Int {
+    static func f2i(_ x: Double) throws -> Int {
         guard x >= -9.2233720368547758e18 && x < 9.2233720368547758e18 else {
             throw BgnError("\(x) does not fit in 64 bits")
         }
         return Int(x)
     }
 
-    public static func f2u(_ x: Double) throws -> Int {
+    static func f2u(_ x: Double) throws -> Int {
         x >= 9.2233720368547758e18 ? try f2i(x - 9.2233720368547758e18) ^ Int.min : try f2i(x)
     }
 
     // the float of the bits of an f32 or an f64, and the bits of the float
-    public static func f32(_ bits: Int) -> Double { Double(Float(bitPattern: UInt32(truncatingIfNeeded: bits))) }
-    public static func f64(_ bits: Int) -> Double { Double(bitPattern: UInt64(truncatingIfNeeded: bits)) }
-    public static func f32bits(_ v: Double) -> Int { Int(Float(v).bitPattern) }
-    public static func f64bits(_ v: Double) -> Int { Int(truncatingIfNeeded: v.bitPattern) }
+    static func f32(_ bits: Int) -> Double { Double(Float(bitPattern: UInt32(truncatingIfNeeded: bits))) }
+    static func f64(_ bits: Int) -> Double { Double(bitPattern: UInt64(truncatingIfNeeded: bits)) }
+    static func f32bits(_ v: Double) -> Int { Int(Float(v).bitPattern) }
+    static func f64bits(_ v: Double) -> Int { Int(truncatingIfNeeded: v.bitPattern) }
 
     // the same for an f16. Float16 is not on every platform
-    public static func f16(_ bits: Int) -> Double {
+    static func f16(_ bits: Int) -> Double {
         let sign = (bits & 0x8000) << 48
         let exponent = (bits >> 10) & 0x1f
         let fraction = bits & 0x3ff
@@ -350,7 +342,7 @@ public enum Bgn {
     }
 
     // rounds to the nearest, and to even in the middle
-    public static func f16bits(_ v: Double) -> Int {
+    static func f16bits(_ v: Double) -> Int {
         let bits = f64bits(v)
         let sign = (bits >> 48) & 0x8000
         var rest = bits & Int.max
@@ -376,17 +368,17 @@ public enum Bgn {
     }
 
     // the f32 and the f16 nearest to v
-    public static func toF32(_ v: Double) -> Double { Double(Float(v)) }
-    public static func toF16(_ v: Double) -> Double { f16(f16bits(v)) }
+    static func toF32(_ v: Double) -> Double { Double(Float(v)) }
+    static func toF16(_ v: Double) -> Double { f16(f16bits(v)) }
 
     // the f32 nearest to an integer
-    public static func i2f32(_ v: Int) -> Double { Double(Float(v)) }
-    public static func u2f32(_ v: Int) -> Double { Double(Float(UInt64(truncatingIfNeeded: v))) }
+    static func i2f32(_ v: Int) -> Double { Double(Float(v)) }
+    static func u2f32(_ v: Int) -> Double { Double(Float(UInt64(truncatingIfNeeded: v))) }
 
     // the float of a u64
-    public static func u2f(_ v: Int) -> Double { Double(UInt64(truncatingIfNeeded: v)) }
+    static func u2f(_ v: Int) -> Double { Double(UInt64(truncatingIfNeeded: v)) }
 
-    public static func le() -> Bool { 1.littleEndian == 1 }
+    static func le() -> Bool { 1.littleEndian == 1 }
 }
 )SWIFT";
 

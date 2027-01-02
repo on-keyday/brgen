@@ -14,7 +14,8 @@ ebmgen -i frame.bgn -o frame.ebm
 ebm2go -i frame.ebm --package=frame -o frame.go
 ```
 
-format は struct になり、`Read(io.Reader)` / `Write(io.Writer)` と、slice の `Decode` / `DecodeExact` / `Encode` / `Append` などを持つ。
+format は struct になり、`Read(io.Reader)` / `Write(io.Writer)` と、slice の `Decode` / `DecodeExact` / `Encode` / `Append` などを持つ。.bgn の名前は全部公開され、大文字の無い文字で始まる名前は前に `X` が付く
+(`format データ:` は `Xデータ`。Go が取れない文字 (🎅) は `u<16 進>`。ADR 0044)。
 
 ## エラー
 

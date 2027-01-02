@@ -77,13 +77,13 @@ ENCODE = [
 ]
 
 
-def java(work: pl.Path, generate) -> list:
+def java(work: pl.Path, generate, named) -> list:
     for name in SOURCES:
         generate("ebm2java", name, work / f"{name}.java", "--class-name", name)
-    calls = [f'show(() -> new {format}().decode(new {format.split(".")[0]}.BgnInput(hex("{data}"))));' for format, data in DECODE_INPUTS]
+    calls = [f'show(() -> new {named(format)}().decode(new {format.split(".")[0]}.BgnInput(hex("{data}"))));' for format, data in DECODE_INPUTS]
     for format, values, *_ in ENCODE:
         sets = " ".join(f"x.{field} = {value};" if isinstance(value, int) else f"x.{field} = new byte[{value[0]}];" for field, value in values.items())
-        calls.append(f'show(() -> {{ var x = new {format}(); {sets} x.encode(new {format.split(".")[0]}.BgnOutput()); }});')
+        calls.append(f'show(() -> {{ var x = new {named(format)}(); {sets} x.encode(new {format.split(".")[0]}.BgnOutput()); }});')
     catches = "".join(f" catch ({name}.BgnError e) {{ r = e.kind() + \" \" + e.offset() + \" \" + e.needed() + \" \" + e.getMessage(); same(e.getMessage(), e.path()); }}" for name in SOURCES)
     (work / "Main.java").write_text(f"""public class Main {{
     static byte[] hex(String s) {{ return java.util.HexFormat.of().parseHex(s); }}
@@ -102,10 +102,10 @@ def java(work: pl.Path, generate) -> list:
     return ["java", "-Dstdout.encoding=UTF-8", "Main"]
 
 
-def kotlin(work: pl.Path, generate) -> list:
+def kotlin(work: pl.Path, generate, named) -> list:
     for name in SOURCES:
         generate("ebm2kotlin", name, work / f"{name}.kt", "--package", name.lower())
-    place = lambda format: format.split(".")[0].lower() + "." + format.split(".")[1]
+    place = lambda format: format.split(".")[0].lower() + "." + named(format).split(".")[1]
     calls = [f'show {{ {place(format)}.decode(hex("{data}")) }}' for format, data in DECODE_INPUTS]
     for format, values, *_ in ENCODE:
         sets = " ".join(f"x.{field} = {value}.toUByte();" if isinstance(value, int) else f"x.{field} = ByteArray({value[0]});" for field, value in values.items())
@@ -127,13 +127,13 @@ fun main() {{
     return ["java", "-Dstdout.encoding=UTF-8", "-cp", "main.jar", "MainKt"]
 
 
-def scala(work: pl.Path, generate) -> list:
+def scala(work: pl.Path, generate, named) -> list:
     for name in SOURCES:
         generate("ebm2scala", name, work / f"{name}.scala", "--object-name", name)
-    calls = [f'show {{ new {format}().decode(new {format.split(".")[0]}.BgnInput(hex("{data}"))) }}' for format, data in DECODE_INPUTS]
+    calls = [f'show {{ new {named(format)}().decode(hex("{data}")) }}' for format, data in DECODE_INPUTS]
     for format, values, *_ in ENCODE:
         sets = " ".join(f"x.{field} = {value};" if isinstance(value, int) else f"x.{field} = new Array[Byte]({value[0]});" for field, value in values.items())
-        calls.append(f"show {{ val x = new {format}(); {sets} x.encode(new {format.split('.')[0]}.BgnOutput()) }}")
+        calls.append(f"show {{ val x = new {named(format)}(); {sets} x.encode() }}")
     catches = "".join(f"\n      case e: {name}.BgnError => same(e.getMessage, e.path); s\"${{e.kind}} ${{e.offset}} ${{e.needed}} ${{e.getMessage}}\"" for name in SOURCES)
     (work / "Main.scala").write_text(f"""object Main {{
   def hex(s: String): Array[Byte] = java.util.HexFormat.of().parseHex(s)
@@ -154,13 +154,13 @@ def scala(work: pl.Path, generate) -> list:
     return [java, "-Dstdout.encoding=UTF-8", *rest]
 
 
-def csharp(work: pl.Path, generate) -> list:
+def csharp(work: pl.Path, generate, named) -> list:
     for name in SOURCES:
         generate("ebm2csharp", name, work / f"{name}.cs", "--class-name", name)
-    calls = [f'Show(() => new {format}().decode(new {format.split(".")[0]}.BgnInput(System.Convert.FromHexString("{data}"))));' for format, data in DECODE_INPUTS]
+    calls = [f'Show(() => new {named(format)}().decode(new {format.split(".")[0]}.BgnInput(System.Convert.FromHexString("{data}"))));' for format, data in DECODE_INPUTS]
     for format, values, *_ in ENCODE:
         sets = " ".join(f"x.{field} = {value};" if isinstance(value, int) else f"x.{field} = new byte[{value[0]}];" for field, value in values.items())
-        calls.append(f'Show(() => {{ var x = new {format}(); {sets} x.encode(new {format.split(".")[0]}.BgnOutput()); }});')
+        calls.append(f'Show(() => {{ var x = new {named(format)}(); {sets} x.encode(new {format.split(".")[0]}.BgnOutput()); }});')
     catches = "".join(f" catch ({name}.BgnError e) {{ r = e.Kind + \" \" + e.Offset + \" \" + e.Needed + \" \" + e.Message; Same(e.Message, e.Path); }}" for name in SOURCES)
     (work / "Program.cs").write_text(f"""public static class Program {{
     static void Same(string message, string path) {{ if (!message.StartsWith(path + ": ", System.StringComparison.Ordinal)) {{ throw new System.Exception(path + " is not the start of " + message); }} }}
@@ -190,7 +190,7 @@ def csharp(work: pl.Path, generate) -> list:
     return ["dotnet", "bin/Debug/net8.0/errors.dll"]
 
 
-def python(work: pl.Path, generate) -> list:
+def python(work: pl.Path, generate, named) -> list:
     for name in SOURCES:
         generate("ebm2python", name, work / f"{name}.py")
     (work / "main.py").write_text("""import io, json, pickle, sys
@@ -233,11 +233,11 @@ show(later)
 show(lambda: Dns.PureLabel().decode(io.BufferedReader(Pipe(bytes.fromhex("0561")))))
 show(lambda: Probe.Ranges().decode(io.BufferedReader(Pipe(bytes.fromhex("050109090102000000000300")))))
 """, encoding="utf-8")
-    (work / "cases.json").write_text(json.dumps([DECODE_INPUTS, [(format, values) for format, values, *_ in ENCODE]]), encoding="utf-8")
+    (work / "cases.json").write_text(json.dumps([[(named(format), data) for format, data in DECODE_INPUTS], [(named(format), values) for format, values, *_ in ENCODE]]), encoding="utf-8")
     return [sys.executable, "-X", "utf8", "main.py"]
 
 
-def ruby(work: pl.Path, generate) -> list:
+def ruby(work: pl.Path, generate, named) -> list:
     for name in SOURCES:
         generate("ebm2ruby", name, work / f"{name}.rb")
     (work / "main.rb").write_text("""require "json"
@@ -258,10 +258,9 @@ def encode(x, values)
   values.each { |field, value| x.public_send(field + "=", value.is_a?(Integer) ? value : [0] * value[0]) }
   x.encode(StringIO.new)
 end
-# the name of a class: Range is one of Ruby, and サンタ does not start with an uppercase letter
+# the name is the one of the code (Range is one of Ruby, and is Range_ebm there)
 def find(name)
-  format = name.split(".")[1]
-  Object.const_get({"Range" => "Range_ebm", "サンタ" => "Vサンタ"}.fetch(format, format))
+  Object.const_get(name.split(".")[1])
 end
 def pipe(hex)
   reader, writer = IO.pipe(binmode: true)
@@ -282,7 +281,7 @@ end
 show { PureLabel.new.decode(pipe("0561")) }
 show { Ranges.new.decode(pipe("050109090102000000000300")) }
 """, encoding="utf-8")
-    (work / "cases.json").write_text(json.dumps([DECODE_INPUTS, [(format, values) for format, values, *_ in ENCODE]]), encoding="utf-8")
+    (work / "cases.json").write_text(json.dumps([[(named(format), data) for format, data in DECODE_INPUTS], [(named(format), values) for format, values, *_ in ENCODE]]), encoding="utf-8")
     return ["ruby", "-Ku", "-Eutf-8", "main.rb"]
 
 
@@ -309,8 +308,18 @@ LAST_READ = {
 
 
 def run(language: str, ebms: pl.Path, work: pl.Path) -> int:
+    # the name in the code of each format (a letter that is not ASCII is u<hex>, ADR 0044; a name of the
+    # language gets a mark): the generator lists them in its test info
+    names = {}
+
     def generate(tool: str, name: str, output: pl.Path, *flags: str) -> None:
-        output.write_bytes(sp.run([WORK_DIR / "tool" / tool, "-i", ebms / f"{name}.ebm", *flags], check=True, capture_output=True).stdout)
+        info = output.with_name(output.name + ".info.json")
+        output.write_bytes(sp.run([WORK_DIR / "tool" / tool, "-i", ebms / f"{name}.ebm", "--test-info", info, *flags], check=True, capture_output=True).stdout)
+        names[name] = json.loads(info.read_text(encoding="utf-8")).get("type_names", {})
+
+    def named(format: str) -> str:
+        module, name = format.split(".")
+        return f"{module}.{names.get(module, {}).get(name, name)}"
 
     decode = DECODE
     if language in ("python", "ruby"):
@@ -320,7 +329,7 @@ def run(language: str, ebms: pl.Path, work: pl.Path) -> int:
     cases += [(f"{format} {json.dumps(values)}", f"{kind} -1 0 {message}") for format, values, kind, message in ENCODE]
     cases += MORE.get(language, [])
     work.mkdir()
-    r = sp.run(LANGUAGES[language](work, generate), cwd=work, capture_output=True, text=True, encoding="utf-8")
+    r = sp.run(LANGUAGES[language](work, generate, named), cwd=work, capture_output=True, text=True, encoding="utf-8")
     got = [line[5:] for line in r.stdout.splitlines() if line.startswith("CASE ")]
     fails = 0
     for i, (case, want) in enumerate(cases):

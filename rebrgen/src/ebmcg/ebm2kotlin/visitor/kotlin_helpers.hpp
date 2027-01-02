@@ -1,6 +1,7 @@
 /*license*/
 #pragma once
 #include "../codegen.hpp"
+#include <ebmcodegen/stub/f32_element.hpp>
 
 namespace CODEGEN_NAMESPACE {
 
@@ -260,6 +261,9 @@ namespace CODEGEN_NAMESPACE {
         if (!expr) {
             return false;
         }
+        if (ebmcodegen::util::is_f32_element(ctx, target)) {
+            return true;
+        }
         if (expr->body.kind == ebm::ExpressionKind::INDEX_ACCESS || expr->body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
             return true;
         }
@@ -276,6 +280,42 @@ namespace CODEGEN_NAMESPACE {
 
     template <typename Ctx>
     expected<std::string> kotlin_place(Ctx& ctx, const ebm::ExpressionRef& target);
+
+    // Is the place an f32 that is kept as one? It is read and written without a way through a Double, which
+    // makes a signalling NaN quiet
+    template <typename Ctx>
+    expected<bool> kotlin_keeps_f32(Ctx& ctx, const ebm::ExpressionRef& target) {
+        MAYBE(expr, ctx.get(target));
+        if (expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
+            MAYBE(id, expr.body.id());
+            if (auto var = ctx.template get_field<"var_decl">(from_weak(id)); var && var->is_reference()) {
+                return kotlin_keeps_f32(ctx, var->initial_value);
+            }
+        }
+        if (!kotlin_is_kept_place(ctx, target)) {
+            return false;
+        }
+        MAYBE(info, kotlin_type_info(ctx, expr.body.type));
+        return info.value == KotlinValue::float32 && !info.optional;
+    }
+
+    // The f32 in the value of a place that keeps one: x of `(x).toDouble()`. Nothing if the value is of another form
+    inline std::optional<std::string> kotlin_f32_of_value(std::string_view value) {
+        constexpr std::string_view begin = "(", end = ").toDouble()";
+        if (value.size() < begin.size() + end.size() || !value.starts_with(begin) || !value.ends_with(end)) {
+            return std::nullopt;
+        }
+        value.remove_prefix(begin.size());
+        value.remove_suffix(end.size());
+        int depth = 0;
+        for (char c : value) {
+            depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+            if (depth < 0) {
+                return std::nullopt;
+            }
+        }
+        return std::string(value);
+    }
 
     // `place = value`: the value is converted to the type of the place
     template <typename Ctx>

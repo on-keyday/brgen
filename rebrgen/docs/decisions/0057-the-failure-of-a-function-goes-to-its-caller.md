@@ -58,6 +58,10 @@ format A:
 | c | `int half(uint8_t n, uint8_t* ebm_result)` | `if (half(self->a, &tmp) != 0) { return -1; }` |
 | python、rmw | 変わらない | 変わらない (例外、ERROR 命令が伝わる) |
 | lua、ruby、php、ts、dart、java、csharp、kotlin、scala、swift | 変わらない (swift の fn は元から `throws`) | `tmp = half(a)` (例外が伝わる) |
+| cpp | `Error<> half(uint8_t n, uint8_t& bgn_result)` | `if (auto bgn_err = half(a, tmp)) { return bgn_err; }` |
+| hike | `func half(n uint8) (uint8, int)` | `tmp, st = half(a)`、`if st != 0 { return st }` |
+| llvm | `define i32 @half(i8 %n, ptr %bgn_result)` | `br` で分け、失敗なら `ret i32 %st` |
+| wuffs | `pri func A.half!(n: base.u8) base.status` (結果は struct の field `ebm2wuffs_result_half`。C から呼べる method には、読むための `ebm2wuffs_get_<fn>()` も書く) | `st = this.half!(n: this.a)`、`if not st.is_ok() { return st }`、`tmp = this.ebm2wuffs_result_half` |
 
 他の言語は、この形を持つまで、印の付いた fn のある .bgn を生成時の error にする。
 

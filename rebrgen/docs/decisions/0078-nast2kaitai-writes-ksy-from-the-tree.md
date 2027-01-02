@@ -236,7 +236,7 @@ json2kaitai は、同じ比べ方で 152 (入力が 2286 の時)。断る理由�
   field を ebm2python の値と 1 つずつ比べ、Ruby と Java は Python と比べる。数は「期待どおりの入力 / 全入力」で、断った format の
   入力も分母に入れる。断る format が増えても減っても、`known.json` と違えば失敗する。
 - encode し直さないので、unictest とは別の CI の job (`kaitai`) にする。
-- `src/core/nast/test/kaitai_refused_test.py`: 断る文と場所、入口の選び方、腕の名前と順。
+- `src/core/nast/test/declarative_refused_test.py`: 断る文と場所、入口の選び方、腕の名前と順。
 
 ## これは X を意味しない
 

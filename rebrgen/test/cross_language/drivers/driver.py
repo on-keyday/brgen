@@ -77,12 +77,19 @@ def main():
     mod = importlib.util.module_from_spec(spec)
     sys.modules["generated"] = mod
     spec.loader.exec_module(mod)
+    # a format has another name in the code when the .bgn name is not one of Python (データ is
+    # u30c7u30fcu30bf, ADR 0044): test_info.json next to the generated file has the names
+    info = os.path.join(os.path.dirname(generated), "test_info.json")
+    names = {}
+    if os.path.exists(info):
+        with open(info, encoding="utf-8") as f:
+            names = json.load(f).get("type_names", {})
     with open(cases) as f:
         for i, line in enumerate(f):
             if i < start:
                 continue
             fmt, hexa = line.rstrip("\n").split("\t")
-            res = run(getattr(mod, fmt), bytes.fromhex(hexa))
+            res = run(getattr(mod, names.get(fmt, fmt)), bytes.fromhex(hexa))
             res["i"] = i
             print(json.dumps(res), flush=True)
 

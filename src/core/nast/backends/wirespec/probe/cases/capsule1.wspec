@@ -1,0 +1,11 @@
+module p.capsule1
+@endian big
+capsule C {
+  kind: u8,
+  len: u16,
+  payload: match kind within len {
+    1 => One { x: u8 },
+    _ => Raw { data: bytes[remaining] },
+  },
+}
+packet P { c: C, t: u8 }

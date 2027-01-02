@@ -6,6 +6,7 @@
 # Hike has no argv of its own yet, so the harness reads and writes files of fixed
 # names in its working directory. That way the program does not depend on the
 # input, and one build serves all the inputs of a format.
+import unictest_names
 import json
 import os
 import pathlib as pl
@@ -113,7 +114,8 @@ def main():
     TEST_TARGET_FILE = sys.argv[1]
     INPUT_FILE = sys.argv[2]
     OUTPUT_FILE = sys.argv[3]
-    TEST_TARGET_FORMAT = sys.argv[4]
+    # the name of the format in the code (type_names of the test info: データ is u30c7u30fcu30bf, ADR 0044)
+    TEST_TARGET_FORMAT = unictest_names.generated_name(TEST_TARGET_FILE, sys.argv[4])
 
     print(f"Testing {TEST_TARGET_FILE} with {INPUT_FILE} and {OUTPUT_FILE}")
 

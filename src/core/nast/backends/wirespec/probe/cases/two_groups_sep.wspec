@@ -1,0 +1,3 @@
+module p.two_groups_sep
+@endian big
+packet P { a: bits[4], b: bits[4], sep: bytes[0], c: bits[4], d: bits[12], }

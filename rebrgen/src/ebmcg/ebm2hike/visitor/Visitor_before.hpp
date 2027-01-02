@@ -26,3 +26,6 @@ std::set<std::uint64_t> copied_types;
 // place has no `_`
 std::map<std::string, std::string> place_names;
 std::set<std::string> place_names_taken;
+// in a function that can fail (ADR 0057), and what a failure returns before the status
+bool in_failing_function = false;
+std::string failing_result;

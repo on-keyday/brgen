@@ -3,20 +3,26 @@
 # the generated file: the table of the formats and the getters of each object (crossGetters).
 # The fields are read by fieldPairs: the union objects (`kind` and the members m0, m1 ...) give the
 # fields of the member that they hold, as members of the object that has them.
-import std/[os, strutils, options, typetraits]
+import std/[os, strutils, options, typetraits, sequtils]
+from std/unicode import Rune, runes, validateUtf8
 import generated, renamed
+
+proc crossJsonUnit(result: var string, c: int) =
+  result.add("\\u" & toHex(c, 4).toLowerAscii)
 
 proc crossJson*(s: string): string =
   result = "\""
-  for c in s:
-    case c
-    of '"': result.add("\\\"")
-    of '\\': result.add("\\\\")
-    else:
-      if ord(c) < 0x20 or ord(c) >= 0x7f:
-        result.add("\\u" & toHex(ord(c), 4).toLowerAscii)
-      else:
-        result.add(c)
+  # a name that is not ASCII (データ) is UTF-8: write its letters, not its bytes; other bytes one by one
+  let letters = validateUtf8(s) == -1
+  for r in (if letters: toSeq(s.runes) else: toSeq(s.items).mapIt(Rune(ord(it)))):
+    let c = int(r)
+    if c == ord('"'): result.add("\\\"")
+    elif c == ord('\\'): result.add("\\\\")
+    elif c < 0x20 or (c >= 0x7f and c < 0x10000): crossJsonUnit(result, c)
+    elif c >= 0x10000:
+      crossJsonUnit(result, 0xd800 + ((c - 0x10000) shr 10))
+      crossJsonUnit(result, 0xdc00 + ((c - 0x10000) and 0x3ff))
+    else: result.add(char(c))
   result.add("\"")
 
 # the name in the .bgn: ebm2nim adds X to a word of its own code (run.py lists them in renamed.nim)
@@ -27,6 +33,14 @@ proc crossName(k: string): string =
     result.setLen(result.len - 1)
   if soft:
     result = "?" & result
+
+# a field of this name is in res already: run.py compares names without case and `_`, and a getter
+# ("?name") of a field that is there does not count
+proc crossHas(res: seq[(string, string)], name: string): bool =
+  let n = crossName(name).replace("_", "").toLowerAscii
+  for (k, _) in res:
+    if crossName(k).replace("_", "").toLowerAscii == n:
+      return true
 
 proc crossInt(v: int64): string =
   if v < 0: crossJson("i64:" & $v) else: $v
@@ -116,10 +130,8 @@ proc crossRun*[T](data: seq[byte], reuse: var T, useReuse: bool): seq[(string, s
   try:
     if useReuse:
       # one object for all the inputs of the format: decode into it
-      var r = bgnReader(data, 0)
-      reuse.decode(r)
+      n = reuse.decodeInto(data)
       v = reuse
-      n = int(r.pos)
     else:
       (v, n) = T.decode(data)
   except BgnError as e:

@@ -1,0 +1,4 @@
+module p.member
+@endian big
+packet H { n: u8, }
+packet P { h: H, b: bytes[length: h.n], }

@@ -360,10 +360,8 @@
         "name": "failing_function_language",
         "source": "cases/failing_function_language.bgn",
         "tool": [
-            "ebm2cpp",
-            "ebm2hike",
-            "ebm2llvm",
-            "ebm2zig"
+            "ebm2p4",
+            "ebm2z3"
         ],
         "message": "can fail (assert at failing_function_language.bgn:3); a function that can fail is not supported for this language yet"
     },
@@ -400,6 +398,13 @@
         "source": "cases/failing_call_in_enum.bgn",
         "tool": "ebmgen",
         "message": "cannot be called here",
+        "line": 8
+    },
+    {
+        "name": "union_length_no_common_type",
+        "source": "cases/union_length_no_common_type.bgn",
+        "tool": "src2json",
+        "message": "member access through union type is only supported",
         "line": 8
     },
     {

@@ -39,7 +39,13 @@ def ebm_names(obj):
     return out
 
 
+def python_letters(name):
+    """The name in ebm2python: a letter that is not ASCII is u<hex> (名前 is u540du524d, ADR 0044)."""
+    return "".join(c if c.isascii() else f"u{ord(c):x}" for c in name)
+
+
 def ebm_get(obj, name):
+    name = python_letters(name)
     for n in (name, name + "_ebm"):
         if n in vars(obj):
             return getattr(obj, n)
@@ -85,7 +91,7 @@ class Compare:
                     self.differ(f"{at}.{name}", "nothing", expected)
             for v in values if expected is not ABSENT else []:
                 self.value(v, expected, f"{at}.{name}")
-        for name in ebm_names(want) - set(groups):
+        for name in ebm_names(want) - {python_letters(g) for g in groups}:
             self.differ(f"{at}.{name}", "no such field", ebm_get(want, name))
 
     def value(self, got, want, at):
@@ -140,7 +146,7 @@ def main():
     for item in job["inputs"]:
         with open(item["file"], "rb") as f:
             data = f.read()
-        want, want_error, got_error, dump = getattr(ebm, job["format"])(), None, None, None
+        want, want_error, got_error, dump = getattr(ebm, job.get("type_names", {}).get(job["format"], job["format"]))(), None, None, None
         compare = Compare(job["types"])
         try:
             want.decode(io.BytesIO(data))

@@ -16,6 +16,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "dart_helpers.hpp"
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
     // A word of Dart is a name with `_` after it. The encode and decode of a format take a reader
@@ -33,7 +34,7 @@ DEFINE_VISITOR(pre_visitor) {
         "yield", "_",
         // the types that the generated code names: a member or a variable of the same name
         // would hide them
-        "int", "double", "bool", "Object", "List", "Uint8List", "Bgn", "BgnReader", "BgnWriter",
+        "int", "double", "bool", "Object", "List", "Uint8List", "BgnErrorKind",
         "BgnException"};
     options.special = [](ebm::StatementKind kind, std::string& name) {
         if (kind == ebm::StatementKind::ENUM_MEMBER_DECL && name == "value") {
@@ -58,7 +59,10 @@ DEFINE_VISITOR(pre_visitor) {
         "Duration", "DateTime", "Uri", "Future", "Stream", "Sink", "Runes", "print", "identical",
         "Uint8List", "Int8List", "Uint16List", "Float32List", "Float64List", "ByteData", "Endian",
         "ByteBuffer", "TypedData", "main",
-        "Bgn", "BgnReader", "BgnWriter", "BgnException"};
+        "BgnErrorKind", "BgnException"};
+    options.letters = [](ebm::StatementKind kind, std::string& name) {
+        name = dart_letters(kind, name);
+    };
     ebmcodegen::util::set_class_identifier_modifier<InitialContext>(ctx, std::move(options));
     return pass;
 }

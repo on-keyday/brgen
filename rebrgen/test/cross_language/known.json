@@ -21,10 +21,10 @@
             "kinds": ["field values"]
         },
         {
-            "reason": "the bits of a NaN are not kept: Python, JavaScript, Lua, PHP, Swift, Kotlin, Dart and Ruby make a signalling NaN of an f32 quiet, and Ruby makes every NaN of an f32 0x7fc00000 (the sign and the payload are lost)",
+            "reason": "the bits of a NaN are not kept: Python, JavaScript, Lua, PHP, Dart and Ruby make a signalling NaN of an f32 quiet, and Ruby makes every NaN of an f32 0x7fc00000 (the sign and the payload are lost)",
             "source": "float_bits.bgn",
             "kinds": ["encoded bytes"],
-            "variants": ["python", "ts", "ts-bigint", "nast-ts", "nast-ts-bigint", "lua", "php", "swift", "kotlin", "dart", "ruby"]
+            "variants": ["python", "ts", "ts-bigint", "nast-ts", "nast-ts-bigint", "lua", "php", "dart", "ruby"]
         },
         {
             "reason": "the bits of a NaN are not kept: Ruby makes every NaN of an f32 0x7fc00000 (the sign and the payload are lost)",
@@ -85,6 +85,11 @@
             "reason": "the width of arithmetic, decided, not implemented yet (remove this when it is): 0xff + 2 into an element of a [3]u8; Python, Lua and PHP stop, Ruby keeps 273, Go, C++ and the others wrap by the type of the element and TypeScript by its Uint8Array",
             "source": "compound_assign.bgn",
             "variants": ["python", "lua", "php", "ruby"]
+        },
+        {
+            "reason": "the width of arithmetic, decided, not implemented yet (remove this when it is): half(a) * 16 with a = 0x84 does not fit in a u8; Go wraps it and the check of c passes, the others keep 0x420 and the check fails",
+            "source": "failing_function.bgn",
+            "message": "FailTwice.b: check failed"
         }
     ],
     "problems": [],

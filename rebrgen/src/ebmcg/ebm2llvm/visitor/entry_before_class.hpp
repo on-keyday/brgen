@@ -1831,6 +1831,22 @@ DEFINE_VISITOR(entry_before) {
             }
             params.write("ptr %optional_out");
         }
+        // ADR 0057: a function that can fail returns a status, 0 for a success, and stores its result
+        const bool fails = ctx.func_decl.attribute.can_fail();
+        const bool is_void = ctx.is(ebm::TypeKind::VOID, ctx.func_decl.return_type);
+        if (fails) {
+            if (optional_return || scalar_property_return) {
+                return unexpect_error("fn {} can fail, and its result is optional or a part of a union: this is not supported", ctx.identifier(ctx.item_id));
+            }
+            if (!is_void) {
+                if (!params.empty()) {
+                    params.write(", ");
+                }
+                params.write("ptr %bgn_result");
+            }
+            return_type = CODE("i32");
+            write_fail_reason(ctx, output);
+        }
         auto func_name = "@" + prefix + ctx.identifier(ctx.item_id);
         MAYBE_VOID(claimed, claim_function_name(ctx, prefix + std::string(ctx.identifier(ctx.item_id))));
         output.write("define ", optional_return ? "i1" : return_type.to_string(), " ", func_name, "(", params, ")");
@@ -1842,13 +1858,15 @@ DEFINE_VISITOR(entry_before) {
             auto saved_optional_out_param = ctx.config().optional_out_param;
             auto saved_scalar_property_return = ctx.config().scalar_property_return;
             const auto return_kind = ctx.get_kind(ctx.func_decl.return_type);
-            auto saved_returns_status = std::exchange(ctx.config().returns_status, return_kind == ebm::TypeKind::ENCODER_RETURN || return_kind == ebm::TypeKind::DECODER_RETURN);
+            auto saved_returns_status = std::exchange(ctx.config().returns_status, return_kind == ebm::TypeKind::ENCODER_RETURN || return_kind == ebm::TypeKind::DECODER_RETURN || fails);
+            auto saved_failing = std::exchange(ctx.config().in_failing_function, fails);
             ctx.config().in_function = true;
             ctx.config().optional_out_param = optional_return;
             ctx.config().scalar_property_return = scalar_property_return;
             MAYBE(own_parameters, ebm2llvm::copy_parameters(ctx, ctx.func_decl.body));
             auto body_res = ctx.visit(ctx.func_decl.body);
             ctx.config().returns_status = saved_returns_status;
+            ctx.config().in_failing_function = saved_failing;
             ctx.config().in_function = saved_in_function;
             ctx.config().optional_out_param = saved_optional_out_param;
             ctx.config().scalar_property_return = saved_scalar_property_return;
@@ -1861,8 +1879,8 @@ DEFINE_VISITOR(entry_before) {
             output.write(std::move(own_parameters));
             const bool is_open = !ebm2llvm::ends_with_terminator(body.to_string());
             output.write(std::move(body.to_writer()));
-            if (is_open && ctx.is(ebm::TypeKind::VOID, ctx.func_decl.return_type)) {
-                output.writeln("ret void");
+            if (is_open && is_void) {
+                output.writeln(fails ? "ret i32 0" : "ret void");
             }
         }
         output.writeln("}");
@@ -1972,6 +1990,19 @@ DEFINE_VISITOR(entry_before) {
                         return value_str;
                     }
                     return emit_conv(ts == "double" || fs == "half" ? "fpext" : "fptrunc");
+                }
+                // a float as a member of a union, and back: its bytes are at offset 0, as those of an integer
+                if (from_float && to_type.to_string().starts_with("%union.")) {
+                    auto slot = std::format("%cast{}", ctx.config().next_reg());
+                    ctx.config().function_local_variables.writeln(slot, " = alloca ", to_type.to_writer());
+                    got.get().writeln("store ", to_type.to_writer(), " zeroinitializer, ptr ", slot);
+                    got.get().writeln("store ", from_type.to_writer(), " ", value_str.to_writer(), ", ptr ", slot);
+                    return Result(slot);
+                }
+                if (to_float && from_type.to_string().starts_with("%union.")) {
+                    auto tmp = ebm2llvm::next_tmp(ctx);
+                    got.get().writeln(tmp, " = load ", to_type.to_writer(), ", ptr ", value_str.to_writer());
+                    return Result(tmp);
                 }
                 if (from_float && !to_float) {
                     return emit_conv(tk == ebm::TypeKind::INT ? "fptosi" : "fptoui");
@@ -2109,7 +2140,7 @@ DEFINE_VISITOR(entry_before) {
             return output;
         }
         if (is_nil(ctx.value)) {
-            output.writeln("ret void");
+            output.writeln(ctx.config().in_failing_function ? "ret i32 0" : "ret void");
         }
         else {
             auto added = ctx.add_writer();
@@ -2131,6 +2162,11 @@ DEFINE_VISITOR(entry_before) {
                 }
             }
             output.write(std::move(ctx.get_writer()->get()));
+            if (ctx.config().in_failing_function) {
+                output.writeln("store ", llvm_type.to_writer(), " ", returned, ", ptr %bgn_result");
+                output.writeln("ret i32 0");
+                return output;
+            }
             output.writeln("ret ", llvm_type.to_writer(), " ", returned);
         }
         return output;
@@ -2355,6 +2391,29 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(ret_ty, ctx.visit(ctx.type));
         auto ret_str = ret_ty.to_string();
         MAYBE(w, ctx.get_writer());
+        if (ctx.config().fallible_call_expression == get_id(ctx.item_id)) {
+            std::string slot;
+            if (ret_str != "void") {
+                slot = std::format("%returned{}", ctx.config().next_reg());
+                ctx.config().function_local_variables.writeln(slot, " = alloca ", ret_str);
+                args.write(args.empty() ? "" : ", ", "ptr ", slot);
+            }
+            const auto id = std::to_string(ctx.config().next_reg());
+            auto status = ebm2llvm::next_tmp(ctx);
+            w.get().writeln(status, " = call i32 ", func_name, "(", args, ")");
+            auto ok = ebm2llvm::next_tmp(ctx);
+            w.get().writeln(ok, " = icmp eq i32 ", status, ", 0");
+            w.get().writeln("br i1 ", ok, ", label %.Lcall.ok.", id, ", label %.Lcall.err.", id);
+            w.get().writeln_noindent(".Lcall.err.", id, ":");
+            w.get().writeln("ret i32 ", status);
+            w.get().writeln_noindent(".Lcall.ok.", id, ":");
+            if (slot.empty() || (ret_str != "ptr" && ebm2llvm::is_ptr_operand_type(ctx, ctx.type))) {
+                return Result(slot);
+            }
+            auto value = ebm2llvm::next_tmp(ctx);
+            w.get().writeln(value, " = load ", ret_str, ", ptr ", slot);
+            return Result(value);
+        }
         if (ret_str == "void") {
             w.get().writeln("call void ", func_name, "(", args, ")");
             return Result("");
@@ -2390,6 +2449,21 @@ DEFINE_VISITOR(entry_before) {
         auto tmp = ebm2llvm::next_tmp(ctx);
         w.get().writeln(tmp, " = icmp ne ptr ", ptr, ", null");
         return Result(tmp);
+    };
+
+    config.fallible_call_visitor = [](Context_Statement_FALLIBLE_CALL& ctx) -> expected<Result> {
+        MAYBE(call, ctx.get(ctx.fallible_call.call));
+        ctx.config().fallible_call_expression = get_id(call.id);
+        const auto leave = futils::helper::defer([&] { ctx.config().fallible_call_expression = 0; });
+        if (!is_nil(ctx.fallible_call.target)) {
+            return ebm2llvm::emit_store(ctx, ctx.fallible_call.target, ctx.fallible_call.call);
+        }
+        CodeWriter w;
+        auto added = ctx.add_writer();
+        MAYBE(unused, ctx.visit(ctx.fallible_call.call));
+        (void)unused;
+        w.write(std::move(ctx.get_writer()->get()));
+        return w;
     };
 
     config.is_error_visitor = [](Context_Expression_IS_ERROR& ctx) -> expected<Result> {

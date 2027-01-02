@@ -7,12 +7,51 @@
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 #include "ebmcodegen/stub/value_lifetime.hpp"
+#include <escape/escape.h>
 #include <algorithm>
 #include <format>
 #include <string_view>
 #include <unordered_set>
 
 namespace ebm2rust {
+    // The value of an error (ADR 0074): what is a Rust expression of a string. ebm2rattle keeps its
+    // Error, whose AssertError has the text of rattle_text.
+    inline std::string error_value(auto&& ctx, ebm::ErrorKind kind, std::string_view path, std::string_view what, std::string_view rattle_text, std::string_view needed = "") {
+        if (ctx.config().byte_slice_io) {
+            return std::format("Error::AssertError(\"{}\")", futils::escape::escape_str<std::string>(rattle_text));
+        }
+        std::string_view name = "Unspecified";
+        switch (ebmcodegen::util::error_kind_here(ctx, kind)) {
+            case ebm::ErrorKind::SHORT_INPUT:
+                name = "ShortInput";
+                break;
+            case ebm::ErrorKind::INVALID:
+                name = "Invalid";
+                break;
+            case ebm::ErrorKind::VALUE:
+                name = "Value";
+                break;
+            case ebm::ErrorKind::SHORT_OUTPUT:
+                name = "ShortOutput";
+                break;
+            case ebm::ErrorKind::UNSUPPORTED:
+                name = "Unsupported";
+                break;
+            default:
+                break;
+        }
+        const auto path_text = futils::escape::escape_str<std::string>(path);
+        if (!needed.empty()) {
+            return std::format("bgn_failure(BgnErrorKind::{}, BgnFailure {{ path: \"{}\", what: ({}).into(), offset: None, needed: ({}) as u64, source: None }})", name, path_text, what, needed);
+        }
+        return std::format("bgn_fail(BgnErrorKind::{}, \"{}\", {})", name, path_text, what);
+    }
+
+    // A string literal of Rust
+    inline std::string rust_text(std::string_view text) {
+        return "\"" + futils::escape::escape_str<std::string>(text) + "\"";
+    }
+
     // Whether a value of the type holds a floating point number, directly or in a member.
     bool contains_float(auto&& ctx, ebm::TypeRef type_ref, std::unordered_set<ebm::TypeRef>& visited) {
         if (is_nil(type_ref) || !visited.insert(type_ref).second) {
@@ -84,7 +123,7 @@ namespace ebm2rust {
         MAYBE(left, ctx.visit(left_ref));
         MAYBE(right, ctx.visit(right_ref));
         w.writeln("if ", left.to_writer(), " < ", right.to_writer(), " {");
-        w.indent_writeln("return Err(Error::AssertError(\"Length is negative\"));");
+        w.indent_writeln("return Err(", error_value(ctx, ebm::ErrorKind::INVALID, "", std::format("format!(\"the length is negative: {{}} - {{}}\", {}, {})", left.to_string(), right.to_string()), "Length is negative"), ");");
         w.writeln("}");
         return true;
     }
@@ -257,16 +296,19 @@ namespace ebm2rust {
         // The fn asks its reader how many bytes are left (GET_REMAINING_BYTES),
         // so the reader must also be Seek / AsyncSeek.
         HasSeek = 1 << 1,
+        // The fn (or one it calls with its reader) looks for a terminator, which needs a reader
+        // that can take bytes back (BrgenPeekReader). In async, such a fn takes that reader
+        // itself (`<name>_peek`), so a recursive format does not make a new reader type at each
+        // level.
+        HasPeek = 1 << 2,
     };
 
-    // Wrap an io-producing expression so `?` yields the structured Error type
-    // with a location tag (bm2rust map_io_error analogue). `loc` is a field/
-    // format layer path (see get_identifier_layer_str); it is embedded verbatim
-    // as a Rust &'static str literal, so callers pass identifier-like strings.
-    inline std::string map_io_err(bool is_decode, const std::string& loc, bool is_async = false) {
-        return std::format("{}.map_err(|e| Error::{}(\"{}\", e))?",
+    // Wrap an io-producing expression so `?` yields the Error of ADR 0074. `path` is the
+    // path of the .bgn (ebmcodegen::util::io_error_path), "" when not known.
+    inline std::string map_io_err(bool is_decode, const std::string& path, bool is_async = false) {
+        return std::format("{}.map_err(|e| {}(\"{}\", e))?",
                            is_async ? ".await" : "",
-                           is_decode ? "DecodeError" : "EncodeError", loc);
+                           is_decode ? "bgn_read_error" : "bgn_write_error", futils::escape::escape_str<std::string>(path));
     }
 
     // Reads `_sz` bytes into the Vec that `vec` borrows. A reader does not tell how much is
@@ -414,7 +456,7 @@ namespace ebm2rust {
         if (ctx.config().byte_slice_io) {
             switch (failure_of_function(ctx)) {
                 case FunctionFailure::result:
-                    return "return Err(Error::AssertError(\"unexpected value\"))";
+                    return "return Err(" + error_value(ctx, ebm::ErrorKind::VALUE, "", rust_text("the union holds another case than the one read"), "unexpected value") + ")";
                 case FunctionFailure::option:
                     return "return None";
                 case FunctionFailure::none:
@@ -432,7 +474,7 @@ namespace ebm2rust {
         if (ctx.config().byte_slice_io || (kind && *kind == ebm::FunctionKind::VECTOR_SETTER)) {
             switch (failure_of_function(ctx)) {
                 case FunctionFailure::result:
-                    return option + ".ok_or(Error::AssertError(\"unexpected value\"))?";
+                    return option + (ctx.config().byte_slice_io ? ".ok_or(" : ".ok_or_else(|| ") + error_value(ctx, ebm::ErrorKind::VALUE, "", rust_text("the field is absent"), "unexpected value") + ")?";
                 case FunctionFailure::option:
                     return option + "?";
                 case FunctionFailure::none:
@@ -480,7 +522,7 @@ namespace ebm2rust {
             failed = "return None";
         }
         else if (kind && (*kind == ebm::FunctionKind::ENCODE || *kind == ebm::FunctionKind::DECODE)) {
-            failed = "return Err(Error::AssertError(\"unexpected value\"))";
+            failed = "return Err(" + error_value(ctx, ebm::ErrorKind::VALUE, "", rust_text(ebmcodegen::util::union_error_text), "unexpected value") + ")";
         }
         if (failed.empty()) {
             return arm_getter(ctx, text, false, variant_index);

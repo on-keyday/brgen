@@ -198,6 +198,8 @@ jobs:
               ts_errors/run.py
               zig_errors/run.py
               zig_encode_memory/run.py
+              rust_errors/run.py
+              lua_errors/run.py
               odin_doc/run.py
               trace/run.py --all
               julia_doc/run.py
@@ -214,9 +216,10 @@ jobs:
               array_copy/run.py -l cpp,rust,rust-zero-copy,zig,llvm,rmw,ada
               eval_order/run.py -l c,cpp,rust,rust-zero-copy,zig,llvm,rmw,ada
           - name: cross_language
-            deps: ebm2go ebm2python ebm2ts ebm2cpp
+            deps: ebm2go ebm2python ebm2ts ebm2cpp ebm2nim
             tests: |
               cross_language/run.py
+              cross_language/run.py -l go,nim --reuse -f recursive_function|generics_recursive|recursive_member
           - name: subrange_offset-1
             deps: ebm2python ebm2go ebm2ts ebm2rust ebm2zig ebm2llvm ebm2dart ebm2elixir ebm2php ebm2lua ebm2ruby
             tests: |
@@ -408,6 +411,69 @@ jobs:
           cd rebrgen
           python test/kaitai_decode/run.py
 
+  # The .wspec of nast2wirespec, compiled to C by wirespec 0.4.2: every value is compared with
+  # ebm2python and every input is written again. See rebrgen/docs/decisions/0080. About a minute
+  # without the setup.
+  wirespec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Install mise
+        uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
+        with:
+          install: false
+      - name: Download rebrgen tool
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: rebrgen-native-tool
+          path: rebrgen/tool
+      - name: Download brgen tool
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: brgen-linux-llvm
+          path: .
+      - name: Download nast tool
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: nast-native-tool
+          path: nast-tool
+      - name: Install libc++-dev and libc++abi-dev
+        run: sudo apt-get update && sudo apt-get install libc++-dev libc++abi-dev -y
+      - name: Install python
+        working-directory: rebrgen
+        run: python script/setup_check_deps.py ebm2python
+      # There is no binary of wirespec to download. The commit is that of the tag v0.4.2, as in
+      # script/sandbox/Containerfile.
+      - name: Cache wirespec
+        id: wirespec
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: wirespec-bin
+          key: wirespec-279ba456dc5e8e1595dcddf5c49acd8044b86ab5-${{ runner.os }}-${{ runner.arch }}
+      - name: Build wirespec
+        if: steps.wirespec.outputs.cache-hit != 'true'
+        run: |
+          commit=279ba456dc5e8e1595dcddf5c49acd8044b86ab5
+          git init -q wirespec-src
+          cd wirespec-src
+          git fetch -q --depth 1 https://github.com/wirespec-lang/wirespec "$commit"
+          git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$commit"
+          cargo build --release --locked --config profile.release.strip=true --bin wirespec
+          mkdir -p ../wirespec-bin
+          cp target/release/wirespec runtime/wirespec_runtime.h ../wirespec-bin/
+      - name: Test
+        run: |
+          chmod -R +x tool/ rebrgen/tool/ nast-tool/
+          export PATH=$(pwd)/wirespec-bin:$PATH WIRESPEC_RUNTIME=$(pwd)/wirespec-bin
+          export NAST_BIN_DIR=$(pwd)/nast-tool
+          export LD_LIBRARY_PATH=$NAST_BIN_DIR:$(pwd)/tool:$(pwd)/rebrgen/tool:$LD_LIBRARY_PATH
+          cp ./tool/libs2j.so ./rebrgen/tool/libs2j.so
+          cd rebrgen
+          python test/wirespec_decode/run.py
+
   # The programs of rebrgen/sample_app, on the code that the generators of this commit write.
   # An app brings a ci.sh that generates, builds and tests it in about a minute, without the network.
   apps:
@@ -432,6 +498,8 @@ jobs:
           - name: pcapstat
             deps: ebm2rust
           - name: dns-proxy
+            deps: ebm2go
+          - name: quic-echo
             deps: ebm2go
     steps:
       - name: Checkout repository
