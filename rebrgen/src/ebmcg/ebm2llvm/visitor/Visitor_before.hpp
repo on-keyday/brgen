@@ -39,6 +39,11 @@ std::unordered_set<std::string> global_var_names;
 // global definitions already written (dedup of the same-name copies)
 std::unordered_set<std::string> emitted_globals;
 
+// the tags of the unions (includes.hpp UnionTag)
+// the field of a union -> its tag; filled once (union_tags_collected)
+std::unordered_map<std::uint64_t, UnionTag> union_tags;
+bool union_tags_collected = false;
+
 // STRUCT_DECL ids already emitted (dedup between nested_types and program blocks)
 std::unordered_set<std::uint64_t> declared_structs;
 

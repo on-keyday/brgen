@@ -12,8 +12,21 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
+#include <cstdint>
+#include <ebmcodegen/stub/state_flow.hpp>
 
 namespace ebm2llvm {
+    // The tag of a union (left out with --omit-union-tag): a slot of the struct that holds the
+    // union, which names the case (1 + its index) that decode or a setter wrote; 0 is no case.
+    // Encode and the getters read it, not the condition: the fields of the condition may be
+    // changed after the case was written.
+    struct UnionTag {
+        std::uint64_t holder = 0;               // the struct that has the union and the tag
+        std::vector<std::uint64_t> case_types;  // the type of case i + 1
+        std::string type;                       // i8, or i16 for more than 255 cases
+    };
+
     // The inside of a c"..." constant: `\HH` is the only escape.
     // A float constant from its bits. LLVM writes a float as the bits of the double of the same value.
     inline std::string float_constant(std::uint64_t bits, std::uint64_t width) {

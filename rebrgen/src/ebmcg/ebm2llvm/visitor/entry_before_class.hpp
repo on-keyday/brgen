@@ -134,22 +134,84 @@ namespace ebm2llvm {
         return line.starts_with("ret ") || line == "ret" || line.starts_with("br ") || line.starts_with("unreachable");
     }
 
+    // The tags of the unions (ebm2c does the same, ADR 0069): one for each field of a union
+    // that has a field in one of its cases. With --omit-union-tag only the unions whose case a
+    // state chooses have one.
+    inline void collect_union_tags(auto&& ctx) {
+        auto& config = ctx.config();
+        if (config.union_tags_collected) {
+            return;
+        }
+        config.union_tags_collected = true;
+        const bool omit = ctx.flags().omit_union_tag;
+        for (auto& stmt : ctx.module().module().statements) {
+            auto field = stmt.body.field_decl();
+            if (!field || field->is_state_variable()) {
+                continue;
+            }
+            auto type = ctx.get(field->field_type);
+            auto desc = type ? type->body.struct_union_desc() : nullptr;
+            if (!type || type->body.kind != ebm::TypeKind::STRUCT_UNION || !desc) {
+                continue;
+            }
+            // --omit-union-tag: a union whose case a state chooses keeps its tag (ADR 0089)
+            if (omit && !ebmcodegen::util::union_case_reads_state(get_visitor(ctx).module_, *type)) {
+                continue;
+            }
+            UnionTag tag;
+            tag.holder = get_id(field->parent_struct);
+            size_t fields_in_cases = 0;
+            for (auto& c : desc->variant_desc.members.container) {
+                tag.case_types.push_back(get_id(c));
+                auto case_type = ctx.get(c);
+                auto id = case_type ? case_type->body.id() : nullptr;
+                if (auto decl = id ? ctx.template get_field<"struct_decl">(from_weak(*id)) : nullptr) {
+                    fields_in_cases += decl->fields.container.size();
+                }
+            }
+            // a union without fields in any case (an `if` that only checks) holds nothing to read
+            if (fields_in_cases == 0) {
+                continue;
+            }
+            tag.type = tag.case_types.size() > 255 ? "i16" : "i8";
+            config.union_tags[get_id(stmt.id)] = std::move(tag);
+        }
+    }
+
     // enumerate the materialized slots of a struct in declaration order.
     // BULK_PRIMITIVE composites are one storage word (members are virtual,
     // accessed through accessor functions); every other composite kind
     // materializes its member fields individually (mirrors the default
     // COMPOSITE_FIELD_DECL visitor other backends rely on).
+    // fn(field, type, tag): tag is null for a field; for the tag of a union it is the tag, with
+    // the field of the union and no type. The tags of the struct come after its first slots if
+    // they are integers of 1 or 2 bytes, where the alignment of the next slot leaves a gap.
     ebmgen::expected<void> for_each_slot(auto&& ctx, const ebm::StructDecl& sd, auto&& fn) {
+        collect_union_tags(ctx);
+        std::vector<std::pair<ebm::StatementRef, ebm::TypeRef>> slots;
+        std::vector<std::pair<ebm::StatementRef, const UnionTag*>> tags;
+        auto add_tag = [&](const ebm::StatementRef& field) {
+            if (auto tag = ctx.config().union_tags.find(get_id(field)); tag != ctx.config().union_tags.end()) {
+                tags.emplace_back(field, &tag->second);
+            }
+        };
         for (auto& fref : sd.fields.container) {
+            add_tag(fref);
+            if (auto cfd = ctx.template get_field<"composite_field_decl">(fref)) {
+                // a union of a composite (a union with a prefix): its tag is in this struct too
+                for (auto& f : cfd->fields.container) {
+                    add_tag(f);
+                }
+            }
             if (auto fd = ctx.template get_field<"field_decl">(fref)) {
                 if (fd->is_state_variable() || fd->inner_composite()) {
                     continue;
                 }
-                MAYBE_VOID(v, fn(fref, fd->field_type));
+                slots.emplace_back(fref, fd->field_type);
             }
             else if (auto cfd = ctx.template get_field<"composite_field_decl">(fref)) {
                 if (cfd->kind == ebm::CompositeFieldKind::BULK_PRIMITIVE) {
-                    MAYBE_VOID(v, fn(fref, cfd->composite_type));
+                    slots.emplace_back(fref, cfd->composite_type);
                 }
                 else {
                     for (auto& f : cfd->fields.container) {
@@ -157,7 +219,7 @@ namespace ebm2llvm {
                             if (ifd->is_state_variable()) {
                                 continue;
                             }
-                            MAYBE_VOID(v, fn(f, ifd->field_type));
+                            slots.emplace_back(f, ifd->field_type);
                         }
                         else {
                             return unexpect_error("llvm struct: unsupported nested composite member kind");
@@ -169,7 +231,53 @@ namespace ebm2llvm {
                 return unexpect_error("llvm struct: unsupported field statement kind");
             }
         }
-        return {};
+        auto is_small = [&](ebm::TypeRef type_ref) {
+            auto type = ctx.get(type_ref);
+            if (!type) {
+                return false;
+            }
+            if (type->body.kind == ebm::TypeKind::BOOL) {
+                return true;
+            }
+            auto size = type->body.size();
+            return (type->body.kind == ebm::TypeKind::UINT || type->body.kind == ebm::TypeKind::INT) && size && size->value() <= 16;
+        };
+        auto write_tags = [&]() -> ebmgen::expected<void> {
+            for (auto& [field, tag] : std::exchange(tags, {})) {
+                MAYBE_VOID(v, fn(field, ebm::TypeRef{}, tag));
+            }
+            return {};
+        };
+        for (auto& [field, type] : slots) {
+            if (!tags.empty() && !is_small(type)) {
+                MAYBE_VOID(v, write_tags());
+            }
+            MAYBE_VOID(v, fn(field, type, static_cast<const UnionTag*>(nullptr)));
+        }
+        return write_tags();
+    }
+
+    // the index of the slot of the tag of the union `union_field` in its struct, and the struct
+    inline ebmgen::expected<std::pair<const UnionTag*, size_t>> union_tag_slot(auto&& ctx, ebm::StatementRef union_field) {
+        collect_union_tags(ctx);
+        auto found = ctx.config().union_tags.find(get_id(union_field));
+        if (found == ctx.config().union_tags.end()) {
+            return std::pair<const UnionTag*, size_t>{nullptr, 0};
+        }
+        MAYBE(sd, ctx.template get_field<"struct_decl">(ebm::StatementRef{found->second.holder}));
+        size_t idx = 0;
+        std::optional<size_t> at;
+        MAYBE_VOID(scan, for_each_slot(ctx, sd, [&](const ebm::StatementRef& sref, ebm::TypeRef, const UnionTag* tag) -> ebmgen::expected<void> {
+                       if (tag && get_id(sref) == get_id(union_field)) {
+                           at = idx;
+                       }
+                       idx++;
+                       return {};
+                   }));
+        if (!at) {
+            return unexpect_error("llvm: the tag of the union {} is not in its struct", ctx.identifier(union_field));
+        }
+        return std::pair<const UnionTag*, size_t>{&found->second, *at};
     }
 
     // (llvm struct type name, materialized field index) for a member statement
@@ -178,8 +286,8 @@ namespace ebm2llvm {
         MAYBE(sd, ctx.template get_field<"struct_decl">(from_weak(parent_struct)));
         size_t idx = 0;
         std::optional<size_t> found;
-        MAYBE_VOID(scan, for_each_slot(ctx, sd, [&](const ebm::StatementRef& sref, ebm::TypeRef) -> ebmgen::expected<void> {
-                       if (get_id(sref) == get_id(target)) {
+        MAYBE_VOID(scan, for_each_slot(ctx, sd, [&](const ebm::StatementRef& sref, ebm::TypeRef, const UnionTag* tag) -> ebmgen::expected<void> {
+                       if (!tag && get_id(sref) == get_id(target)) {
                            found = idx;
                        }
                        idx++;
@@ -467,8 +575,9 @@ namespace ebm2llvm {
 
     ebmgen::expected<LayoutInfo> layout_of_struct_fields(auto&& ctx, const ebm::StructDecl& sd) {
         LayoutInfo r{0, 1};
-        MAYBE_VOID(scan, for_each_slot(ctx, sd, [&](const ebm::StatementRef&, ebm::TypeRef slot_type) -> ebmgen::expected<void> {
-                       MAYBE(fl, layout_of(ctx, slot_type));
+        MAYBE_VOID(scan, for_each_slot(ctx, sd, [&](const ebm::StatementRef&, ebm::TypeRef slot_type, const UnionTag* tag) -> ebmgen::expected<void> {
+                       const size_t tag_size = tag && tag->type == "i16" ? 2 : 1;
+                       MAYBE(fl, tag ? ebmgen::expected<LayoutInfo>(LayoutInfo{tag_size, tag_size}) : layout_of(ctx, slot_type));
                        r.size = (r.size + fl.align - 1) / fl.align * fl.align + fl.size;
                        r.align = std::max(r.align, fl.align);
                        return {};
@@ -720,7 +829,11 @@ namespace ebm2llvm {
         CodeWriter w;
         MAYBE(struct_decl, ctx.template get_field<"struct_decl">(struct_ref));
         size_t index = 0;
-        MAYBE_VOID(scan, for_each_slot(ctx, struct_decl, [&](const ebm::StatementRef&, ebm::TypeRef slot_type) -> ebmgen::expected<void> {
+        MAYBE_VOID(scan, for_each_slot(ctx, struct_decl, [&](const ebm::StatementRef&, ebm::TypeRef slot_type, const UnionTag* tag) -> ebmgen::expected<void> {
+                       if (tag) {
+                           index++;
+                           return {};
+                       }
                        auto element = slot_type;
                        while (ctx.get_kind(element) == ebm::TypeKind::ARRAY) {
                            MAYBE(inner, ctx.template get_field<"body.element_type">(element));
@@ -893,7 +1006,11 @@ namespace ebm2llvm {
         w.writeln("entry:");
         size_t index = 0;
         bool any = false;
-        MAYBE_VOID(scan, for_each_slot(ctx, struct_decl, [&](const ebm::StatementRef&, ebm::TypeRef slot_type) -> ebmgen::expected<void> {
+        MAYBE_VOID(scan, for_each_slot(ctx, struct_decl, [&](const ebm::StatementRef&, ebm::TypeRef slot_type, const UnionTag* tag) -> ebmgen::expected<void> {
+                       if (tag) {
+                           index++;
+                           return {};
+                       }
                        MAYBE(own, own_function(ctx, slot_type));
                        if (!own.empty()) {
                            const auto field = std::format("%field{}", index);
@@ -1283,11 +1400,16 @@ DEFINE_VISITOR(entry_before) {
                 }
             }
         }
-        MAYBE_VOID(scan, ebm2llvm::for_each_slot(ctx, ctx.struct_decl, [&](const ebm::StatementRef&, ebm::TypeRef slot_type) -> expected<void> {
-                       MAYBE(t, ctx.visit(slot_type));
+        MAYBE_VOID(scan, ebm2llvm::for_each_slot(ctx, ctx.struct_decl, [&](const ebm::StatementRef&, ebm::TypeRef slot_type, const ebm2llvm::UnionTag* tag) -> expected<void> {
                        if (!first) {
                            fields_str += ", ";
                        }
+                       if (tag) {
+                           fields_str += tag->type;
+                           first = false;
+                           return {};
+                       }
+                       MAYBE(t, ctx.visit(slot_type));
                        fields_str += t.to_string();
                        first = false;
                        return {};
@@ -2610,6 +2732,75 @@ DEFINE_VISITOR(entry_before) {
                     w.writeln("store ", struct_type, " zeroinitializer, ptr ", address);
                     w.writeln("store ptr ", address, ", ptr ", slot);
                 }
+                return w;
+            }
+        }
+        if (check_type == ebm::InitCheckType::union_init_decode || check_type == ebm::InitCheckType::union_set ||
+            check_type == ebm::InitCheckType::union_get || check_type == ebm::InitCheckType::union_init_encode) {
+            // the tag of the union (ADR 0069, as ebm2c): the case that decode or a setter wrote
+            auto union_field = ctx.template get_field<"body.member.body.id">(ctx.init_check.target_field);
+            std::pair<const ebm2llvm::UnionTag*, size_t> tag_slot{nullptr, 0};
+            if (union_field) {
+                MAYBE(slot, ebm2llvm::union_tag_slot(ctx, from_weak(*union_field)));
+                tag_slot = slot;
+            }
+            if (auto tag = tag_slot.first) {
+                MAYBE(case_type, ctx.get_field<"type">(ctx.init_check.expect_value));
+                auto found = std::ranges::find(tag->case_types, get_id(case_type));
+                if (found == tag->case_types.end()) {
+                    return unexpect_error("llvm: the case of the union {} is not one of its cases", ctx.identifier(from_weak(*union_field)));
+                }
+                const auto number = std::to_string(found - tag->case_types.begin() + 1);
+                auto added = ctx.add_writer();
+                MAYBE(base, ctx.get_field<"body.base">(ctx.init_check.target_field));
+                MAYBE(holder_ptr, ebm2llvm::eval_lvalue(ctx, base));
+                MAYBE(union_address, ebm2llvm::eval_lvalue(ctx, ctx.init_check.target_field));
+                w.write(std::move(ctx.get_writer()->get()));
+                const auto holder_type = "%struct." + ctx.identifier(ebm::StatementRef{tag->holder});
+                auto tag_ptr = ebm2llvm::next_tmp(ctx);
+                w.writeln(tag_ptr, " = getelementptr inbounds ", holder_type, ", ptr ", holder_ptr, ", i32 0, i32 ", std::to_string(tag_slot.second));
+                auto id = std::to_string(ctx.config().next_reg());
+                if (check_type == ebm::InitCheckType::union_init_decode) {
+                    // The bytes can be those of another arm: a pointer must be null until decode sets it
+                    MAYBE(union_type, ctx.get_field<"type">(ctx.init_check.target_field));
+                    MAYBE(union_name, ctx.visit(union_type));
+                    w.writeln("store ", union_name.to_writer(), " zeroinitializer, ptr ", union_address);
+                    w.writeln("store ", tag->type, " ", number, ", ptr ", tag_ptr);
+                    return w;
+                }
+                auto current = ebm2llvm::next_tmp(ctx);
+                w.writeln(current, " = load ", tag->type, ", ptr ", tag_ptr);
+                auto other = ebm2llvm::next_tmp(ctx);
+                w.writeln(other, " = icmp ne ", tag->type, " ", current, ", ", number);
+                w.writeln("br i1 ", other, ", label %.Ltag.other.", id, ", label %.Ltag.same.", id);
+                w.writeln_noindent(".Ltag.other.", id, ":");
+                if (check_type == ebm::InitCheckType::union_set) {
+                    // the members of another case are not members of this one: they are set to zero
+                    MAYBE(union_type, ctx.get_field<"type">(ctx.init_check.target_field));
+                    MAYBE(union_name, ctx.visit(union_type));
+                    w.writeln("store ", union_name.to_writer(), " zeroinitializer, ptr ", union_address);
+                    w.writeln("store ", tag->type, " ", number, ", ptr ", tag_ptr);
+                    w.writeln("br label %.Ltag.same.", id);
+                }
+                else if (check_type == ebm::InitCheckType::union_get) {
+                    // the return after the cases, which gives no value
+                    MAYBE(body, ctx.get_field<"func_decl.body">(ctx.init_check.related_function));
+                    MAYBE(block, ctx.get_field<"block">(body));
+                    if (block.container.empty()) {
+                        return unexpect_error("llvm: the getter of the union {} has an empty body", ctx.identifier(from_weak(*union_field)));
+                    }
+                    MAYBE(none, ctx.visit(block.container.back()));
+                    w.write(none.to_writer());
+                    if (!ebm2llvm::ends_with_terminator(none.to_string())) {
+                        w.writeln("br label %.Ltag.same.", id);
+                    }
+                }
+                else {
+                    MAYBE(path, ebmcodegen::util::union_error_path(ctx, ctx.init_check));
+                    w.writeln("; error: ", path, ": ", ebmcodegen::util::union_error_text);
+                    w.writeln("ret i32 -1");
+                }
+                w.writeln_noindent(".Ltag.same.", id, ":");
                 return w;
             }
         }

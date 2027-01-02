@@ -49,8 +49,9 @@ STEPS = [
     ("s", -129, True, -129),
     ("f", 1e39, True, 1e39),
 ]
-# languages that keep every arm in the struct: before the first value the getter gives 0
-ZERO_ARMS = {"llvm"}
+# languages that keep every arm in the struct and do not know which one holds a value: before
+# the first value the getter gives 0 (none now: LLVM knows it by the tag of the union)
+ZERO_ARMS = set()
 C_TYPES = {"x": "uint16_t", "s": "int16_t", "f": "double"}
 
 

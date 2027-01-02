@@ -26,3 +26,4 @@
 /*here to write the hook*/
 
 FILE_EXTENSIONS(".ll");
+DEFINE_BOOL_FLAG(omit_union_tag, false, "omit-union-tag", "Do not add the byte that names the case a union holds: encode and the getters choose the case by its condition, and a value of another case is not noticed. A union whose case a state chooses keeps its byte");

@@ -787,4 +787,87 @@ namespace ebmcodegen::util {
         }
     };
 
+    // Whether the condition of a case of the union (a STRUCT_UNION type) reads a state variable:
+    // directly, or through a getter or a function that takes one. Such a union keeps the tag that
+    // names the case it holds also where the tags are left out (--omit-union-tag): a getter of a
+    // field that the state chooses looks at the case the union holds, as the state may have
+    // changed since the case was written.
+    inline bool union_case_reads_state(const ebmgen::MappingTable& mapping, const ebm::Type& union_type) {
+        auto desc = union_type.body.struct_union_desc();
+        if (!desc) {
+            return false;
+        }
+        auto takes_state = [&](const ebm::FunctionDecl& func) {
+            for (auto& param : func.params.container) {
+                auto stmt = mapping.get_statement(param);
+                auto decl = stmt ? stmt->body.param_decl() : nullptr;
+                if (decl && decl->is_state_variable()) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        auto is_state = [&](ebm::StatementRef ref) {
+            auto stmt = mapping.get_statement(ref);
+            if (!stmt) {
+                return false;
+            }
+            if (auto field = stmt->body.field_decl()) {
+                return field->is_state_variable();
+            }
+            if (auto param = stmt->body.param_decl()) {
+                return param->is_state_variable();
+            }
+            if (auto func = stmt->body.func_decl()) {
+                return takes_state(*func);
+            }
+            if (auto property = stmt->body.property_decl()) {
+                auto getter = mapping.get_statement(property->getter_function.id);
+                auto func = getter ? getter->body.func_decl() : nullptr;
+                return func && takes_state(*func);
+            }
+            return false;
+        };
+        std::unordered_set<std::uint64_t> seen;
+        bool found = false;
+        std::function<void(ebm::ExpressionRef)> walk = [&](ebm::ExpressionRef ref) {
+            if (found || !seen.insert(get_id(ref)).second) {
+                return;
+            }
+            auto expr = mapping.get_expression(ref);
+            if (!expr) {
+                return;
+            }
+            // a name refers to its declaration weakly: for_each_child does not give it
+            if (auto id = expr->body.id(); id && is_state(from_weak(*id))) {
+                found = true;
+                return;
+            }
+            StateFlow::for_each_child(expr->body, [&](auto child) {
+                using T = std::decay_t<decltype(child)>;
+                if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
+                    walk(child);
+                }
+                else if (is_state(child)) {
+                    found = true;
+                }
+            });
+        };
+        auto match_stmt = mapping.get_statement(desc->lowered_match_statement.id);
+        auto match = match_stmt ? match_stmt->body.match_statement() : nullptr;
+        if (!match) {
+            return false;
+        }
+        if (!is_nil(match->target)) {
+            walk(match->target);
+        }
+        for (auto& branch_ref : match->branches.container) {
+            auto branch = mapping.get_statement(branch_ref);
+            if (auto b = branch ? branch->body.match_branch() : nullptr) {
+                walk(b->condition.cond);
+            }
+        }
+        return found;
+    }
+
 }  // namespace ebmcodegen::util
