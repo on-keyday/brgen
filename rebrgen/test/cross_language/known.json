@@ -27,6 +27,12 @@
             "variants": ["python", "ts", "ts-bigint", "nast-ts", "nast-ts-bigint", "lua", "php", "dart", "ruby"]
         },
         {
+            "reason": "the bits of a NaN are not kept: Python, JavaScript, Lua, PHP, Dart and Ruby make a signalling NaN of an f32 quiet, and Ruby makes every NaN of an f32 0x7fc00000 (the sign and the payload are lost)",
+            "source": "function_checks.bgn",
+            "kinds": ["encoded bytes"],
+            "variants": ["python", "ts", "ts-bigint", "nast-ts", "nast-ts-bigint", "lua", "php", "dart", "ruby"]
+        },
+        {
             "reason": "the bits of a NaN are not kept: Ruby makes every NaN of an f32 0x7fc00000 (the sign and the payload are lost)",
             "source": "float_nan_not_equal.bgn",
             "kinds": ["encoded bytes"],

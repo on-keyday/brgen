@@ -180,6 +180,7 @@
   "rebrgen/src/test/format_config_type.bgn RuntimeMsb": "config.type with a byte order that is decided at run time: the byte order of a .wspec is fixed",
   "rebrgen/src/test/function_checks.bgn Division": "a choice whose sides divide: a .wspec computes both sides is not supported by nast2wirespec",
   "rebrgen/src/test/function_checks.bgn Elements": "fn safe_pairs assigns to a variable, and a value of a .wspec cannot change",
+  "rebrgen/src/test/function_checks.bgn Floats": "a floating point value: a .wspec has no type for it",
   "rebrgen/src/test/generics_field_arguments.bgn GenericAligned": "input.align: a .wspec cannot see the position",
   "rebrgen/src/test/generics_field_arguments.bgn GenericFromData": "a field that is read from the bytes of another field: a .wspec reads only the input",
   "rebrgen/src/test/generics_field_arguments.bgn GenericFromTwo": "a field that is read from the bytes of another field: a .wspec reads only the input",
