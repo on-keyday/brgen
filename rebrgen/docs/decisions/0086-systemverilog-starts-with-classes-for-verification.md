@@ -81,7 +81,20 @@ SV に例外は無い。`decode` と `encode` と fallible な fn は `BgnError`
 source ごとに 1 回 build する。harness は 1 つの `module` で、format の名前を `+format=` で受けて dispatch する
 (kotlin、swift の unictest と同じ形)。全 format を入れた build が失敗した時は、format ごとの build に戻る (1 つの format が
 compile できない時に、その source の全部が落ちないように)。format ごとに build すると、1 つ約 10 秒 × 750 format で
-CI に 1 時間の job が増えるため。`verilator -j` と `OBJCACHE` (ccache) の効果は、最初の版で測って書く。
+CI に 1 時間の job が増えるため。
+
+測った (2027-01-02、example の 15 個、144 入力、source 2 つずつ並べて):
+
+| 設定 | CPU 秒 (user+sys) | 壁の秒 |
+|---|---|---|
+| `verilator -j 2` (既定、`UNICTEST_VERILATOR_JOBS`) | 314 | 163 |
+| `-j 1` | 312 | 302 |
+| `-j 2` と `OBJCACHE=ccache`、空の cache | 308 | 180 |
+| 同じ物をもう一度 (cache にある) | 64 | 48 |
+
+`-j 2` は CPU を増やさずに壁の時間を半分にする。ccache は 1 つの job の中では効かない (source ごとに生成した C++ が違い、
+Verilator の runtime の部分は 1 回の build で 1 つの file にまとめられる)。同じ生成物を build し直す時だけ 5 分の 1 になるので、
+CI の run をまたいで cache を持つ時の候補として残し、今は使わない。全件は約 3960 CPU 秒 (2348 入力) で、CI は 2 つの part に分ける。
 option set の 2 つ目の候補は `-O3` (最適化で結果が変わらない事)。
 
 ## 代替案

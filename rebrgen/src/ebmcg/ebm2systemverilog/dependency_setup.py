@@ -22,7 +22,7 @@ VERILATOR_URL = f"https://github.com/verilator/verilator/archive/refs/tags/v{VER
 VERILATOR_SHA256 = "18658731b46922ef660bcb650be0aa503d751e5c17eb9d4644fdfabb11835198"
 PREFIX = pathlib.Path.home() / ".cache" / "bgn-verilator" / VERILATOR
 # to build Verilator (the generated C++ needs make, a C++ compiler and perl, which the runner has)
-BUILD_PACKAGES = ["autoconf", "flex", "bison", "help2man", "libfl-dev", "zlib1g-dev", "ccache"]
+BUILD_PACKAGES = ["autoconf", "flex", "bison", "help2man", "libfl-dev", "zlib1g-dev"]
 
 
 def download(url: str, sha256: str, archive: pathlib.Path) -> None:
@@ -73,10 +73,6 @@ def main() -> None:
     if installed_version(str(bin_dir / "verilator")) != VERILATOR:
         shutil.rmtree(PREFIX, ignore_errors=True)
         build()
-    # the runtime of the generated C++ is built by each test: ccache keeps it (OBJCACHE)
-    if shutil.which("ccache") and (env_file := os.environ.get("GITHUB_ENV")):
-        with open(env_file, "a", encoding="utf-8") as f:
-            f.write("OBJCACHE=ccache\n")
     with open(path_file, "a", encoding="utf-8") as f:
         f.write(str(bin_dir) + "\n")
     subprocess.check_call([bin_dir / "verilator", "--version"])

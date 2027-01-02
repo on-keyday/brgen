@@ -127,7 +127,7 @@ Verilator の `bit` では 0 になり、失敗にならない。ebmgen が検�
 ## 試験
 
 unictest の runner `ebm2systemverilog` が、source ごとに 1 回 `verilator --binary` で全部の format を build し、format の名前を `+format=` で渡して動かす。
-`UNICTEST_VERILATOR_JOBS` (既定 2) が `verilator -j` になる。`OBJCACHE=ccache` を置くと、Verilator の runtime の C++ を build の間で使い回す。
+`UNICTEST_VERILATOR_JOBS` (既定 2) が `verilator -j` になる。全件 (2348 入力) は約 3960 CPU 秒で、CI は 2 つの part に分ける。Verilator 5.054 は CI の job が source から build し、`~/.cache/bgn-verilator` を cache に持つ (`rebrgen/src/ebmcg/ebm2systemverilog/dependency_setup.py`)。
 
 ## 生成できない .bgn
 
