@@ -50,7 +50,36 @@ DEFINE_VISITOR(entry_before) {
     config.expression_statement_multiline_as_is = true;
     config.runtime_offset_add_prefix = "runtime_state.offset += (";
     config.runtime_offset_add_suffix = ");";
-    config.struct_definition_close = "endclass";
+    // a field of a format holds a new one from the start (a handle of a class is null)
+    config.struct_definition_close_wrapper = [](Context_Statement_STRUCT_DECL& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter ctor;
+        for (auto& f : ebmcodegen::util::stored_fields(ctx, ctx.struct_decl)) {
+            MAYBE(field, ctx.template get_field<"field_decl">(f));
+            MAYBE(type, ctx.get(field.field_type));
+            if (type.body.kind == ebm::TypeKind::STRUCT) {
+                ctor.writeln(ctx.identifier(f), " = new;");
+            }
+            else if (type.body.kind == ebm::TypeKind::ARRAY) {
+                MAYBE(elem, type.body.element_type());
+                if (ctx.is(ebm::TypeKind::STRUCT, elem)) {
+                    ctor.writeln("foreach (", ctx.identifier(f), "[i]) ", ctx.identifier(f), "[i] = new;");
+                }
+            }
+        }
+        CodeWriter w;
+        if (!ctor.empty()) {
+            w.writeln("function new();");
+            {
+                auto scope = w.indent_scope();
+                w.write(ctor);
+            }
+            w.writeln("endfunction");
+        }
+        w.writeln("endclass");
+        w.writeln();
+        return w;
+    };
     config.enum_member_accessor = "_";
     config.methods_inner_class = true;
     config.self_value = "this";
@@ -58,7 +87,13 @@ DEFINE_VISITOR(entry_before) {
     config.bool_true = "1'b1";
     config.bool_false = "1'b0";
     config.void_type = "void";
+    config.property_setter_return_type = "bit";
+    config.setter_status_ok = "1'b1";
+    config.setter_status_failure = "1'b0";
+    config.append_function = "push_back";
     config.usize_type_name = "longint";
+    config.array_size_get_function = "$size";
+    config.surrounded_array_size = true;
     config.meta_type_name = "longint";
     config.func_style_cast = false;
     config.metadata_comment_prefix = "//";
@@ -89,8 +124,9 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(elem, ctx.visit(ctx.element_type));
         auto e = elem.to_string();
+        // a queue: it grows by push_back, and is a value when it is assigned
         auto name = std::format("bgn_vec_{}", sv_type_key(e));
-        sv_typedef(ctx, name, std::format("typedef {} {}[];", e, name));
+        sv_typedef(ctx, name, std::format("typedef {} {}[$];", e, name));
         return Result(name);
     };
 
@@ -112,7 +148,7 @@ DEFINE_VISITOR(entry_before) {
     config.enum_decl_visitor = [](Context_Statement_ENUM_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         auto name = std::string(ctx.identifier());
-        std::string base = "bgn_u64";
+        std::string base = sv_int_type(ctx, 64, false);
         if (!is_nil(ctx.enum_decl.base_type)) {
             MAYBE(b, ctx.visit(ctx.enum_decl.base_type));
             base = b.to_string();
@@ -147,6 +183,11 @@ DEFINE_VISITOR(entry_before) {
             return Result{};
         }
         MAYBE(type, ctx.visit(ctx.field_decl.field_type));
+        if (is_nil(ctx.field_decl.parent_struct)) {
+            // a field outside of all formats is a variable of the package
+            ctx.config().global_section.writeln(type.to_writer(), " ", ctx.identifier(), ";");
+            return Result{};
+        }
         return CODELINE(type.to_writer(), " ", ctx.identifier(), ";");
     };
 
@@ -199,6 +240,17 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(type, ctx.visit(ctx.var_decl.var_type));
         auto name = std::string(ctx.identifier());
+        if (ctx.config().functions.empty()) {
+            // a variable of the file: a variable of the package, before the classes
+            std::string init;
+            if (!is_nil(ctx.var_decl.initial_value)) {
+                MAYBE(v, ctx.visit(ctx.var_decl.initial_value));
+                init = " = " + v.to_string();
+            }
+            const bool constant = ctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT;
+            ctx.config().global_section.writeln(constant ? "localparam " : "", type.to_writer(), " ", name, init, ";");
+            return Result{};
+        }
         MAYBE_VOID(declared, sv_declare_local(ctx, type.to_string(), name));
         if (is_nil(ctx.var_decl.initial_value)) {
             MAYBE(d, as_DEFAULT_VALUE(ctx, ctx.var_decl.var_type));
@@ -226,6 +278,9 @@ DEFINE_VISITOR(entry_before) {
             }
             case ebm::TypeKind::ARRAY:
                 return Result("'{default: 0}");
+            case ebm::TypeKind::STRUCT:
+                // a new one of the class: the default is where a value is assigned
+                return Result("new");
             case ebm::TypeKind::VECTOR:
                 return Result("{}");
             case ebm::TypeKind::ENCODER_RETURN:
@@ -255,6 +310,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln(e, " = ", ctx.identifier(ctx.read_data.io_ref), ".read_uint(", std::to_string(io->bytes), ", ", io->order("1", "0", "1"), ", ", sv_string_literal(path), ", bgn_v);");
         w.writeln("if (", e, " != null) return ", e, ";");
         w.writeln(target.to_writer(), " = ", type.to_writer(), "'(bgn_v);");
+        ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, std::to_string(io->bytes));
         return w;
     };
 
@@ -265,31 +321,59 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(io, ebmcodegen::util::scalar_io_of(ctx, ctx.write_data.data_type, ctx.write_data.attribute, ctx.write_data.size));
         if (!io || io->kind == ebmcodegen::util::ScalarIO::Kind::float_) return pass;
         MAYBE(target, ctx.visit(ctx.write_data.target));
-        return CODELINE(ctx.identifier(ctx.write_data.io_ref), ".write_uint(", std::to_string(io->bytes), ", ", io->order("1", "0", "1"), ", longint'(", target.to_writer(), "));");
+        CodeWriter w;
+        w.writeln(ctx.identifier(ctx.write_data.io_ref), ".write_uint(", std::to_string(io->bytes), ", ", io->order("1", "0", "1"), ", longint'(", target.to_writer(), "));");
+        ebmcodegen::util::append_runtime_offset(ctx, ctx.write_data.io_ref, w, std::to_string(io->bytes));
+        return w;
     };
 
-    // bytes into an array of fixed length: those that the array has, or the size of the read
-    config.read_data_bytes_io_wrapper = [](Context_Statement_READ_DATA& ctx, BytesType /*cand*/, Result target, std::string io_) -> expected<Result> {
+    // Bytes: into a queue (its elements are those that are read) or into an array of fixed length
+    // (the head of it: an alignment reads fewer)
+    config.read_data_bytes_io_wrapper = [](Context_Statement_READ_DATA& ctx, BytesType cand, Result target, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.read_data.lowered_statement()) return pass;
-        MAYBE(target_expr, ctx.get(ctx.read_data.target));
-        if (is_nil(target_expr.body.type) || !ctx.is(ebm::TypeKind::ARRAY, target_expr.body.type)) {
-            return unexpect_error("ebm2systemverilog: bytes of a variable length are not supported yet");
+        if (ctx.read_data.attribute.is_peek()) {
+            return unexpect_error("ebm2systemverilog: peek is not supported yet");
         }
-        MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
+        std::string size;
+        if (auto dyn = ctx.read_data.size.ref(); dyn && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
+            size = io_ + ".remaining()";
+        }
+        else {
+            MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
+            size = "longint'(" + size_str.to_string() + ")";
+        }
         MAYBE(e, sv_error_var(ctx));
+        MAYBE_VOID(declared, sv_declare_local(ctx, "longint", "bgn_n"));
         MAYBE(path, ebmcodegen::util::io_error_path(ctx, from_weak(ctx.read_data.field)));
         CodeWriter w;
-        w.writeln(e, " = ", io_, ".need(", size_str, ", ", sv_string_literal(path), ");");
+        w.writeln("bgn_n = ", size, ";");
+        w.writeln(e, " = ", io_, ".need(bgn_n, ", sv_string_literal(path), ");");
         w.writeln("if (", e, " != null) return ", e, ";");
-        w.writeln("for (int bgn_i = 0; bgn_i < ", size_str, "; bgn_i++) ", target.to_writer(), "[bgn_i] = ", io_, ".next();");
+        if (cand == BytesType::vector) {
+            w.writeln(target.to_writer(), " = {};");
+            w.writeln("for (longint bgn_i = 0; bgn_i < bgn_n; bgn_i++) ", target.to_writer(), ".push_back(", io_, ".next());");
+        }
+        else {
+            w.writeln("for (longint bgn_i = 0; bgn_i < bgn_n; bgn_i++) ", target.to_writer(), "[bgn_i] = ", io_, ".next();");
+        }
+        ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, "bgn_n");
         return w;
     };
     config.write_data_bytes_io_wrapper = [](Context_Statement_WRITE_DATA& ctx, BytesType /*cand*/, Result target, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.write_data.lowered_statement()) return pass;
         MAYBE(size_str, get_size_str(ctx, ctx.write_data.size));
-        return CODELINE("for (int bgn_i = 0; bgn_i < ", size_str, "; bgn_i++) ", io_, ".put(", target.to_writer(), "[bgn_i]);");
+        MAYBE_VOID(declared, sv_declare_local(ctx, "longint", "bgn_n"));
+        CodeWriter w;
+        w.writeln("bgn_n = longint'(", size_str, ");");
+        w.writeln("for (longint bgn_i = 0; bgn_i < bgn_n; bgn_i++) ", io_, ".put(", target.to_writer(), "[bgn_i]);");
+        ebmcodegen::util::append_runtime_offset(ctx, ctx.write_data.io_ref, w, "bgn_n");
+        return w;
+    };
+    config.get_remaining_bytes_custom = [](Context_Expression_GET_REMAINING_BYTES& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        return CODE(ctx.identifier(ctx.io_ref), ".remaining()");
     };
 
     // ADR 0074: the kind, the path, the message; a new BgnError is returned
@@ -369,7 +453,15 @@ DEFINE_VISITOR(entry_before) {
     // The file is a package: the runtime, the typedefs, the enums and the classes
     config.program_decl_custom = [](Context_Statement_PROGRAM_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(body, ctx.visit(ctx.block));
+        // a file that this one imports is in the same package
+        if (ctx.config().in_program++) {
+            auto inner = ctx.visit(ctx.block);
+            ctx.config().in_program--;
+            return inner;
+        }
+        auto visited = ctx.visit(ctx.block);
+        ctx.config().in_program--;
+        MAYBE(body, std::move(visited));
         auto& c = ctx.config();
         std::string name(ctx.flags().package_name);
         if (name.empty()) {
@@ -409,6 +501,10 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         w.writeln();
+        if (!c.global_section.empty()) {
+            w.write(c.global_section);
+            w.writeln();
+        }
         w.write(body.to_writer());
         w.writeln("endpackage");
         return w;

@@ -10,8 +10,8 @@
 
 ## 判断
 
-最初の ebm2systemverilog は、testbench で使う形 (検証用) を書く。format は `class`、可変長の配列は動的配列 `byte unsigned x[]`、
-入力と出力は queue `byte unsigned q[$]`、失敗は関数が返す `BgnError` の handle (成功は `null`)。
+最初の ebm2systemverilog は、testbench で使う形 (検証用) を書く。format は `class`、可変長の配列は queue `T x[$]` (push_back で伸び、代入で写る)、
+入力と出力は runtime の class `BgnReader` / `BgnWriter` (中に queue `byte unsigned data[$]`)、失敗は関数が返す `BgnError` の handle (成功は `null`)。
 試験の道具は image にある Verilator 5.054 (`verilator --binary`)。Icarus Verilog 13.0 は、この形を通せない (下の表) ので使わない。
 回路にできなくて良い。合成できる形 (固定長の format だけを `typedef struct packed` にする形) は、後で足せる別の mode として残し、今は作らない。
 合成の道具 (yosys など) では何も試していない (image に無い)。
@@ -47,14 +47,20 @@ Verilator の注意 (確かめた): tagged union は `Unsupported`。`$fread` �
 
 | .bgn | SystemVerilog |
 |---|---|
-| 符号無し・符号付きの整数 | `bit [n-1:0]` (u24 は `bit [23:0]`、幅そのまま)、`longint unsigned` / `longint` を計算に。2 値 (`bit`) にして x を持ち込まない |
+| 符号無し・符号付きの整数 | typedef `bgn_u<n>` = `bit [n-1:0]`、`bgn_i<n>` = `bit signed [n-1:0]` (u24 は `bit [23:0]`、幅そのまま)。cast は `bgn_u8'(x)`。2 値 (`bit`) にして x を持ち込まない |
 | enum | `typedef enum bit [n-1:0]`。名前の無い値も持てる (確かめた。`name()` は空) |
 | format | `class`。handle なので `=` は共有 (Julia と同じ)。.bgn の代入は生成した `copy()` (深い写し) |
-| 固定長の配列 | unpacked の `T x[N]` (値として写る) |
-| 可変長の配列 | 動的配列 `T x[]` |
+| 固定長の配列 | unpacked の `T x[N]` (値として写る。typedef `bgn_arr_<T>_<N>`) |
+| 可変長の配列 | queue `T x[$]` (typedef `bgn_vec_<T>`)。動的配列は push_back が無く、読む時に長さが先に分からない物 (終わりまで読む配列) に向かない |
 | union | tagged union が Verilator に無いので、kind と各 member を持つ class (Julia と同じ形) |
 | 自分を含む format | class の handle (無い事は `null`) |
-| 入力、出力 | `byte unsigned q[$]` と位置 (`ref int pos`)。`decode(const ref byte unsigned data[$], ref int pos)` |
+| 入力、出力 | `BgnReader` (`data[$]` と `pos`) と `BgnWriter` (`data[$]`) の handle。`function BgnError decode(BgnReader r)`、`function BgnError encode(BgnWriter w)` |
+
+SystemVerilog は宣言を block の文の前に書く (Verilator も途中の宣言を構文の誤りにする)。関数の局所変数は関数の始めに
+まとめて宣言し、元の場所で最初の値を入れる (同じ名前・同じ型は 1 つの変数、同じ名前で違う型は生成の誤り)。
+class の field と function は 1 つの名前空間 (Verilator は field と同じ名前の function を断る) なので、accessor は
+`get_<name>` と `set_<name>`。SystemVerilog の keyword と `bgn_` で始まる名前には `_` を足す。
+file は 1 つの `package` (名前は .bgn の名前、`--package-name` で変える)。import する .bgn も同じ package に入る。
 
 ## 失敗の返し方
 

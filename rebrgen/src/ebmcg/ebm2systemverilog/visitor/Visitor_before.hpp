@@ -24,3 +24,7 @@ struct SvFunction {
 std::vector<SvFunction> functions;
 // the enums, before the typedefs of arrays and the classes
 CodeWriter enum_section;
+// the depth of the programs being written: a file that one imports is in its package
+int in_program = 0;
+// the variables of the file: variables of the package, before the classes
+CodeWriter global_section;
