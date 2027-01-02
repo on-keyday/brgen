@@ -31,17 +31,7 @@ DEFINE_VISITOR(Expression_LITERAL_STRING) {
     if (!array && !vector) {
         return Result(sv_string_literal(literal.body.data));
     }
-    if (literal.body.data.empty()) {
-        return Result("{}");
-    }
     MAYBE(type, ctx.visit(ctx.type));
-    std::string s = type.to_string() + "'{";
-    bool first = true;
-    for (unsigned char c : literal.body.data) {
-        s += std::format("{}8'h{:02x}", first ? "" : ", ", c);
-        first = false;
-    }
-    s += "}";
-    return Result(s);
+    return Result(sv_bytes_literal(type.to_string(), literal.body.data));
 }
 

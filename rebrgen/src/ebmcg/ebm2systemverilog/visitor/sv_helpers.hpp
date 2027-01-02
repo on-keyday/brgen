@@ -27,6 +27,21 @@ namespace CODEGEN_NAMESPACE {
         return r;
     }
 
+    // Bytes of a string literal of bgn, as a value of type: `T'{8'h52, 8'h45}` (`{}` when empty)
+    inline std::string sv_bytes_literal(std::string_view type, std::string_view data) {
+        if (data.empty()) {
+            return "{}";
+        }
+        std::string s = std::string(type) + "'{";
+        bool first = true;
+        for (unsigned char c : data) {
+            s += std::format("{}8'h{:02x}", first ? "" : ", ", c);
+            first = false;
+        }
+        s += "}";
+        return s;
+    }
+
     // The keywords of SystemVerilog (IEEE 1800-2023 Annex B), the names of the runtime, and the
     // names that the generated code has (bgn_*)
     inline bool sv_is_reserved(const std::string& name) {
@@ -71,7 +86,17 @@ namespace CODEGEN_NAMESPACE {
         if (sv_is_reserved(name)) {
             name += "_";
         }
-        return name;
+        // Verilator takes only ASCII names: each other byte is `_x<hex>`
+        std::string r;
+        for (unsigned char c : name) {
+            if (c < 0x80) {
+                r += char(c);
+            }
+            else {
+                r += std::format("_x{:02x}", c);
+            }
+        }
+        return r;
     }
 
     // A typedef of the package, once
@@ -130,6 +155,53 @@ namespace CODEGEN_NAMESPACE {
     inline ebmgen::expected<std::string> sv_error_var(auto&& ctx) {
         MAYBE_VOID(declared, sv_declare_local(ctx, "BgnError", "bgn_e"));
         return std::string("bgn_e");
+    }
+
+    // A union that is a BgnAny: of formats, or of values without a common type
+    inline bool sv_is_any_union(const ebm::Type& type) {
+        if (type.body.kind == ebm::TypeKind::STRUCT_UNION) {
+            return true;
+        }
+        if (type.body.kind == ebm::TypeKind::VARIANT) {
+            auto desc = type.body.variant_desc();
+            return desc && is_nil(desc->common_type);
+        }
+        return false;
+    }
+
+    // The class that holds a member of a union: the class of a format, or `bgn_box_<type>` (a class
+    // with the value in `v`) for the others. value is set when the member is held in a box
+    inline ebmgen::expected<std::string> sv_union_arm(auto&& ctx, ebm::TypeRef member, bool* boxed = nullptr) {
+        MAYBE(type, ctx.get(member));
+        MAYBE(name, ctx.visit(member));
+        if (boxed) {
+            *boxed = false;
+        }
+        if (type.body.kind == ebm::TypeKind::STRUCT || type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+            return name.to_string();
+        }
+        if (sv_is_any_union(type)) {
+            return ebmgen::unexpect_error("ebm2systemverilog: a union in a union is not supported");
+        }
+        if (boxed) {
+            *boxed = true;
+        }
+        auto box = "bgn_box_" + sv_type_key(name.to_string());
+        auto& c = ctx.config();
+        if (c.union_arm_names.insert(box).second) {
+            c.union_arms.push_back(box);
+            c.class_names.push_back(box);
+            c.union_section.writeln("class ", box, " extends BgnAny;");
+            c.union_section.indent_writeln(name.to_string(), " v;");
+            c.union_section.writeln("endclass");
+            c.union_section.writeln("function automatic BgnAny ", box, "_of(", name.to_string(), " x);");
+            c.union_section.indent_writeln(box, " b = new;");
+            c.union_section.indent_writeln("b.v = x;");
+            c.union_section.indent_writeln("return b;");
+            c.union_section.writeln("endfunction");
+            c.union_section.writeln();
+        }
+        return box;
     }
 
 }  // namespace CODEGEN_NAMESPACE

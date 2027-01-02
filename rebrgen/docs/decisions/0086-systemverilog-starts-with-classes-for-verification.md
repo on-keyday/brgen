@@ -52,14 +52,21 @@ Verilator の注意 (確かめた): tagged union は `Unsupported`。`$fread` �
 | format | `class`。handle なので `=` は共有 (Julia と同じ)。.bgn の代入は生成した `copy()` (深い写し) |
 | 固定長の配列 | unpacked の `T x[N]` (値として写る。typedef `bgn_arr_<T>_<N>`) |
 | 可変長の配列 | queue `T x[$]` (typedef `bgn_vec_<T>`)。動的配列は push_back が無く、読む時に長さが先に分からない物 (終わりまで読む配列) に向かない |
-| union | tagged union が Verilator に無いので、kind と各 member を持つ class (Julia と同じ形) |
+| format の union | tagged union が Verilator に無い。生成する class は全部 `BgnAny` (中身の無い virtual class) を継承し、union の field は `BgnAny` の handle (何も選ばれていない時は `null`)。member は `bgn_as_<Member>(u)` (`$cast`、違う member なら `null`) で取り出し、`bgn_new_<Member>()` で作る。`bgn_as_<Member>(u).x = v` も書ける (Verilator 5.054 で確かめた)。member の property の accessor は union を持つ format に移す (`<Member>_get_<name>`) |
+| 共通の型がある値の union | その型 |
+| 共通の型が無い値の union | まだ無い (生成の誤り) |
+| property | getter `get_<name>()` を呼ぶ。SV の整数は `null` を持てないので、getter は pointer ではなく値を返し、property が無い時はその型の既定値 (class なら `null`)。IS_PRESENT は選ぶ側の field で調べる |
+| subrange | `BgnReader` に `bounded` (その先を入力が足しても変わらない範囲。終わりは short input でなく invalid) と `base` (入力の始めからの位置) を持たせ、`take(n)` と `sub(offset, n)` で範囲の reader を作る。出力は新しい `BgnWriter` に書き、長さを調べて外の writer に足す |
+| 浮動小数 | f32 は `shortreal`、f64 は `real`、bit は `$bitstoshortreal` などで写す。f16 はまだ無い |
 | 自分を含む format | class の handle (無い事は `null`) |
 | 入力、出力 | `BgnReader` (`data[$]` と `pos`) と `BgnWriter` (`data[$]`) の handle。`function BgnError decode(BgnReader r)`、`function BgnError encode(BgnWriter w)` |
 
 SystemVerilog は宣言を block の文の前に書く (Verilator も途中の宣言を構文の誤りにする)。関数の局所変数は関数の始めに
 まとめて宣言し、元の場所で最初の値を入れる (同じ名前・同じ型は 1 つの変数、同じ名前で違う型は生成の誤り)。
 class の field と function は 1 つの名前空間 (Verilator は field と同じ名前の function を断る) なので、accessor は
-`get_<name>` と `set_<name>`。SystemVerilog の keyword と `bgn_` で始まる名前には `_` を足す。
+`get_<name>` と `set_<name>`。.bgn の名前で `get_` か `set_` で始まる物 (`fn get_size()` と property `size` の getter が
+同じ名前になる)、SystemVerilog の keyword、`bgn_` で始まる名前には `_` を足す。ASCII でない byte は `_x<hex>` (Verilator は
+ASCII の名前だけを取る)。format の中に書いた format は、外の class の後の class。
 file は 1 つの `package` (名前は .bgn の名前、`--package-name` で変える)。import する .bgn も同じ package に入る。
 
 ## 失敗の返し方

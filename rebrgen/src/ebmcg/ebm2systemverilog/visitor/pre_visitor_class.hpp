@@ -25,6 +25,19 @@ DEFINE_VISITOR(pre_visitor) {
     // keyword of SystemVerilog gets `_`.
     auto* module_ = &ctx.module();
     ctx.module().set_identifier_modifier([module_](ebm::StatementRef ref, std::string& name) {
+        // a name of the .bgn that looks like an accessor gets `_` (`fn get_size()` beside the
+        // getter of `size`)
+        bool accessor = false;
+        if (auto stmt = module_->get_statement(ref)) {
+            if (auto fd = stmt->body.func_decl()) {
+                accessor = fd->kind == ebm::FunctionKind::PROPERTY_GETTER || fd->kind == ebm::FunctionKind::COMPOSITE_GETTER ||
+                           fd->kind == ebm::FunctionKind::PROPERTY_SETTER || fd->kind == ebm::FunctionKind::COMPOSITE_SETTER ||
+                           fd->kind == ebm::FunctionKind::VECTOR_SETTER;
+            }
+        }
+        if (!accessor && (name.starts_with("get_") || name.starts_with("set_"))) {
+            name += "_";
+        }
         if (auto stmt = module_->get_statement(ref)) {
             if (auto fd = stmt->body.func_decl()) {
                 switch (fd->kind) {

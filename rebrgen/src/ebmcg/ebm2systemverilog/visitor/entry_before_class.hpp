@@ -98,6 +98,8 @@ DEFINE_VISITOR(entry_before) {
     };
     config.enum_member_accessor = "_";
     config.methods_inner_class = true;
+    // a class is not in a class: the formats written in a format are classes after it
+    config.nested_types_after_class = true;
     config.self_value = "this";
     config.bool_type = "bit";
     config.bool_true = "1'b1";
@@ -135,6 +137,16 @@ DEFINE_VISITOR(entry_before) {
 
     config.make_int_type = [&ctx](size_t bits) -> expected<Result> { return Result(sv_int_type(ctx, bits, true)); };
     config.make_uint_type = [&ctx](size_t bits) -> expected<Result> { return Result(sv_int_type(ctx, bits, false)); };
+    // floats of IEEE 754: shortreal and real
+    config.make_float_type = [](size_t bits) -> expected<Result> {
+        if (bits == 32) {
+            return Result("shortreal");
+        }
+        if (bits == 64) {
+            return Result("real");
+        }
+        return unexpect_error("ebm2systemverilog: a float of {} bits is not supported", bits);
+    };
 
     // A fixed length array is an unpacked array of its elements, a typedef of the package (a type
     // of SystemVerilog has the length after the name)
@@ -160,11 +172,41 @@ DEFINE_VISITOR(entry_before) {
     config.struct_union_type_custom = [](Context_Type_STRUCT_UNION&) -> expected<Result> {
         return Result("BgnAny");
     };
+    // a union of values without a common type holds a class or a box of the value (sv_union_arm)
     config.variant_type_custom = [](Context_Type_VARIANT& ctx) -> expected<Result> {
         if (is_nil(ctx.variant_desc.common_type)) {
-            return unexpect_error("ebm2systemverilog: a union of values without a common type is not supported yet");
+            return Result("BgnAny");
         }
         return pass;
+    };
+
+    // a queue and a string literal (an array) are compared as two queues: SystemVerilog compares
+    // only values of one type
+    config.binary_op_wrapper = [](Context_Expression_BINARY_OP& ctx, Result& left, Result& right) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (ctx.bop != ebm::BinaryOp::equal && ctx.bop != ebm::BinaryOp::not_equal) {
+            return pass;
+        }
+        MAYBE(l, ctx.get(ctx.left));
+        MAYBE(r, ctx.get(ctx.right));
+        auto retyped = [&](const ebm::Expression& literal, const ebm::Expression& other, Result& text) -> expected<bool> {
+            auto str = literal.body.string_value();
+            if (literal.body.kind != ebm::ExpressionKind::LITERAL_STRING || !str || is_nil(other.body.type) || !ctx.is(ebm::TypeKind::VECTOR, other.body.type)) {
+                return false;
+            }
+            MAYBE(data, ctx.get(*str));
+            MAYBE(type, ctx.visit(other.body.type));
+            text = Result(sv_bytes_literal(type.to_string(), data.body.data));
+            return true;
+        };
+        MAYBE(rl, retyped(r, l, right));
+        if (!rl) {
+            MAYBE(lr, retyped(l, r, left));
+            if (!lr) {
+                return pass;
+            }
+        }
+        return CODE("(", left.to_writer(), " ", to_string(ctx.bop), " ", right.to_writer(), ")");
     };
 
     // `T'(x)`: a cast of SystemVerilog to a type of one name
@@ -180,14 +222,35 @@ DEFINE_VISITOR(entry_before) {
             return source;
         }
         MAYBE(from, ctx.get(from_expr.body.type));
-        if (to.body.kind == ebm::TypeKind::STRUCT_UNION) {
-            // a class is a BgnAny
+        if (sv_is_any_union(to)) {
+            if (sv_is_any_union(from)) {
+                return source;
+            }
+            // a class is a BgnAny; another value goes into its box
+            bool boxed = false;
+            MAYBE(arm, sv_union_arm(ctx, from_expr.body.type, &boxed));
+            if (boxed) {
+                return CODE(arm, "_of(", source.to_writer(), ")");
+            }
             return source;
         }
-        if (from.body.kind == ebm::TypeKind::STRUCT_UNION) {
+        if (sv_is_any_union(from)) {
             // the member out of the union: null when the union holds another one
-            MAYBE(type, ctx.visit(ctx.type));
-            return CODE("bgn_as_", type.to_writer(), "(", source.to_writer(), ")");
+            bool boxed = false;
+            MAYBE(arm, sv_union_arm(ctx, ctx.type, &boxed));
+            return CODE("bgn_as_", arm, "(", source.to_writer(), ")", boxed ? ".v" : "");
+        }
+        if (to.body.kind == ebm::TypeKind::VECTOR || to.body.kind == ebm::TypeKind::ARRAY) {
+            // a queue or an array of the same elements is assigned as it is; a cast of one cannot be
+            // indexed (`T'(x)[i]`), and Verilator does not cast an array to a queue
+            if (to.body.kind == ebm::TypeKind::VECTOR && from.body.kind == ebm::TypeKind::ARRAY) {
+                MAYBE(to_name, ctx.visit(ctx.type));
+                MAYBE(from_name, ctx.visit(from_expr.body.type));
+                auto fn = std::format("bgn_vec_of_{}", from_name.to_string());
+                sv_typedef(ctx, fn, std::format("function automatic {0} {1}({2} a);\n    {0} q;\n    foreach (a[i]) q.push_back(a[i]);\n    return q;\nendfunction", to_name.to_string(), fn, from_name.to_string()));
+                return CODE(fn, "(", source.to_writer(), ")");
+            }
+            return source;
         }
         if (to.body.kind == ebm::TypeKind::BOOL) {
             return CODE("(", source.to_writer(), " != 0)");
@@ -213,7 +276,15 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(m, ctx.get(members[i]));
                 MAYBE(md, m.body.enum_member_decl());
                 MAYBE(value, ctx.visit(md.value));
-                w.writeln(name, "_", ctx.identifier(members[i]), " = ", base, "'(", value.to_writer(), ")", i + 1 < members.size() ? "," : "");
+                auto value_text = value.to_string();
+                // a value that names another member of the enum: `<Enum>_<member>`
+                MAYBE(value_expr, ctx.get(md.value));
+                if (auto id = value_expr.body.id(); id && value_expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
+                    if (auto target = ctx.get(from_weak(*id)); target && target->body.kind == ebm::StatementKind::ENUM_MEMBER_DECL) {
+                        value_text = name + "_" + std::string(ctx.identifier(from_weak(*id)));
+                    }
+                }
+                w.writeln(name, "_", ctx.identifier(members[i]), " = ", base, "'(", value_text, ")", i + 1 < members.size() ? "," : "");
             }
         }
         w.writeln("} ", name, ";");
@@ -349,6 +420,8 @@ DEFINE_VISITOR(entry_before) {
             case ebm::TypeKind::USIZE:
             case ebm::TypeKind::BOOL:
                 return Result("0");
+            case ebm::TypeKind::FLOAT:
+                return Result("0.0");
             case ebm::TypeKind::ENUM: {
                 MAYBE(t, ctx.visit(ctx.type));
                 return CODE(t.to_writer(), "'(0)");
@@ -368,7 +441,7 @@ DEFINE_VISITOR(entry_before) {
                 // a union of values of one type is that type
                 auto desc = type.body.variant_desc();
                 if (!desc || is_nil(desc->common_type)) {
-                    return unexpect_error("ebm2systemverilog: a union of values without a common type is not supported yet");
+                    return Result("null");
                 }
                 return as_DEFAULT_VALUE(ctx, desc->common_type);
             }
@@ -403,7 +476,7 @@ DEFINE_VISITOR(entry_before) {
         if (is_bytes_type(ctx, ctx.read_data.data_type)) return pass;
         if (!whole_bytes_lowering(ctx.read_data.lowered_statement())) return pass;
         MAYBE(io, ebmcodegen::util::scalar_io_of(ctx, ctx.read_data.data_type, ctx.read_data.attribute, ctx.read_data.size));
-        if (!io || io->kind == ebmcodegen::util::ScalarIO::Kind::float_) return pass;
+        if (!io) return pass;
         MAYBE(e, sv_error_var(ctx));
         MAYBE_VOID(declared, sv_declare_local(ctx, "longint unsigned", "bgn_v"));
         MAYBE(path, ebmcodegen::util::io_error_path(ctx, from_weak(ctx.read_data.field)));
@@ -412,7 +485,13 @@ DEFINE_VISITOR(entry_before) {
         CodeWriter w;
         w.writeln(e, " = ", ctx.identifier(ctx.read_data.io_ref), ".read_uint(", std::to_string(io->bytes), ", ", io->order("1", "0", "1"), ", ", sv_string_literal(path), ", bgn_v);");
         w.writeln("if (", e, " != null) return ", e, ";");
-        w.writeln(target.to_writer(), " = ", type.to_writer(), "'(bgn_v);");
+        if (io->kind == ebmcodegen::util::ScalarIO::Kind::float_) {
+            // the bits of the float
+            w.writeln(target.to_writer(), " = ", io->bytes == 4 ? "$bitstoshortreal(bgn_u32'(bgn_v))" : "$bitstoreal(bgn_v)", ";");
+        }
+        else {
+            w.writeln(target.to_writer(), " = ", type.to_writer(), "'(bgn_v);");
+        }
         ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, std::to_string(io->bytes));
         return w;
     };
@@ -422,10 +501,14 @@ DEFINE_VISITOR(entry_before) {
         if (is_bytes_type(ctx, ctx.write_data.data_type)) return pass;
         if (!whole_bytes_lowering(ctx.write_data.lowered_statement())) return pass;
         MAYBE(io, ebmcodegen::util::scalar_io_of(ctx, ctx.write_data.data_type, ctx.write_data.attribute, ctx.write_data.size));
-        if (!io || io->kind == ebmcodegen::util::ScalarIO::Kind::float_) return pass;
+        if (!io) return pass;
         MAYBE(target, ctx.visit(ctx.write_data.target));
+        std::string bits = "longint'(" + target.to_string() + ")";
+        if (io->kind == ebmcodegen::util::ScalarIO::Kind::float_) {
+            bits = std::string(io->bytes == 4 ? "longint'($shortrealtobits(" : "longint'($realtobits(") + target.to_string() + "))";
+        }
         CodeWriter w;
-        w.writeln(ctx.identifier(ctx.write_data.io_ref), ".write_uint(", std::to_string(io->bytes), ", ", io->order("1", "0", "1"), ", longint'(", target.to_writer(), "));");
+        w.writeln(ctx.identifier(ctx.write_data.io_ref), ".write_uint(", std::to_string(io->bytes), ", ", io->order("1", "0", "1"), ", ", bits, ");");
         ebmcodegen::util::append_runtime_offset(ctx, ctx.write_data.io_ref, w, std::to_string(io->bytes));
         return w;
     };
@@ -683,12 +766,13 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(field, ctx.visit(ctx.init_check.target_field));
         MAYBE(expect_expr, ctx.get(ctx.init_check.expect_value));
         MAYBE(target_expr, ctx.get(ctx.init_check.target_field));
-        if (!ctx.is(ebm::TypeKind::STRUCT_UNION, target_expr.body.type)) {
-            return unexpect_error("ebm2systemverilog: a union of values without a common type is not supported yet");
+        MAYBE(target_type, ctx.get(target_expr.body.type));
+        if (!sv_is_any_union(target_type)) {
+            return unexpect_error("ebm2systemverilog: a check of a union of a value that is not a union");
         }
-        MAYBE(arm, ctx.visit(expect_expr.body.type));
+        MAYBE(arm, sv_union_arm(ctx, expect_expr.body.type));
         CodeWriter w;
-        w.writeln("if (bgn_as_", arm.to_writer(), "(", field.to_writer(), ") == null) begin");
+        w.writeln("if (bgn_as_", arm, "(", field.to_writer(), ") == null) begin");
         {
             auto scope = w.indent_scope();
             switch (ctx.init_check.init_check_type) {
@@ -706,7 +790,7 @@ DEFINE_VISITOR(entry_before) {
                     break;
                 }
                 default:
-                    w.writeln(field.to_writer(), " = bgn_new_", arm.to_writer(), "();");
+                    w.writeln(field.to_writer(), " = bgn_new_", arm, "();");
                     break;
             }
         }
@@ -740,7 +824,8 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         MAYBE(base_expr, ctx.get(ctx.base));
-        if (!ctx.is(ebm::TypeKind::STRUCT_UNION, base_expr.body.type)) {
+        MAYBE(base_type, ctx.get(base_expr.body.type));
+        if (!sv_is_any_union(base_type)) {
             return pass;
         }
         MAYBE(base, ctx.visit(ctx.base));
@@ -772,6 +857,7 @@ DEFINE_VISITOR(entry_before) {
                 name = "bgn_" + name;
             }
         }
+        name = sv_fix_name(std::move(name));
         CodeWriter w;
         w.writeln("// Code generated by ebm2systemverilog at https://github.com/on-keyday/brgen, DO NOT EDIT.");
         w.writeln("package ", name, ";");
