@@ -87,17 +87,17 @@ the fields their values one by one with the setters, and makes the variable-leng
   of one cannot be given to another, so the helper of item 5 is written three times.
 - Fix: generator: an imported .bgn as a package of its own, imported by the others.
 
-### 7. A getter needs the state the decoder had, and is empty with another
+### 7. A getter needed the state the decoder had, and was empty with another (fixed: ADR 0089)
 
 - Happened: a field in a branch chosen by the state (`qstate.encrypted`,
-  `qstate.enable_length`) is read with a state that the caller rebuilds. With the wrong one the
-  getter gives an empty value, not an error: on the long header of RFC 9001 A.2,
-  `DstConnId.Id(&qpacket.QUICState{EnableLength: true})` is empty, and with `QUICState{}` it is
-  `8394c8f03e515708`. The state the decoder used is changed by the decoder itself
-  (`enable_length` is set by `OneRTTPacketHeader`), so it cannot simply be kept.
-- Avoided: each read gives the state of that header by hand (`packet.go`).
-- Fix: generator: the branch taken could be kept in the struct (it is: the union holds one
-  case), and a getter could use it in place of the state.
+  `qstate.enable_length`) was read with a state that the caller rebuilt. With the wrong one the
+  getter gave an empty value, not an error: on the long header of RFC 9001 A.2,
+  `DstConnId.Id(&qpacket.QUICState{EnableLength: true})` was empty, and with `QUICState{}` it
+  was `8394c8f03e515708`. The state the decoder used is changed by the decoder itself
+  (`enable_length` is set by `OneRTTPacketHeader`), so it could not simply be kept.
+- Fixed: generator: a getter takes no state; it looks at the branch the union holds, which
+  decode or a setter chose (`DstConnId.Id()`, `hdr.Initial()`). `packet.go` no longer makes a
+  state for reading. The setters still take the state.
 
 ### 8. A short header is read wrong with the default state
 
