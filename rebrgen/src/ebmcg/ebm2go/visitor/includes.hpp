@@ -1932,4 +1932,56 @@ func shortOfWholeInput{0}(err error) error {{
         }
     }
 
+    // A vector read by a counted loop is emptied first (`v = []T{}`) and then appended to.
+    // Made with room for the count, it does not grow and copy its elements on the way.
+    // The count comes from the input and may be a lie; the room is bounded by what it can
+    // still hold: at most one element per byte left of a slice, and 4096 elements. A lying
+    // count fails before the end of its array, and that failure ends the decode, so the
+    // room that is never used is made at most once per level of nesting, not once per array.
+    // A reader has no bytes left to tell, so it is bounded by 256 elements.
+    // A count of 0 makes an empty vector that is not nil, as `[]T{}` does.
+    inline ebmgen::expected<void> note_vector_capacity(auto&& ctx, ebm::StatementRef io_ref, ebm::StatementRef lowered) {
+        ebmgen::MappingTable& mt = get_visitor(ctx).module_;
+        auto block_stmt = mt.get_statement(lowered);
+        if (!block_stmt || !block_stmt->body.block() || block_stmt->body.block()->container.size() != 2) {
+            return {};
+        }
+        auto& c = block_stmt->body.block()->container;
+        auto clear = mt.get_statement(c[0]);
+        auto loop_stmt = mt.get_statement(c[1]);
+        if (!clear || !loop_stmt || clear->body.kind != ebm::StatementKind::ASSIGNMENT ||
+            loop_stmt->body.kind != ebm::StatementKind::LOOP_STATEMENT) {
+            return {};
+        }
+        auto loop = loop_stmt->body.loop();
+        if (loop->loop_type != ebm::LoopType::COUNTED || !loop->collection()) {
+            return {};
+        }
+        auto value = mt.get_expression(*clear->body.value());
+        if (!value || value->body.kind != ebm::ExpressionKind::DEFAULT_VALUE) {
+            return {};
+        }
+        auto vec_type = mt.get_type(value->body.type);
+        if (!vec_type || vec_type->body.kind != ebm::TypeKind::VECTOR) {
+            return {};
+        }
+        MAYBE(count, ctx.visit(*loop->collection()));
+        std::string bound;
+        if (ctx.config().io_strategy.is_slice()) {
+            auto io_ = std::string(ctx.identifier(io_ref));
+            bound = std::format("len({}) - {}, 4096", io_, offset_ref(io_));
+        }
+        else {
+            bound = "256";
+        }
+        auto count_txt = count.to_string();
+        MAYBE(count_type, ctx.template get_field<"type">(*loop->collection()));
+        MAYBE(count_type_txt, ctx.visit(count_type));
+        if (count_type_txt.to_string() != "int") {
+            count_txt = std::format("int({})", count_txt);
+        }
+        ctx.config().vector_capacity[get_id(c[0])] = std::format("max(min({}, {}), 0)", count_txt, bound);
+        return {};
+    }
+
 }  // namespace ebm2go

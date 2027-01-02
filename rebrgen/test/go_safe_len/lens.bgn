@@ -14,3 +14,17 @@ format Text:
 format Nested:
     inner :Bytes
     items :[2]Bytes
+
+# a count from the input makes a vector with room for it (not for []byte, which the limit is for):
+# a lying count must not make a large vector
+format Item:
+    a :u8
+    b :u32
+
+format Many:
+    count :u32
+    items :[count]Item
+
+format Outer:
+    count :u32
+    inner :[count]Many

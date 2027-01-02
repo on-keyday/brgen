@@ -22,6 +22,12 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_ASSIGNMENT_before) {
     using namespace CODEGEN_NAMESPACE;
+    if (auto cap = ctx.config().vector_capacity.find(get_id(ctx.item_id)); cap != ctx.config().vector_capacity.end()) {
+        MAYBE(target, ctx.visit(ctx.target));
+        MAYBE(type, ctx.get_field<"type">(ctx.value));
+        MAYBE(type_txt, ctx.visit(type));
+        return CODELINE(target.to_writer(), " = make(", type_txt.to_writer(), ", 0, ", cap->second, ")");
+    }
     // The statements of a value that reads the input (`x = u4(input.get(u8))`) come before the call
     auto reads = ctx.add_writer();
     MAYBE(assigned, setter_assignment(ctx, ctx.target, [&] { return ctx.visit(ctx.value); }));

@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"runtime"
 	"testing"
 	"testing/iotest"
 )
@@ -101,5 +102,67 @@ func TestNotLimited(t *testing.T) {
 	var v Bytes
 	if _, err := v.Decode(bytesOf(limit + 1)); err != nil {
 		t.Errorf("slice: %v", err)
+	}
+}
+
+// A vector is made with room for the count that the input gives; a count that is a lie must not
+// make a large vector. It is bounded by the bytes left (slice) or 256 elements (reader), and
+// 4096 elements, so a short input with the largest count allocates little, also nested.
+func allocated(f func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+func TestLyingCount(t *testing.T) {
+	const most = 2 << 20 // 2 MB
+	huge := []byte{0xff, 0xff, 0xff, 0xff}
+	// each Many element: count 0xffffffff again and nothing more
+	nested := append(append([]byte{}, huge...), bytes.Repeat(huge, 64)...)
+	for _, c := range []struct {
+		name  string
+		input []byte
+		value interface {
+			Decode([]byte) ([]byte, error)
+			Read(io.Reader) error
+		}
+	}{
+		{"Many", append(append([]byte{}, huge...), bytes.Repeat([]byte{1}, 4096)...), &Many{}},
+		{"Outer", nested, &Outer{}},
+	} {
+		var err error
+		n := allocated(func() { _, err = c.value.Decode(c.input) })
+		if err == nil {
+			t.Errorf("%s slice: no error", c.name)
+		}
+		if n > most {
+			t.Errorf("%s slice: %d bytes allocated", c.name, n)
+		}
+		n = allocated(func() { err = c.value.Read(bytes.NewReader(c.input)) })
+		if err == nil {
+			t.Errorf("%s reader: no error", c.name)
+		}
+		if n > most {
+			t.Errorf("%s reader: %d bytes allocated", c.name, n)
+		}
+	}
+}
+
+// what the room does not change: all the elements are read, and a count of 0 is an empty
+// vector that is not nil, as before
+func TestCountRead(t *testing.T) {
+	in := []byte{0, 0, 0, 2, 1, 0, 0, 0, 5, 2, 0, 0, 0, 6}
+	var m Many
+	if _, err := m.Decode(in); err != nil || len(m.Items) != 2 || m.Items[1].B != 6 {
+		t.Fatalf("%v %+v", err, m)
+	}
+	if err := m.Read(bytes.NewReader(in)); err != nil || len(m.Items) != 2 || m.Items[0].B != 5 {
+		t.Fatalf("reader: %v %+v", err, m)
+	}
+	if _, err := m.Decode([]byte{0, 0, 0, 0}); err != nil || m.Items == nil || len(m.Items) != 0 {
+		t.Fatalf("count 0: %v %#v", err, m.Items)
 	}
 }
