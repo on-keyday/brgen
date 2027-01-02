@@ -123,7 +123,8 @@ class Python(Language):
     name = "python"
 
     def build(self, ebm, dir, formats):
-        self.generate(ebm, dir / "generated.py")
+        # test_info.json has the names that the generator gave to the formats (the driver reads it)
+        self.generate(ebm, dir / "generated.py", ["--test-info", dir / "test_info.json"])
         return {"python": [sys.executable, "-B", DRIVERS / "driver.py", dir / "generated.py"]}
 
 
@@ -131,7 +132,8 @@ class TypeScript(Language):
     name = "ts"
 
     def build(self, ebm, dir, formats):
-        self.generate(ebm, dir / "number.ts", [])
+        # test_info.json has the names that the generator gave to the formats (the driver reads it)
+        self.generate(ebm, dir / "number.ts", ["--test-info", dir / "test_info.json"])
         self.generate(ebm, dir / "bigint.ts", ["--use-bigint"])
         node = ["node", "--no-warnings", "--max-old-space-size=1024", DRIVERS / "driver.ts"]
         return {"ts": [*node, dir / "number.ts"], "ts-bigint": [*node, dir / "bigint.ts"]}
@@ -150,18 +152,20 @@ class Go(Language):
         # test_info.json has the names of the fields that the .bgn does not name (the driver leaves them out)
         self.generate(ebm, dir / "generated.go", [*self.flags, "--test-info", dir / "test_info.json"])
         info = json.loads((dir / "test_info.json").read_text())
-        return self.compile(dir, formats, "driver.go", "go", info.get("unnamed_fields", []), info.get("union_types", []))
+        return self.compile(dir, formats, "driver.go", "go", info.get("unnamed_fields", []), info.get("union_types", []), info.get("type_names", {}))
 
-    def compile(self, dir, formats, driver, name, unnamed=(), unions=()):
+    def compile(self, dir, formats, driver, name, unnamed=(), unions=(), type_names={}):
         (dir / "go.mod").write_text("module cross\n\ngo 1.21\n")
         shutil.copy(DRIVERS / driver, dir / "driver.go")
-        cases = "".join(f'\tcase "{f}":\n\t\treturn &{f}{{}}\n' for f in formats)
+        # the name of a format in the code (type_names: データ is Xデータ, ADR 0044)
+        cases = "".join(f'\tcase {json.dumps(f, ensure_ascii=False)}:\n\t\treturn &{type_names.get(f, f)}{{}}\n' for f in formats)
         names = "".join(f"\t{json.dumps(n)}: true,\n" for n in unnamed)
         union_names = "".join(f"\t{json.dumps(n)}: true,\n" for n in unions)
         (dir / "formats.go").write_text(
             f"package main\n\nfunc newFormat(name string) format {{\n\tswitch name {{\n{cases}\t}}\n\treturn nil\n}}\n\n"
             f"var unnamedFields = map[string]bool{{\n{names}}}\n\n"
-            f"var unionTypes = map[string]bool{{\n{union_names}}}\n"
+            f"var unionTypes = map[string]bool{{\n{union_names}}}\n",
+            encoding="utf-8",
         )
         exe = dir / f"driver_go{EXE}"
         call(["go", "build", "-ldflags=-s -w", "-o", exe, "."], cwd=dir, env=self.env)
@@ -220,7 +224,8 @@ class Cpp(Language):
     def build(self, ebm, dir, formats):
         header = dir / "generated.hpp"
         # a .bgn may have a config.cpp.namespace of its own
-        self.generate(ebm, header, [*self.flags, "--namespace=generated"])
+        self.generate(ebm, header, [*self.flags, "--namespace=generated", "--test-info", dir / "test_info.json"])
+        type_names = json.loads((dir / "test_info.json").read_text()).get("type_names", {})
         text = header.read_text()
         dumps = []
         for m in re.finditer(r"^struct (\w+) \{\n(.*?)^\};", text, re.M | re.S):
@@ -234,9 +239,9 @@ class Cpp(Language):
         main += [f"void dump_members(const {n}& v, std::string& out);\n" for n, _ in dumps]
         main += [f"void dump_members(const {n}& v, std::string& out) {{\n{b}}}\n" for n, b in dumps]
         main.append("}  // namespace generated\nstatic cross::Run find(const std::string& name) {\n")
-        main += [f'    if (name == "{f}") {{\n        return cross::run<generated::{f}>;\n    }}\n' for f in formats]
+        main += [f'    if (name == {json.dumps(f, ensure_ascii=False)}) {{\n        return cross::run<generated::{type_names.get(f, f)}>;\n    }}\n' for f in formats]
         main.append("    std::abort();\n}\nint main(int argc, char** argv) {\n    return cross::main(argc, argv, find);\n}\n")
-        (dir / "main.cpp").write_text("".join(main))
+        (dir / "main.cpp").write_text("".join(main), encoding="utf-8")
         exe = dir / f"driver_cpp{EXE}"
         call([*self.command, "-include-pch", self.pch, dir / "main.cpp", "-o", exe])
         return {"cpp": [exe]}
@@ -947,6 +952,18 @@ def as_float(x):
 UNNAMED = re.compile(r"#\d+")
 
 
+def letters_key(k: str) -> str:
+    """A name with letters that are not ASCII in one form (ADR 0044): each such letter as u<hex>, the
+    form of the languages that do not take them, and without the X that Go puts before a public name
+    that starts with a letter without a capital (X種類値 is u7a2eu985eu5024)."""
+    if k.isascii():
+        return k
+    if len(k) > 1 and k[0] == "X" and not k[1].isascii():
+        k = k[1:]
+    return "".join(c if c.isascii() else f"u{ord(c):x}" for c in k)
+
+
+
 def canonical(v, padded=frozenset(), unnamed_soft=False):
     """Names without case and '_' ; anonymous fields by the id that all generators share.
     The zeros at the end of a field of `padded` do not count. With `unnamed_soft`, an unnamed
@@ -958,7 +975,7 @@ def canonical(v, padded=frozenset(), unnamed_soft=False):
             k = k.lstrip("?")
             k = re.sub(r"^_?(?:tmp|field|Unnamed_Field_)(\d+)$", r"#\1", k)  # ebm2lua: _tmpN; ebm2ada: Unnamed_Field_N
             k = re.sub(r"_ebm$", "", k)  # added to a name that is a keyword of the language
-            k = k.replace("_", "").lower()
+            k = letters_key(k).replace("_", "").lower()
             if soft and k in out and not isinstance(out[k], Soft):
                 continue
             x = canonical(x, padded, unnamed_soft)

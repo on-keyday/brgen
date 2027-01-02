@@ -225,6 +225,8 @@ def run(args, ksc, jar, tmp):
         job.write_text(json.dumps({
             "ksy_dir": str(tmp / f"k{k}"), "ebm_dir": str(ebm_dir), "ebm_module": module[key[0]], "format": key[1], "id": name,
             "unnamed": json.loads((ebm_dir / f"{module[key[0]]}.info.json").read_text()).get("unnamed_fields", []),
+            # the name of the format in the code of ebm2python (データ is u30c7u30fcu30bf, ADR 0044)
+            "type_names": json.loads((ebm_dir / f"{module[key[0]]}.info.json").read_text()).get("type_names", {}),
             "class": "".join(w.capitalize() for w in name.split("_")), "types": dict(yaml[path].get("types") or {}, **{name: yaml[path]}), "inputs": inputs,
             # the state that the format reads before it sets it: ebm2python starts with zeros too
             "params": [{"bool": False, "bytes": ""}.get(p["type"], 0) for p in yaml[path].get("params") or []],

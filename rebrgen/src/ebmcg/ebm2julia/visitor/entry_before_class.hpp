@@ -35,6 +35,9 @@ namespace CODEGEN_NAMESPACE {
 }  // namespace CODEGEN_NAMESPACE
 
 DEFINE_VISITOR(entry_before) {
+    // ADR 0044: the letters of a name that are not ASCII are written as they are (the language or this
+    // generator takes them: non_ascii_names.bgn), not as the u<hex> of the mapping
+    ctx.module().keep_name_letters();
     using namespace CODEGEN_NAMESPACE;
     // two names that are one after `_` is added (end and end_) are an error, as two of the same
     // name (ADR 0044). A field and a function are not in one namespace in Julia.

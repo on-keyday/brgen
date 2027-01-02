@@ -400,6 +400,9 @@ static ebmgen::expected<CODEGEN_NAMESPACE::Result> compute_with_offset(CODEGEN_N
 }
 
 DEFINE_VISITOR(entry_before) {
+    // ADR 0044: the letters of a name that are not ASCII go by the rule of the language (the identifier
+    // modifier and the style of the names of the place), not the u<hex> of all of them of the mapping
+    ctx.module().keep_name_letters();
     using namespace CODEGEN_NAMESPACE;
     ctx.config().array_type_has_length = true;
     // the struct of a case of a union is not a part of the API (it was tmp<id>): its name made from

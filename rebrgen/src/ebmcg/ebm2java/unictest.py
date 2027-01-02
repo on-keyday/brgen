@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Test logic for ebm2java: compile the generated module with javac and run a
 # decode -> re-encode round trip against the input file.
+import unictest_names
 import json
 import os
 import pathlib as pl
@@ -14,7 +15,8 @@ def main():
     TEST_TARGET_FILE = sys.argv[1]  # The generated .java file
     INPUT_FILE = sys.argv[2]
     OUTPUT_FILE = sys.argv[3]
-    TEST_TARGET_FORMAT = sys.argv[4]  # The format (nested class) name
+    # the name of the format in the code (type_names of the test info: データ is u30c7u30fcu30bf, ADR 0044)
+    TEST_TARGET_FORMAT = unictest_names.generated_name(TEST_TARGET_FILE, sys.argv[4])  # The format (nested class) name
     OPTION_SET_NAME = sys.argv[5]
     ADDITIONAL_ARGS = sys.argv[6:] if len(sys.argv) > 6 else []
 

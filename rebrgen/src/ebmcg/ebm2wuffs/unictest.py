@@ -12,6 +12,7 @@
 # struct, not carried in tokens, so they are absent from the rebuilt bytes. That
 # is a known gap, tracked separately. Encode is stubbed in the streaming model,
 # so there is no encode round-trip.
+import unictest_names
 import contextlib
 import os
 import pathlib
@@ -221,7 +222,8 @@ def main():
     TEST_TARGET_FILE = sys.argv[1]  # the generated .wuffs file
     INPUT_FILE = sys.argv[2]
     OUTPUT_FILE = sys.argv[3]
-    TEST_TARGET_FORMAT = sys.argv[4]  # struct name (PascalCase)
+    # the name of the format in the code (type_names of the test info: データ is u30c7u30fcu30bf, ADR 0044)
+    TEST_TARGET_FORMAT = unictest_names.generated_name(TEST_TARGET_FILE, sys.argv[4])  # struct name (PascalCase)
     # sys.argv[5] is the option set; "--chunked" hands the input to the decoder
     # one byte at a time, compacting the buffer before each (see MAIN_C_TEMPLATE).
     CHUNKED = "--chunked" in sys.argv[6:]

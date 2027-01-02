@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Test logic for ebm2python
+import unictest_names
 import sys
 import os
 import shutil
@@ -58,7 +59,8 @@ def main():
     TEST_TARGET_FILE = sys.argv[1]
     INPUT_FILE = sys.argv[2]
     OUTPUT_FILE = sys.argv[3]
-    TEST_TARGET_FORMAT = sys.argv[4]
+    # the name of the format in the code (type_names of the test info: データ is u30c7u30fcu30bf, ADR 0044)
+    TEST_TARGET_FORMAT = unictest_names.generated_name(TEST_TARGET_FILE, sys.argv[4])
     TEST_INFO_FILE = os.path.join(os.path.dirname(os.path.abspath(TEST_TARGET_FILE)), "test_info.json")
     # Test logic goes here
     print(f"Testing {TEST_TARGET_FILE} with {INPUT_FILE} and {OUTPUT_FILE}")

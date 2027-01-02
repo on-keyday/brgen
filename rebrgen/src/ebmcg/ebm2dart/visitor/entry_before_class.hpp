@@ -22,6 +22,9 @@
 #include "dart_helpers.hpp"
 
 DEFINE_VISITOR(entry_before) {
+    // ADR 0044: the letters of a name that are not ASCII go by the rule of the language (the identifier
+    // modifier and the style of the names of the place), not the u<hex> of all of them of the mapping
+    ctx.module().keep_name_letters();
     using namespace CODEGEN_NAMESPACE;
     // a field or a getter of the format and one of a branch of a match have one name space (val, get, def)
     MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::shared_with_accessors, [](std::string_view written) { return dart_letters(ebm::StatementKind::FIELD_DECL, written); }));

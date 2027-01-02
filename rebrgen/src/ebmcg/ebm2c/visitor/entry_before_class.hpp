@@ -18,6 +18,9 @@
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
 DEFINE_VISITOR(entry_before) {
+    // ADR 0044: the letters of a name that are not ASCII are written as they are (the language or this
+    // generator takes them: non_ascii_names.bgn), not as the u<hex> of the mapping
+    ctx.module().keep_name_letters();
     using namespace CODEGEN_NAMESPACE;
     ctx.config().array_type_has_length = true;
     // IS_PRESENT: a getter gives a null value when the property is not there

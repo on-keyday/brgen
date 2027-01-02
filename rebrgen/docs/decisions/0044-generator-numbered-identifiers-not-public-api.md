@@ -89,4 +89,16 @@ ebm2rattle は同じ hook を使うので同じ名前になる。試験は `test
   生成器は 2 つの名前を挙げて止まる。番号を足して避ける事はしない。
 - error の文の中の名前は .bgn の名前 (UTF-8) のまま。
 
+### 全部の生成器の既定 (2027-01-02)
+
+- 既定は「ASCII でない文字は全部 `u<16 進>`」。mapping (`MappingTable::name_letters`) が、.bgn の名前には
+  identifier modifier の前に、場所の名前には style の前に当てる。ASCII だけの名前は変えない
+  (ASCII だけの .bgn の出力は、全部の生成器で 1 byte も変わらない)。
+- ASCII でない文字をそのまま書ける言語は `keep_name_letters()` で既定を外す: Ada、C、Elixir、Julia、Nim、
+  OCaml、PHP、Ruby、Swift (この生成器がそのまま書き、言語が取る)。Go と Dart は上の自分の規則を持つ。
+- 既定の下で 2 つの型の名前が同じになる時も、上と同じく error (`check_type_names`)。
+- 生成後の名前は test_info.json の `type_names` (.bgn の名前 -> code の名前) でたどれる。試験の
+  harness は format をこの名前で書く。
+- nast2kaitai の .ksy の名前も `u<16 進>` (.ksy の名前は ASCII だけ)。
+
 試験は `src/test/non_ascii_names.bgn` (inputs の `non_ascii_names_*`)。

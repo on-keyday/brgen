@@ -2,6 +2,7 @@
 #include "mapping.hpp"
 #include "common.hpp"
 #include "ebm/extended_binary_module.hpp"
+#include <algorithm>
 #include <cctype>
 #include <format>
 #include <unordered_set>
@@ -215,21 +216,21 @@ namespace ebmgen {
             return it->second;
         }
         if (const ebm::Identifier* id = get_identifier(ref)) {
+            std::string name = name_letters(id->body.data);
             if (identifier_modifier) {
-                std::string name = id->body.data;
                 identifier_modifier(ref, name);
-                return name;
             }
-            return id->body.data;
+            return name;
         }
         if (prefix.empty()) {
             prefix = get_default_prefix(ref);
         }
-        if (auto name = location_name(get_id(ref))) {
+        if (auto place = location_name(get_id(ref))) {
+            auto name = name_letters(*place);
             if (location_name_style_) {
-                return location_name_style_(prefix, *name);
+                return location_name_style_(prefix, name);
             }
-            return prefix.starts_with("_") ? "_" + *name : *name;
+            return prefix.starts_with("_") ? "_" + name : name;
         }
         return std::format("{}{}", prefix, get_id(ref));
     }
@@ -391,9 +392,36 @@ namespace ebmgen {
         return found == location_names_.end() ? nullptr : &found->second;
     }
 
+    std::string MappingTable::name_letters(std::string_view name) const {
+        if (std::ranges::all_of(name, [](char c) { return static_cast<unsigned char>(c) < 0x80; })) {
+            return std::string(name);
+        }
+        if (name_letters_) {
+            return name_letters_(name);
+        }
+        // the default: every letter that is not ASCII is u<hex> (the code point of its UTF-8)
+        std::string result;
+        for (size_t i = 0; i < name.size();) {
+            const auto first = static_cast<unsigned char>(name[i]);
+            if (first < 0x80) {
+                result += name[i++];
+                continue;
+            }
+            const size_t size = std::min(first < 0xe0 ? size_t(2) : first < 0xf0 ? size_t(3) : size_t(4), name.size() - i);
+            std::uint32_t code = first & (0xffu >> (size + 1));
+            for (size_t k = 1; k < size; k++) {
+                code = code << 6 | (static_cast<unsigned char>(name[i + k]) & 0x3fu);
+            }
+            result += std::format("u{:x}", code);
+            i += size;
+        }
+        return result;
+    }
+
     std::string MappingTable::variant_name(ebm::TypeRef type, std::string_view prefix) const {
-        if (auto name = location_name(get_id(type))) {
-            return style_union_names_ ? location_name_style_(prefix, *name) : *name;
+        if (auto place = location_name(get_id(type))) {
+            auto name = name_letters(*place);
+            return style_union_names_ ? location_name_style_(prefix, name) : name;
         }
         return std::format("{}{}", prefix, get_id(type));
     }

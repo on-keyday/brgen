@@ -24,6 +24,9 @@
 #include "runtime.hpp"
 
 DEFINE_VISITOR(entry_before) {
+    // ADR 0044: the letters of a name that are not ASCII are written as they are (the language or this
+    // generator takes them: non_ascii_names.bgn), not as the u<hex> of the mapping
+    ctx.module().keep_name_letters();
     using namespace CODEGEN_NAMESPACE;
     auto& config = ctx.config();
     // the array of a format that has values of itself is a Vector: its encode looks at the length itself
