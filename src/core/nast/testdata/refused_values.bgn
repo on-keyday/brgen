@@ -259,10 +259,6 @@ format TailKnown:
 format BytesIn:
     r :[..]u8
 
-format BytesPosition:
-    a :u8
-    b :u8(input = input.subrange(1, 0))
-
 format BytesState:
     a :u16
     tail_state.n = 1
@@ -330,10 +326,6 @@ format FromBytesFnUses:
 format FromBytesItself:
     data :[2]u8
     x :FromBytesItself(input = data) # ! input = data: format FromBytesItself reads itself again from the same bytes, which can go on without end, which is not supported by nast here
-
-format FromBytesPosition:
-    data :[2]u8
-    x :BytesPosition(input = data) # ! input = data: the field reads a part of the input at an offset (input.subrange(n, offset)), which is not supported by nast here
 
 format FromBytesPositionItself:
     data :[1]u8

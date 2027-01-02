@@ -1,5 +1,5 @@
 # Ranges at an offset of the whole input (ADR 0061), for test/range_short/run.py.
-config.export("At", "AtRest", "AtIn", "AtRestIn")
+config.export("At", "AtRest", "AtIn", "AtRestIn", "AtBytes", "AtRestBytes", "AtToEnd", "AtToEndIn")
 
 format Pair:
     a :u16
@@ -22,3 +22,34 @@ format AtIn:
 format AtRestIn:
     n :u8
     h :AtRest(input = input.subrange(n))
+
+# in the bytes of another field: what is at the offset is a part of those bytes (ADR 0088)
+format AtAll:
+    n :u8
+    off :u8
+    p :Pair(input = input.subrange(n, off))
+    rest :[..]u8
+
+format AtRestAll:
+    off :u8
+    p :Pair(input = input.subrange(.., off))
+    rest :[..]u8
+
+format AtBytes:
+    n :u8
+    data :[n]u8
+    h :AtAll(input = data)
+
+format AtRestBytes:
+    n :u8
+    data :[n]u8
+    h :AtRestAll(input = data)
+
+# the bytes go to the end of the input: more input makes them longer, but not in a range of known length
+format AtToEnd:
+    data :[..]u8
+    h :AtRestAll(input = data)
+
+format AtToEndIn:
+    n :u8
+    h :AtToEnd(input = input.subrange(n))

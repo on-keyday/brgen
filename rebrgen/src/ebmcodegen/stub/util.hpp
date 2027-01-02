@@ -949,6 +949,54 @@ namespace ebmcodegen::util {
         return WholeInputInit{.runtime_state = *access->body.base(), .io = from_weak(*input->body.id())};
     }
 
+    // The bytes that `io` reads, if it is the input of `x :T(input = data)` (ADR 0070): a RuntimeState
+    // for it starts at the first of them (ADR 0088). Nothing for the input of a function.
+    std::optional<ebm::ExpressionRef> bytes_of_own_input(auto&& ctx, ebm::StatementRef io) {
+        auto init = ctx.template get_field<"var_decl.initial_value">(io);
+        if (!init) {
+            return std::nullopt;
+        }
+        auto range_ref = ctx.template get_field<"sub_range">(*init);
+        auto range = range_ref ? ctx.template get_field<"sub_byte_range">(from_weak(*range_ref)) : nullptr;
+        if (!range || range->range_type != ebm::SubByteRangeType::expression || range->stream_type != ebm::StreamType::INPUT) {
+            return std::nullopt;
+        }
+        return *range->expression();
+    }
+
+    // Whether the read of `x :T(input = data)` has a RuntimeState of its own, as it reads a subrange
+    // with an offset: the bytes of data are its whole input (ADR 0088)
+    bool has_own_whole_input(auto&& ctx, const ebm::SubByteRange& range) {
+        if (range.range_type != ebm::SubByteRangeType::expression || range.stream_type != ebm::StreamType::INPUT) {
+            return false;
+        }
+        auto outer = ctx.template get_field<"block">(range.io_statement);
+        auto inner = outer && !outer->container.empty() ? ctx.template get_field<"block">(outer->container[0]) : nullptr;
+        if (!inner) {
+            return false;
+        }
+        for (auto& ref : inner->container) {
+            auto stmt = ctx.get(ref);
+            auto target = stmt ? stmt->body.target() : nullptr;
+            auto value = stmt ? stmt->body.value() : nullptr;
+            if (stmt && stmt->body.kind == ebm::StatementKind::ASSIGNMENT && target && value && whole_input_init(ctx, *target, *value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Whether the generated code has such a read somewhere
+    bool has_own_whole_input(auto&& ctx) {
+        for (auto& stmt : ctx.module().module().statements) {
+            const auto* range = stmt.body.sub_byte_range();
+            if (range && has_own_whole_input(ctx, *range)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // A public decode function that sets `whole_input`
     bool sets_whole_input(auto&& ctx, const ebm::FunctionDecl& fn) {
         auto body = ctx.get(fn.body);

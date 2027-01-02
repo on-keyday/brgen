@@ -652,6 +652,16 @@ DEFINE_VISITOR(entry_before) {
         return pass;
     };
 
+    // `try` of a call. In the read of `x :T(input = data)` an end at an offset of data is an error of the
+    // values, as more input does not help if all of data is there
+    static auto try_call = [](auto&& ctx, std::string call) -> std::string {
+        const auto& own = ctx.config().own_input_reader;
+        if (own.empty()) {
+            return "try " + call;
+        }
+        return call + std::format(" catch |err| return if (err == error.EndOfStream) brgen_input_ends(@TypeOf({})) else err", own);
+    };
+
     // a call of a function that can fail (ADR 0057): its error is that of this one
     config.fallible_call_visitor = [](Context_Statement_FALLIBLE_CALL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -664,7 +674,7 @@ DEFINE_VISITOR(entry_before) {
         // the call of a function that allocates has its `try` already
         auto text = call.to_string();
         if (!text.starts_with("(try ")) {
-            text = "try " + text;
+            text = try_call(ctx, std::move(text));
         }
         if (is_nil(ctx.fallible_call.target)) {
             w.writeln(ctx.is(ebm::TypeKind::VOID, call_expr.body.type) ? "" : "_ = ", text, ";");
@@ -1262,7 +1272,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(type, ctx.get(vctx.var_decl.var_type));
         if (type.body.kind == ebm::TypeKind::ENCODER_RETURN || type.body.kind == ebm::TypeKind::DECODER_RETURN) {
             MAYBE(init, ctx.visit(vctx.var_decl.initial_value));
-            return CODELINE("try ", init.to_writer(), ";");
+            return CODELINE(try_call(ctx, init.to_string()), ";");
         }
         return pass;
     };
@@ -1412,8 +1422,22 @@ DEFINE_VISITOR(entry_before) {
     config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         ctx.config().use_whole_input = true;
-        ctx.config().whole_input_reader = io_;
         CodeWriter w;
+        if (auto init = whole_input_init(ctx, ctx.target, ctx.value); init && bytes_of_own_input(ctx, init->io)) {
+            // all of the bytes are there: nothing is read from the source, which is empty
+            w.writeln("var ", io_, "_end = std.io.fixedBufferStream(@as([]const u8, \"\"));");
+            w.writeln("const ", io_, "_end_reader = ", io_, "_end.reader();");
+            w.writeln("var ", io_, "_whole = BrgenWholeInput{ .source = ", io_, "_end_reader.any(), .allocator = allocator };");
+            w.writeln("defer ", io_, "_whole.data.deinit(allocator);");
+            w.writeln("try ", io_, "_whole.data.appendSlice(allocator, ", io_, "_src);");
+            w.writeln(runtime_state.to_writer(), ".whole_input = &", io_, "_whole;");
+            if (reads_fixed_range(ctx)) {
+                ctx.config().own_input_reader = io_;
+                ctx.config().use_range_reader = true;
+            }
+            return w;
+        }
+        ctx.config().whole_input_reader = io_;
         w.writeln("// Some data is found by its offset, which can be before or after the current position. The");
         w.writeln("// reader is read ahead to that data: afterwards it can be further than the last field.");
         w.writeln("var brgen_whole = BrgenWholeInput{ .source = if (comptime @TypeOf(", io_, ") == std.io.AnyReader) ", io_, " else ", io_, ".any(), .allocator = allocator };");
@@ -1448,6 +1472,9 @@ DEFINE_VISITOR(entry_before) {
     // `x :T(input = data)` (ADR 0070). data is an ArrayListUnmanaged(u8) or a [N]u8; the bytes
     // written are put in an ArrayListUnmanaged(u8) that grows.
     config.sub_byte_range_bytes_wrapper = [&](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, Result bytes, Result do_io) -> expected<Result> {
+        if (sctx.config().own_input_reader == io_) {
+            sctx.config().own_input_reader.clear();
+        }
         CodeWriter w;
         w.writeln("{");
         {

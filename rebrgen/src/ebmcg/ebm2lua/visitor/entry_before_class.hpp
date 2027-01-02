@@ -705,6 +705,10 @@ end
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         const auto rs = runtime_state.to_string();
+        if (auto init = whole_input_init(ctx, ctx.target, ctx.value); init && bytes_of_own_input(ctx, init->io)) {
+            w.writeln(rs, ".whole_input = _bgn.range(", io_, ".data, ", io_, ".base, ", io_, ".bounded)");
+            return w;
+        }
         w.writeln(rs, ".whole_input = _bgn.reader(", io_, ".data, ", io_, ".pos + 1)");
         return w;
     };
@@ -735,7 +739,7 @@ end
             w.writeln("end");
             ctx.config().error_input = std::move(range_input);
             w.writeln("local bgn_sub_start = bgn_whole.pos + bgn_sub_offset");
-            w.writeln("local ", io_, " = _bgn.range(string.sub(bgn_whole.data, bgn_sub_start + 1, bgn_sub_start + bgn_sub_len), bgn_whole.base + bgn_sub_start, ", length ? "true" : "false", ")");
+            w.writeln("local ", io_, " = _bgn.range(string.sub(bgn_whole.data, bgn_sub_start + 1, bgn_sub_start + bgn_sub_len), bgn_whole.base and bgn_whole.base + bgn_sub_start, ", length ? "true" : "bgn_whole.bounded", ")");
             w.writeln("local rs_start = runtime_state.offset");
             w.writeln("runtime_state.offset = bgn_sub_offset");
             w.write(do_io.to_writer());

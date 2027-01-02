@@ -260,6 +260,7 @@ format Packet:
 decode:
 
 - `data` のバイトが余れば失敗する(範囲を区切ったフィールドと同じ)。足りなければ失敗する。
+- x の中の `input.offset`、`input.align`、`input.subrange(n, offset)` の offset は、`data` の先頭を 0 として数える。
 
 encode は `data` と n を x から作り直す:
 

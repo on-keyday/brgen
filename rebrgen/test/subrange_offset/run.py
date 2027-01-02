@@ -21,6 +21,7 @@ import tempfile
 HERE = pl.Path(__file__).resolve().parent
 WORK_DIR = pl.Path(os.environ.get("SUBRANGE_OFFSET_WORK_DIR", HERE.parent.parent))
 SOURCE = "$WORK_DIR/src/test/subrange_offset.bgn"
+IN_BYTES = "$WORK_DIR/src/test/subrange_offset_bytes.bgn"
 NTLM = "$WORK_DIR/../example/net_app/ntlm.bgn"
 READ, FAIL = 20, 10
 
@@ -69,6 +70,21 @@ CASES = [
     ("position", "OffsetPos", "09 0000000000000001 0000000000000009", READ),
     ("position_other", "OffsetPos", "09 0000000000000001 0000000000000000", FAIL),
     ("position_after_other", "OffsetPos", "09 0000000000000009 0000000000000009", FAIL),
+]
+# the offset counts from the first of the bytes that the field is read from (ADR 0088)
+IN_BYTES_CASES = [
+    ("bytes_forward", "DataOffset", "ff 07 05 02 a1 b1 00 a1 b1 77", READ),
+    ("bytes_own", "DataOffset", "ff 04 02 02 a1 b1 77", READ),
+    # the place that the offset names when it counts from the start of the whole input
+    ("bytes_not_outside", "DataOffset", "ff 04 04 02 a1 b1 77", FAIL),
+    ("bytes_past_the_end", "DataOffset", "ff 05 04 02 a1 b1 a1 b1", FAIL),
+    ("bytes_then_outside", "DataOffsetThenOutside", "04 02 02 a1 b1 03 a1 b1", READ),
+    ("bytes_then_outside_wrong", "DataOffsetThenOutside", "04 02 02 a1 b1 02 a1 b1", FAIL),
+    ("bytes_nested", "DataOffsetNested", "08 ee 06 04 02 a1 b1 a1 b1 77", READ),
+    ("bytes_nested_wrong", "DataOffsetNested", "08 ee 06 06 02 a1 b1 a1 b1 77", FAIL),
+    # from the start of the bytes and not of the range in them
+    ("bytes_range", "DataOffsetRange", "06 ee 04 04 02 a1 b1 77", READ),
+    ("bytes_range_wrong", "DataOffsetRange", "06 ee 04 02 02 a1 b1 77", FAIL),
 ]
 # MS-NLMP: the messages of 4.2.2.3, 4.2.3.3 and 4.2.4.3; the last one with the two parts of the
 # payload in the other order and gaps between them; and with a name that ends after the input
@@ -121,10 +137,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         dir = pl.Path(tmp)
         inputs, expected = [], {}
-        for name, format, data, code in CASES:
+        for source, (name, format, data, code) in [(SOURCE, c) for c in CASES] + [(IN_BYTES, c) for c in IN_BYTES_CASES]:
             path = dir / f"{name}.bin"
             path.write_bytes(bytes.fromhex(data))
-            inputs.append({"name": name, "binary": str(path), "format_name": format, "source": SOURCE,
+            inputs.append({"name": name, "binary": str(path), "format_name": format, "source": source,
                            "failure_case": code == FAIL, "hex": False})
             expected[name] = code
         for name, code in NTLM_CASES:

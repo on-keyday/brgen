@@ -844,7 +844,7 @@ DEFINE_VISITOR(entry_before) {
             const auto place = ebmcodegen::util::range_source_place(ctx, ctx.sub_byte_range);
             w.writeln(io_, " = new BgnReader(", bytes.to_writer(), ", 0, ", place ? php_place_variable(*place) : "-1", ");");
             const bool fixed = ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) == ebmcodegen::util::RangeEnd::fixed;
-            php_write_guarded(w, do_io.to_writer(), std::format("{}({})", fixed ? "inRange" : "placedIn", io_));
+            php_write_guarded(w, do_io.to_writer(), std::format("inBytes({}, {})", io_, fixed));
         }
         else {
             w.writeln(io_, " = new BgnWriter();");

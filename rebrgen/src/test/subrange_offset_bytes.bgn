@@ -1,0 +1,61 @@
+# input.subrange(length, offset) in a field that is read from the bytes of an earlier field
+# (`input = data`): the offset counts from the first of those bytes, and not from where the decode
+# was called (ADR 0088). `a` and `b` are in the bytes again: a decode that reads another place fails.
+# The encode of all of these fails (ADR 0061).
+
+format DataPair:
+    a :u8
+    b :u8
+
+format DataAt:
+    off :u8
+    n :u8
+    x :DataPair(input = input.subrange(n, off))
+    a :u8
+    b :u8
+    x.a == a
+    x.b == b
+    rest :[..]u8
+
+format DataOffset:
+    head :u8
+    n :u8
+    data :[n]u8
+    x :DataAt(input = data)
+    tail :u8
+
+# after the bytes, an offset counts from the start of the input again
+format DataOffsetThenOutside:
+    n :u8
+    data :[n]u8
+    x :DataAt(input = data)
+    off :u8
+    y :DataPair(input = input.subrange(2, off))
+    a :u8
+    b :u8
+    y.a == a
+    y.b == b
+
+# bytes in bytes, and a subrange without an offset in between
+format DataMiddle:
+    skip :u8
+    n :u8
+    data :[n]u8
+    x :DataAt(input = data)
+
+format DataOffsetNested:
+    n :u8
+    data :[n]u8
+    x :DataMiddle(input = data)
+    tail :u8
+
+format DataInRange:
+    skip :u8
+    k :u8
+    x :DataAt(input = input.subrange(k))
+
+format DataOffsetRange:
+    n :u8
+    data :[n]u8
+    x :DataInRange(input = data)
+    tail :u8

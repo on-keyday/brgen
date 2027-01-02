@@ -2089,6 +2089,29 @@ namespace {
         return out;
     }
 
+    // 読んでいる入力の at から n バイト (to_end なら終わりまで) を返す関数。入口と `input = data` で
+    // 作り、入れ子へ渡す。
+    constexpr std::string_view input_at_type = " func(at, n int64, toEnd bool) ([]byte, error)";
+
+    // その本体。入力は buf の begin から後ろの全部。
+    std::vector<std::string> input_at_lines(const std::string& begin) {
+        const bool whole = begin == "0";
+        std::vector<std::string> lines{
+            whole ? "\tsize := int64(len(buf))" : "\tsize := int64(len(buf) - " + begin + ")",
+            "\tif toEnd {",
+            "\t\tn = size - at",
+            "\t}",
+            "\tif at < 0 || n < 0 || at > size || n > size-at {",
+            "\t\treturn nil, io.ErrUnexpectedEOF",
+            "\t}",
+        };
+        if (!whole) {
+            lines.push_back("\tat += int64(" + begin + ")");
+        }
+        lines.push_back("\treturn buf[at : at+n : at+n], nil");
+        return lines;
+    }
+
     using Walker = codec::Walker<struct GoCodec>;
 
     // 本体を 1 つの口に展開する。
@@ -2615,9 +2638,20 @@ namespace {
             w.writeln("_, _ = buf, off");
             auto saved = mode;
             auto saved_base = std::exchange(base, "0");  // 中の位置は data の先頭から数える
+            auto saved_input_at = input_at;
+            auto callee = format_of(a, strip_arrays(a, strip_wrappers(a, f.ref(a)->type)));
+            if (callee && lowering::reads_at_offset(lc, callee)) {  // 部分範囲の offset も
+                input_at = p.names.of(derived_name("inputAt", f));
+                w.writeln(input_at, " :=", input_at_type, " {");
+                for (auto line : input_at_lines("0")) {
+                    w.writeln(line);
+                }
+                w.writeln("}");
+            }
             mode = Mode::slice;
             auto r = inner();
             mode = saved;
+            input_at = std::move(saved_input_at);
             base = std::move(saved_base);
             if (!r) {
                 return r;
@@ -4977,7 +5011,7 @@ namespace {
             return out;
         };
         auto wrapper = [&](std::string_view public_sig, const std::vector<Node<StateVariable>>& v, std::string call,
-                           std::initializer_list<std::string_view> doc = {}, std::initializer_list<std::string_view> head = {}) {
+                           std::initializer_list<std::string_view> doc = {}, const std::vector<std::string>& head = {}) {
             w.writeln();
             for (auto line : doc) {
                 w.writeln(line);
@@ -4988,7 +5022,7 @@ namespace {
                 for (auto& line : fresh(v)) {
                     w.writeln(line);
                 }
-                for (auto line : head) {
+                for (auto& line : head) {
                     w.writeln(line);
                 }
                 w.writeln("return ", call);
@@ -5001,8 +5035,6 @@ namespace {
         }
         else {
             auto args = state_args(a, dec_states);
-            // 入力全体の at から n バイト (to_end なら終わりまで) を返す関数。入口で作り、入れ子へ渡す。
-            constexpr std::string_view input_at_type = " func(at, n int64, toEnd bool) ([]byte, error)";
             auto input_param = [&](const Expanded& e) { return at_offset ? ", " + e.input_at + std::string(input_at_type) : std::string(); };
             func(std::format("decodeSliceImpl(buf []byte, off *int{}{}{}) error", dec_position ? ", " + slice.place + " int" : "", input_param(slice), sig(dec_states)), std::move(slice.w), {}, dec_tail);
             func(std::format("readImpl(r io.Reader{}{}{}) error", dec_position ? ", " + reader.place + " *int" : "", input_param(reader), sig(dec_states)), std::move(reader.w), {}, dec_tail);
@@ -5020,19 +5052,12 @@ namespace {
                 };
                 auto fn = pick("inputAt"), begin = pick("begin"), seen = pick("seen"), src = pick("src"), in = pick("in");
                 auto head = fn + " :=" + std::string(input_at_type) + " {";
-                wrapper("DecodeSlice(buf []byte, off *int) error", dec_states, std::format("t.decodeSliceImpl(buf, off{}, {}{})", dec_position ? ", -*off" : "", fn, args), {},
-                        {begin + " := *off",
-                         head,
-                         "\tsize := int64(len(buf) - " + begin + ")",
-                         "\tif toEnd {",
-                         "\t\tn = size - at",
-                         "\t}",
-                         "\tif at < 0 || n < 0 || at > size || n > size-at {",
-                         "\t\treturn nil, io.ErrUnexpectedEOF",
-                         "\t}",
-                         "\tat += int64(" + begin + ")",
-                         "\treturn buf[at : at+n : at+n], nil",
-                         "}"});
+                std::vector<std::string> slice_head{begin + " := *off", head};
+                for (auto& line : input_at_lines(begin)) {
+                    slice_head.push_back(std::move(line));
+                }
+                slice_head.push_back("}");
+                wrapper("DecodeSlice(buf []byte, off *int) error", dec_states, std::format("t.decodeSliceImpl(buf, off{}, {}{})", dec_position ? ", -*off" : "", fn, args), {}, slice_head);
                 wrapper("Read(r io.Reader) error", dec_states, std::format("t.readImpl({}{}, {}{})", in, dec_position ? ", new(int)" : "", fn, args),
                         {"// Read keeps all bytes it takes from r in memory until it returns, because some",
                          "// fields are at an offset from the start of the input. To reach them it reads",

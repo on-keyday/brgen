@@ -45,7 +45,9 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
         const auto type = go_error_type(ctx);
         using ebmcodegen::util::RangeEnd;
         const auto end = ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT ? ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) : RangeEnd::end_of_parent;
-        if (type.empty() || end == RangeEnd::end_of_parent) {
+        // what is short of the bytes of a field is short of the input around them (ADR 0088)
+        const bool own = ebmcodegen::util::has_own_whole_input(ctx, ctx.sub_byte_range);
+        if (type.empty() || end == RangeEnd::end_of_parent && !own) {
             MAYBE(do_io, ctx.visit(ctx.sub_byte_range.io_statement));
             out.write(do_io.to_writer());
             return {};
@@ -79,7 +81,14 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
                 out.indent_writeln("return ", err);
                 out.writeln("}");
             }
-            if (end == RangeEnd::end_of_input) {
+            if (own) {
+                MAYBE(path, range_error_path(ctx, ctx.sub_byte_range));
+                out.writeln(err, " = shortOfBytes", type.substr(std::string_view("error").size()), "(", err, ", ", go_quote(path), ")");
+            }
+            if (end == RangeEnd::end_of_parent) {
+                out.writeln("return ", err);
+            }
+            else if (end == RangeEnd::end_of_input) {
                 out.writeln("return shortOfWholeInputE", type.substr(1), "(", err, ")");  // no range around it changes this
             }
             else {

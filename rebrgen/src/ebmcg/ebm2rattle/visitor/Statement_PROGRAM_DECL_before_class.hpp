@@ -186,6 +186,18 @@ fn brgen_whole_input_error(e: Error) -> Error {
 )");
             }
         }
+        if (has_own_whole_input(pctx)) {
+            w.write_unformatted(R"(// An error from inside of the bytes of a field: they are the whole input of what is read from
+// them, and not the end of the input around them.
+fn brgen_bytes_error(e: Error) -> Error {
+    match e {
+        Error::EndOfInput("subrange", needed, left) => Error::EndOfInput("bytes", needed, left),
+        e => e,
+    }
+}
+
+)");
+        }
         return w;
     };
 

@@ -867,7 +867,9 @@ impl<T: std::io::BufRead + std::io::Seek + ?Sized> BrgenBufReadSeek for T {}
     void write_range_io(auto&& ctx, ebmcodegen::util::CodeWriter& w, const ebm::SubByteRange& range, const ebmcodegen::util::CodeWriter& do_io, bool is_async) {
         const auto end = range.stream_type == ebm::StreamType::INPUT ? ebmcodegen::util::range_end(ctx, range) : ebmcodegen::util::RangeEnd::end_of_parent;
         const bool mark = end == ebmcodegen::util::RangeEnd::end_of_input && ebmcodegen::util::reads_fixed_range(ctx);
-        if (end != ebmcodegen::util::RangeEnd::fixed && !mark) {
+        // what is short of the bytes of a field is short of the input around them (ADR 0088)
+        const bool own = ebmcodegen::util::has_own_whole_input(ctx, range);
+        if (end != ebmcodegen::util::RangeEnd::fixed && !mark && !own) {
             w.write(do_io);
             return;
         }
@@ -878,7 +880,7 @@ impl<T: std::io::BufRead + std::io::Seek + ?Sized> BrgenBufReadSeek for T {}
             w.writeln("Ok(())");
         }
         w.writeln(is_async ? "}.await;" : "})();");
-        w.writeln("_range.map_err(", mark ? "brgen_whole_input_error" : "brgen_range_error", ")?;");
+        w.writeln("_range", own ? ".map_err(brgen_bytes_error)" : "", mark ? ".map_err(brgen_whole_input_error)" : end == ebmcodegen::util::RangeEnd::fixed ? ".map_err(brgen_range_error)" : "", "?;");
     }
 
     // Whether the value of `target.push(value)` reads the variable or the field that the target borrows

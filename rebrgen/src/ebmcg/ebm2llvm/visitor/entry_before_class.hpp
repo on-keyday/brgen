@@ -2833,15 +2833,16 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(f, ebm2llvm::load_stream_fields(ctx, input));
         CodeWriter w;
         w.write(std::move(ctx.get_writer()->get()));
-        ctx.config().function_local_variables.writeln("%whole_input = alloca %Stream");
+        const auto whole = bytes_of_own_input(ctx, init->io) ? std::format("%whole_input_{}", get_id(init->io)) : std::string("%whole_input");
+        ctx.config().function_local_variables.writeln(whole, " = alloca %Stream");
         auto data = ebm2llvm::next_tmp(ctx);
         w.writeln(data, " = getelementptr inbounds i8, ptr ", f.data, ", i64 ", f.offset);
         auto size = ebm2llvm::next_tmp(ctx);
         w.writeln(size, " = sub i64 ", f.limit, ", ", f.offset);
-        ebm2llvm::store_stream(ctx, w, "%whole_input", data, size);
+        ebm2llvm::store_stream(ctx, w, whole, data, size);
         auto slot = ebm2llvm::next_tmp(ctx);
         w.writeln(slot, " = getelementptr inbounds %struct.", ebmcodegen::util::runtime_state_name(ctx), ", ptr ", state, ", i32 0, i32 1");
-        w.writeln("store ptr %whole_input, ptr ", slot);
+        w.writeln("store ptr ", whole, ", ptr ", slot);
         return w;
     };
     auto read_at_offset = [](Context_Statement_SUB_BYTE_RANGE& ctx) -> expected<Result> {

@@ -1097,7 +1097,7 @@ T _bgnCopy<T>(T v) {
                 const auto place = ebmcodegen::util::range_source_place(ctx, ctx.sub_byte_range);
                 w.writeln("final ", io_, " = _BgnReader.sub(", bytes.to_writer(), ", ", place ? dart_place_variable(*place) : "-1", ");");
                 const bool fixed = ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) == ebmcodegen::util::RangeEnd::fixed;
-                dart_write_guarded(w, do_io.to_writer(), std::format("{}({})", fixed ? "inRange" : "placedIn", io_));
+                dart_write_guarded(w, do_io.to_writer(), std::format("inBytes({}, {})", io_, fixed));
             }
             else {
                 w.writeln("final ", io_, " = _BgnWriter();");

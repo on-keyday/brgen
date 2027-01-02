@@ -121,6 +121,7 @@ export class BgnError extends Error {
             this.offset = -1;
             this._text();
         }
+        this._ofWholeInput = false; // they are the whole input of what is read from them
         return fixed ? this.bgnInRange(io) : this;
     }
 

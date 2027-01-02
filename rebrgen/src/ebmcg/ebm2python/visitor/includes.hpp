@@ -36,7 +36,7 @@ namespace ebm2python {
             case ebmcodegen::util::RangeEnd::end_of_parent:
                 return std::format("(_BgnRange if isinstance({}, _BgnRange) else _BgnData)", ctx.identifier(ctx.sub_byte_range.parent_io_ref));
             case ebmcodegen::util::RangeEnd::end_of_input:
-                break;
+                return "(_BgnRange if isinstance(runtime_state.whole_input[0], _BgnRange) else _BgnData)";
         }
         return "_BgnData";
     }

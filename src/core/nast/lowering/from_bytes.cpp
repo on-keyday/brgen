@@ -61,14 +61,12 @@ namespace brgen::nast::lowering {
             auto& a = c.a;
             auto& stmts = body.ref(a)->statements;
             bool state = any_node(a, p.field, [&](NodeAny n) { return bool(target_of(c, n).as_any<StateVariable>()); });
-            bool offset = false;
             bool recursive = false;
             if (auto inner = read_format(a, p.field)) {
                 if (auto* req = c.tables.table<Requirements>().get(inner)) {
                     state = state || !req->decode_state_read.empty() || !req->decode_state_write.empty() ||
                             !req->encode_state_read.empty() || !req->encode_state_write.empty();
                 }
-                offset = reads_at_offset(c, inner);
                 // data より前に 1 byte も読まないと、読む物が減らず、終わらない
                 recursive = decode_reaches(c, inner, fmt) &&
                             (p.fixed || element_progress(c, fmt.ref(a)->struct_type) != Progress::some);
@@ -85,9 +83,6 @@ namespace brgen::nast::lowering {
             }
             if (state) {
                 return "the field uses a state variable";
-            }
-            if (offset) {
-                return "the field reads a part of the input at an offset (input.subrange(n, offset))";
             }
             if (recursive) {
                 return std::format("format {} reads itself again from the same bytes, which can go on without end", name_of(a, fmt));

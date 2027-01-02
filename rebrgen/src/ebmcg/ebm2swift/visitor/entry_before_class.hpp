@@ -991,7 +991,10 @@ fileprivate func bgnCopy<T>(_ v: T) -> T {
         CodeWriter w;
         const auto rs = runtime_state.to_string();
         w.writeln(rs, ".whole_input = ", io_);
-        ctx.config().starts_whole_input = true;
+        auto init = whole_input_init(ctx, ctx.target, ctx.value);
+        if (!init || !bytes_of_own_input(ctx, init->io)) {
+            ctx.config().starts_whole_input = true;
+        }
         return w;
     };
     config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
@@ -1056,7 +1059,7 @@ fileprivate func bgnCopy<T>(_ v: T) -> T {
                 w.writeln("var ", io_, " = ", bytes.to_writer(), "[...]");
                 w.writeln("var ", swift_last_read(io_), " = 0");
                 const bool fixed = ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) == ebmcodegen::util::RangeEnd::fixed;
-                swift_write_guarded(w, do_io.to_writer(), std::format("{}({}).inBytes(at: {})", fixed ? "inRange" : "placed", fixed ? swift_input_arguments(io_) : "in: " + swift_input_arguments(io_), place ? swift_place_variable(*place) : "-1"));
+                swift_write_guarded(w, do_io.to_writer(), std::format("inOwnInput().{}({}).inBytes(at: {})", fixed ? "inRange" : "placed", fixed ? swift_input_arguments(io_) : "in: " + swift_input_arguments(io_), place ? swift_place_variable(*place) : "-1"));
             }
             else {
                 w.writeln("var ", io_, ": [UInt8] = []");

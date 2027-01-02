@@ -54,7 +54,7 @@ namespace ebm2ruby {
             case ebmcodegen::util::RangeEnd::end_of_parent:
                 return std::format("({}.is_a?(BgnRange) ? BgnRange : BgnData)", ctx.identifier(ctx.sub_byte_range.parent_io_ref));
             case ebmcodegen::util::RangeEnd::end_of_input:
-                break;
+                return "(runtime_state.whole_input[0].is_a?(BgnRange) ? BgnRange : BgnData)";
         }
         return "BgnData";
     }

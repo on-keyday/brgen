@@ -34,6 +34,18 @@ DEFINE_VISITOR(Statement_VARIABLE_DECL) {
     if (!is_nil(ctx.var_decl.initial_value) && is_runtime_position(ctx, ctx.var_decl.initial_value)) {
         return {};  // kept only to set the position again, which the interpreter does itself
     }
+    if (auto id = ctx.get_field<"body.id">(ctx.var_decl.var_type);
+        id && !is_nil(ctx.module().runtime_state_struct()) && get_id(*id) == get_id(ctx.module().runtime_state_struct())) {
+        // the state of the bytes of a field (ADR 0088): the interpreter has what is in it itself, and
+        // only passes it on
+        ctx.config().env.add_local(ctx.item_id);
+        ebm::Instruction state;
+        state.op = ebm::OpCode::STORE_LOCAL_IMM;
+        state.reg(ebm::RegisterIndex{.index = ctx.item_id});
+        state.value(*varint(0));
+        ctx.config().env.add_instruction(state, std::format("{} := the state of the interpreter", ctx.identifier()), ctx.config().env.get_local(ctx.item_id));
+        return {};
+    }
     MAYBE(initial_value, ctx.visit(ctx.var_decl.initial_value));
     auto identifier = ctx.identifier();
     auto kind = ctx.get_kind(ctx.var_decl.var_type);

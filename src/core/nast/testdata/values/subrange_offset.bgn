@@ -87,3 +87,24 @@ format LoopBack:
 format Padded:
     a :u8
     pad :[..]u8(input.align = 32)
+
+# In the bytes of another field, the offset counts from the first of them; behind them it counts
+# from the whole input again.
+format InBytes:
+    head :u8
+    n :u8
+    data :[n]u8
+    x :At(input = data)
+    tail :u8
+
+format InBytesTwice:
+    n :u8
+    data :[n]u8
+    x :InBytes(input = data)
+    at :u8
+    v :Pair(input = input.subrange(2, at))
+
+format RangeInBytes:
+    data :[5]u8
+    x :Nested(input = data)
+    tail :u8

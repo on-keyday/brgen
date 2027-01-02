@@ -30,7 +30,9 @@ namespace ebmgen {
     //   5. patch call sites: pass the companion down (INOUT), wrappers seed a local
     //   6. lower GET_STREAM_OFFSET: lowered_expr = MEMBER_ACCESS(runtime_state, offset|bit_offset)
     //   7. `input = data` (ADR 0070): the bytes of another field are an input of their own. The
-    //      position starts at 0 in them, and is the one from before again after them
+    //      position starts at 0 in them, and is the one from before again after them. If the decode
+    //      in them reads a subrange with an offset, it gets a RuntimeState of its own, like the one
+    //      that a public decode makes: the offset counts from the first of those bytes (ADR 0088)
     //
     // If some subrange has an offset (ADR 0061), the struct also has `whole_input`: the input from
     // where the public decode was called. The wrapper sets it, and the generators read the
@@ -273,6 +275,7 @@ namespace ebmgen {
             ebm::StatementRef callee_fn;
             ebm::StatementRef enclosing_fn;
             bool at_offset = false;  // in a subrange with an offset
+            ebm::StatementRef own_input;  // the innermost `input = data` around it, or nil
         };
         struct OffsetPatch {
             ebm::ExpressionRef expr;
@@ -293,6 +296,8 @@ namespace ebmgen {
         visitor::InitialContext ictx{.visitor = visitor};
         ebm::StatementRef current_fn;
         size_t offset_depth = 0;
+        ebm::StatementRef own_input;
+        std::unordered_set<std::uint64_t> reads_at_offset;  // functions with a subrange with an offset, or that call one
         // The accessors of the fields in a branch evaluate its condition again after the decode, and
         // they have no position of the input.
         auto refuse_position_in_accessor = [&](ebm::ExpressionRef expr, ebm::StatementRef other_fn) -> expected<void> {
@@ -340,7 +345,7 @@ namespace ebmgen {
                         if (fn_to_param.contains(get_id(callee_fn))) {
                             MAYBE(fresh, note_seen(vctx.item_id));
                             if (fresh) {
-                                call_patches.push_back({vctx.item_id, callee_fn, current_fn, offset_depth != 0});
+                                call_patches.push_back({vctx.item_id, callee_fn, current_fn, offset_depth != 0, own_input});
                             }
                         }
                     }
@@ -358,9 +363,17 @@ namespace ebmgen {
                         own_input_patches.push_back({vctx.item_id, current_fn});
                     }
                     const bool at_offset = vctx.sub_byte_range.range_type == ebm::SubByteRangeType::seek_bytes;
+                    if (at_offset && vctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+                        reads_at_offset.insert(get_id(current_fn));
+                    }
+                    const auto outer_input = own_input;
+                    if (vctx.sub_byte_range.range_type == ebm::SubByteRangeType::expression) {
+                        own_input = vctx.item_id;
+                    }
                     offset_depth += at_offset;
                     auto result = traverse_children<void>(self, vctx);
                     offset_depth -= at_offset;
+                    own_input = outer_input;
                     return result;
                 })
                 // lowered paths hold LoweredStatementRef, which generic traversal
@@ -471,8 +484,57 @@ namespace ebmgen {
             return local_var;
         };
 
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (auto& patch : call_patches) {
+                if (reads_at_offset.contains(get_id(patch.callee_fn)) && reads_at_offset.insert(get_id(patch.enclosing_fn)).second) {
+                    changed = true;
+                }
+            }
+        }
+        // The RuntimeState of a decode from the bytes of another field: its input is those bytes,
+        // and its position starts at 0. It is made in the range, in front of the read.
+        std::unordered_map<std::uint64_t, ebm::ExpressionRef> own_input_companion;  // range id -> local var expr
+        auto companion_of_own_input = [&](ebm::StatementRef range_ref) -> expected<ebm::ExpressionRef> {
+            if (auto it = own_input_companion.find(get_id(range_ref)); it != own_input_companion.end()) {
+                return it->second;
+            }
+            MAYBE(range, access_field<"sub_byte_range">(ctx.repository(), range_ref));
+            const auto io_ref = range.io_ref;
+            const auto io_statement = range.io_statement;
+            EBMA_ADD_IDENTIFIER(local_name, std::string("data_state"));
+            EBM_DEFAULT_VALUE(init_expr, runtime_state_type);
+            EBM_DEFINE_VARIABLE(local_var, local_name, runtime_state_type, init_expr, ebm::VariableDeclKind::MUTABLE, false);
+            EBM_IDENTIFIER(input_expr, io_ref, whole_input_type);
+            EBM_IDENTIFIER(field_expr, whole_input_field_ref, whole_input_type);
+            EBM_MEMBER_ACCESS(whole_input, whole_input_type, local_var, field_expr);
+            EBM_ASSIGNMENT(set_whole_input, whole_input, input_expr);
+            // the range holds the read and the check that nothing is left, in this order
+            MAYBE(block, access_field<"block">(ctx.repository(), io_statement));
+            if (block.container.empty()) {
+                return unexpect_error("lower_runtime_state: the range {} of `input = <bytes>` reads nothing", get_id(range_ref));
+            }
+            const auto read = block.container[0];
+            ebm::Block own;
+            append(own, local_var_def);
+            append(own, set_whole_input);
+            append(own, read);
+            EBM_BLOCK(own_ref, std::move(own));
+            MAYBE(block_again, access_field<"block">(ctx.repository(), io_statement));
+            block_again.container[0] = own_ref;
+            own_input_companion[get_id(range_ref)] = local_var;
+            return local_var;
+        };
+
         // --- 5. thread the companion through call sites ---
         for (auto& patch : call_patches) {
+            if (!is_nil(patch.own_input) && reads_at_offset.contains(get_id(patch.callee_fn))) {
+                MAYBE(own_state, companion_of_own_input(patch.own_input));
+                EBMA_ADD_EXPR(arg_ref, make_as_arg(runtime_state_type, own_state, true, fn_to_param[get_id(patch.callee_fn)]));
+                MAYBE(call_desc, access_field<"call_desc">(ctx.repository(), patch.call));
+                append(call_desc.arguments, arg_ref);
+                continue;
+            }
             MAYBE(rs_expr, companion_expr_of(patch.enclosing_fn));
             auto callee_param = fn_to_param[get_id(patch.callee_fn)];
             // same convention as state variables (decode.cpp): forwarding the

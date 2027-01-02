@@ -129,6 +129,13 @@ namespace CODEGEN_NAMESPACE {
             return $this;
         }
 
+        /** @internal $r has the bytes of a field (`input = data`): they are the whole input of what is read from them */
+        public function inBytes(BgnReader $r, bool $fixed): self
+        {
+            $this->ofWholeInput = false;
+            return $fixed ? $this->inRange($r) : $this->placedIn($r);
+        }
+
         /** @internal an encode has no input that could be wrong or go on */
         public function inEncode(): self
         {

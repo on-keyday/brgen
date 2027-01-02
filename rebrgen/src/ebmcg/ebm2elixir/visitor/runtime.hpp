@@ -89,6 +89,17 @@ defmodule @M@.Runtime do
       reraise(%{e | kind: kind, needed: if(kind != :invalid, do: e.needed)}, __STACKTRACE__)
   end
 
+  # The same for the bytes of a field (`input = data`): they are the whole input of what is read from them
+  def within_bytes(ends, short \\ :invalid, f) do
+    within(ends, short, fn ->
+      try do
+        f.()
+      rescue
+        e in Error -> reraise(%{e | kind: if(e.kind == :end_of_input, do: :short_input, else: e.kind)}, __STACKTRACE__)
+      end
+    end)
+  end
+
   defp offset(_, nil), do: nil
   defp offset({:left, n}, {:at, ends}), do: ends - n
   defp offset({:left, n}, after_range), do: {:left, n + after_range}

@@ -1112,7 +1112,7 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("const long bgn_sub_rest = bgn_whole.bgnRemaining() - bgn_sub_offset;");
             w.writeln("const long bgn_sub_len = ", length ? CODE(length->to_writer()) : CODE("bgn_sub_rest"), ";");
             w.writeln("if (bgn_sub_offset < 0 || bgn_sub_rest < 0 || bgn_sub_len < 0 || bgn_sub_len > bgn_sub_rest) {");
-            w.writeln("    throw new BgnException(BgnErrorKind.shortInput, \"subrange out of the input: \" ~ bgnStr(bgn_sub_len) ~ \" bytes at offset \" ~ bgnStr(bgn_sub_offset) ~ \", but the input has \" ~ bgnStr(bgn_whole.bgnRemaining()), bgn_sub_offset, bgn_sub_len);");
+            w.writeln("    throw new BgnException(bgn_whole.bgnBounded() ? BgnErrorKind.invalid : BgnErrorKind.shortInput, \"subrange out of the input: \" ~ bgnStr(bgn_sub_len) ~ \" bytes at offset \" ~ bgnStr(bgn_sub_offset) ~ \", but the input has \" ~ bgnStr(bgn_whole.bgnRemaining()), bgn_sub_offset, bgn_sub_len);");
             w.writeln("}");
             // a range of a known length ends where it ends; one up to the end of the input ends there
             w.writeln("auto ", io_, " = bgn_whole.bgnSub(bgn_sub_offset, bgn_sub_len, \"\", ", length ? "true" : "bgn_whole.bgnBounded()", ");");

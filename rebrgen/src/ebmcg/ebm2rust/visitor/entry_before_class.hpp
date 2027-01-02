@@ -1126,6 +1126,14 @@ DEFINE_VISITOR(entry_before) {
             w.writeln(runtime_state.to_writer(), ".whole_input = BrgenWholeInput::Slice(&", io, "[", ebm2rust::offset_ref(io), "..]);");
             return w;
         }
+        if (auto init = whole_input_init(ctx, ctx.target, ctx.value); init && bytes_of_own_input(ctx, init->io)) {
+            // the input is a std::io::Cursor that has all of the bytes
+            w.writeln("let whole_bytes = ", io, ".get_ref().clone();");
+            // declared again behind the bytes: a borrow must not live longer than what it borrows
+            w.writeln("let mut ", runtime_state.to_writer(), " = ", runtime_state.to_writer(), ";");
+            w.writeln(runtime_state.to_writer(), ".whole_input = BrgenWholeInput::Slice(&whole_bytes);");
+            return w;
+        }
         w.writeln("let whole = std::rc::Rc::new(std::cell::RefCell::new(BrgenWholeStream { source: Box::new(", io, "), data: Vec::new() }));");
         w.writeln(runtime_state.to_writer(), ".whole_input = BrgenWholeInput::Stream(whole.clone());");
         w.writeln("let ", io, " = &mut BrgenWholeReader { stream: whole, position: whole_position, ahead: Vec::new()", ctx.flags().use_async ? ", seek_to: None" : "", " };");
@@ -1838,6 +1846,20 @@ fn brgen_whole_input_error(e: Error) -> Error {
         Error::ShortInput(mut f) => {
             let source = f.source.take().unwrap_or_else(|| std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "input ends"));
             f.source = Some(brgen_mark_whole_input(source));
+            Error::ShortInput(f)
+        }
+        e => e,
+    }
+}
+)RS");
+        }
+        if (has_own_whole_input(ctx)) {
+            w.write_unformatted(R"RS(/// An error from inside of the bytes of a field: they are the whole input of what is read from
+/// them, and not the end of the input around them.
+fn brgen_bytes_error(e: Error) -> Error {
+    match e {
+        Error::ShortInput(mut f) => {
+            f.source = Some(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "input ends"));
             Error::ShortInput(f)
         }
         e => e,

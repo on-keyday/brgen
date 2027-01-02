@@ -84,6 +84,12 @@ class BgnException internal constructor(kind: Kind, path: String, what: String) 
         return this
     }
 
+    // r has the bytes of a field (`input = data`): they are the whole input of what is read from them
+    internal fun inBytes(r: BgnReader, fixed: Boolean): BgnException {
+        ofWholeInput = false
+        return if (fixed) inRange(r) else inInput(r)
+    }
+
     // an encode has no input that could be wrong or go on
     internal fun inEncode(): BgnException {
         placed = true
