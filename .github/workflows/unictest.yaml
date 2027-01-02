@@ -185,6 +185,7 @@ jobs:
             deps: ebm2go ebm2cpp ebm2c ebm2swift ebm2kotlin ebm2java ebm2csharp ebm2rust ebm2zig ebm2llvm ebm2python ebm2ruby ebm2ts ebm2scala ebm2lua ebm2php ebm2dart ebm2elixir ebm2ada ebm2ocaml ebm2nim ebm2d ebm2odin ebm2julia
             tests: |
               refused/run.py
+              terminator_warning/run.py
               json_ast/run.py
               ada_runtime/run.py
               generated_comments/run.py
@@ -252,16 +253,19 @@ jobs:
             deps: ebm2c ebm2cpp ebm2rust ebm2rattle ebm2zig ebm2llvm ebm2go ebm2hike ebm2ada
             tests: |
               encode_without_checks/run.py -l c,cpp,rust,rattle,zig,llvm,go,hike,ada
+              encode_without_checks/run.py --checks-off -l c,cpp,rust,rattle,zig,llvm,go,hike,ada
               holds_alternative/run.py -l hike,hike-omit
               union_other_case/run.py -l hike
           - name: encode_without_checks-2
             deps: ebm2python ebm2ruby ebm2ts ebm2java ebm2csharp ebm2scala ebm2kotlin ebm2lua ebm2php ebm2dart
             tests: |
               encode_without_checks/run.py -l python,ruby,ts,java,csharp,scala,kotlin,lua,php,dart
+              encode_without_checks/run.py --checks-off -l python,ruby,ts,java,csharp,scala,kotlin,lua,php,dart
           - name: encode_without_checks-3
             deps: ebm2swift ebm2elixir ebm2julia ebm2nim ebm2d ebm2ocaml ebm2odin
             tests: |
               encode_without_checks/run.py -l swift,elixir,julia,nim,d,ocaml,odin
+              encode_without_checks/run.py --checks-off -l swift,elixir,julia,nim,d,ocaml,odin
           # one input of each .bgn: does the code with the second encode compile
           - name: encode_without_checks-unictest
             deps: ebm2python ebm2go ebm2cpp ebm2ts

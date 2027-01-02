@@ -4243,6 +4243,14 @@ namespace ebm {
                 obj = LengthCheckType::UNION_READ;
                 return true;
             }
+            if (s == "TERMINATOR_IN_DATA") {
+                obj = LengthCheckType::TERMINATOR_IN_DATA;
+                return true;
+            }
+            if (s == "LITERAL_VALUE") {
+                obj = LengthCheckType::LITERAL_VALUE;
+                return true;
+            }
             return false;
         }
         return false;

@@ -399,6 +399,10 @@ static inline EBM_MAYBE_UNUSED int ebm_scratch_grow(EncoderInput* self, size_t s
     #define MEMCMP(left, right, size) __builtin_memcmp((left), (right), (size))
     #endif
 
+    #ifndef MEMCHR
+    #define MEMCHR(data, value, size) __builtin_memchr((data), (value), (size))
+    #endif
+
     #define EBM_WRITE_BYTES(io, source, size_value, offset_value,field_str) do { \
         if((io)->emit) { \
             int res = (io)->emit((io), &(source), (size_value)); \

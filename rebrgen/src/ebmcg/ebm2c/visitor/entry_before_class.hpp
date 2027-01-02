@@ -16,6 +16,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/terminator.hpp"
 #include "ebm/extended_binary_module.hpp"
 DEFINE_VISITOR(entry_before) {
     // ADR 0044: the letters of a name that are not ASCII are written as they are (the language or this
@@ -46,6 +47,52 @@ DEFINE_VISITOR(entry_before) {
             return target.is_signed ? IntRangeStorage::other : IntRangeStorage::wider_unsigned;
         }
         return ebmcodegen::util::int_range_storage_in_power_of_two(target);
+    };
+    // TERMINATOR_IN_DATA (ADR 0093) with memchr
+    ctx.config().terminator_check_custom = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (lctx.config().on_destructor_generation()) {
+            return "";  // the free function walks the statements of encode for the arrays only
+        }
+        MAYBE(check, ebmcodegen::util::terminator_check(lctx));
+        if (!check) {
+            return pass;
+        }
+        MAYBE(data, lctx.visit(lctx.length_check.target));
+        const auto d = data.to_string();
+        const auto first = static_cast<unsigned char>(check->mark[0]);
+        CodeWriter w;
+        if (check->mark.size() == 1) {
+            return ebmcodegen::util::write_terminator_check<Result>(lctx, w, *check, std::format("if ({}.size != 0 && MEMCHR({}.data, {}, {}.size) != NULL) {{", d, d, first, d), "}");
+        }
+        MAYBE(mark, lctx.visit(lctx.length_check.expected_length));
+        MAYBE(error, lctx.visit(check->error));
+        const auto size = check->mark.size();
+        w.writeln("{");
+        {
+            auto block = w.indent_scope();
+            w.writeln("const uint8_t* ebm_at = ", d, ".data;");
+            w.writeln("size_t ebm_left = ", d, ".size;");
+            w.writeln(std::format("while (ebm_left >= {} && (ebm_at = (const uint8_t*)MEMCHR(ebm_at, {}, ebm_left - {})) != NULL) {{", size, first, size - 1));
+            {
+                auto loop = w.indent_scope();
+                w.writeln(std::format("if (MEMCMP(ebm_at, {}, {}) == 0) {{", mark.to_string(), size));
+                {
+                    auto scope = w.indent_scope();
+                    w.write(error.to_writer());
+                }
+                w.writeln("}");
+                w.writeln("ebm_at++;");
+                w.writeln("ebm_left = ", d, ".size - (size_t)(ebm_at - ", d, ".data);");
+            }
+            w.writeln("}");
+        }
+        w.writeln("}");
+        for (auto& ref : check->rest) {
+            MAYBE(rest, lctx.visit(ref));
+            w.write(rest.to_writer());
+        }
+        return w;
     };
     ctx.config().subrange_offset_is_followed = true;
     ctx.config().whole_input_type = "DecoderInput";

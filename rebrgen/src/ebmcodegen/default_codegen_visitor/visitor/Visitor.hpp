@@ -412,6 +412,9 @@ ebmcodegen::util::IntRangeModel int_range_model = ebmcodegen::util::IntRangeMode
 // which reads the value once), given what int_range_storage answered (never exact here).
 // Empty -> the lowered statement (two ifs for an unsigned value, one for a signed one).
 std::function<expected<Result>(Context_Statement_LENGTH_CHECK& ctx, ebmcodegen::util::IntRangeStorage storage)> int_range_check_custom;
+// TERMINATOR_IN_DATA: writes the check with the search of the language's own (memchr, bytes.Index, `in`)
+// instead of the loop of the lowered statement. `pass` for a form that it does not write.
+std::function<expected<Result>(Context_Statement_LENGTH_CHECK& ctx)> terminator_check_custom;
 // ENCODE_INT_RANGE: the answer of util::no_encode_range_check, read once.
 std::optional<bool> no_encode_range_check;
 // std::function<expected<Result>(Context_Statement_UPDATE_OFFSET& ctx)> update_offset_custom;

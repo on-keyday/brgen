@@ -440,6 +440,8 @@ if(NAST_GO)
                      ${NAST_DIR}/testdata/values/trailing_repeat.bgn)
     add_test(NAME nast2go_no_range_check
              COMMAND Python3::Interpreter ${NAST_DIR}/test/no_range_check_test.py go $<TARGET_FILE:nast2go>)
+    add_test(NAME nast2go_mark_in_data
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/mark_in_data_test.py go $<TARGET_FILE:nast2go>)
     add_test(NAME nast2go_comments
              COMMAND Python3::Interpreter ${NAST_DIR}/test/comments_test.py $<TARGET_FILE:nast2go> ${REPO_ROOT})
     add_test(NAME nast2go_width
@@ -493,6 +495,8 @@ if(NAST_NODE)
                      ${NAST_DIR}/testdata/values/trailing_repeat.bgn)
     add_test(NAME nast2ts_no_range_check
              COMMAND Python3::Interpreter ${NAST_DIR}/test/no_range_check_test.py ts $<TARGET_FILE:nast2ts>)
+    add_test(NAME nast2ts_mark_in_data
+             COMMAND Python3::Interpreter ${NAST_DIR}/test/mark_in_data_test.py ts $<TARGET_FILE:nast2ts>)
     add_test(NAME nast2ts_comments
              COMMAND Python3::Interpreter ${NAST_DIR}/test/comments_test.py $<TARGET_FILE:nast2ts> ${REPO_ROOT})
     add_test(NAME nast2ts_width

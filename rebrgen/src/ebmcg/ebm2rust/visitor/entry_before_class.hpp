@@ -17,6 +17,7 @@
 
 /*here to write the hook*/
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/terminator.hpp"
 #include "whole_input.hpp"
 #include "ebmcodegen/stub/util.hpp"
 #include "ebm/extended_binary_module.hpp"
@@ -124,6 +125,23 @@ DEFINE_VISITOR(entry_before) {
         return getter + ".is_some_and(|v| v.is_some())";
     };
 
+    // TERMINATOR_IN_DATA (ADR 0093) with the search of the language
+    ctx.config().terminator_check_custom = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(check, ebmcodegen::util::terminator_check(lctx));
+        if (!check) {
+            return pass;
+        }
+        MAYBE(data, lctx.visit(lctx.length_check.target));
+        std::string mark;
+        for (unsigned char c : check->mark) {
+            mark += std::format("{}{}", mark.empty() ? "" : ", ", c);
+        }
+        CodeWriter w;
+        const auto cond = check->mark.size() == 1 ? std::format("{}.contains(&{})", data.to_string(), mark)
+                                                  : std::format("{}.windows({}).any(|w| w == [{}])", data.to_string(), check->mark.size(), mark);
+        return ebmcodegen::util::write_terminator_check<Result>(lctx, w, *check, "if " + cond + " {", "}");
+    };
     // ENCODE_INT_RANGE: how Rust holds the value checked (the smallest of u8 .. u64 / i8 .. i64; a field of a packed bit group through its checked setter)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
         using namespace CODEGEN_NAMESPACE;

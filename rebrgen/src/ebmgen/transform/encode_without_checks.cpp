@@ -131,6 +131,9 @@ namespace ebmgen {
                     return true;
                 }
                 auto* check = stmt.body.length_check();
+                if (check && (check->length_check_type == ebm::LengthCheckType::TERMINATOR_IN_DATA || check->length_check_type == ebm::LengthCheckType::LITERAL_VALUE)) {
+                    return true;
+                }
                 if (!check || check->length_check_type != ebm::LengthCheckType::ENCODE_VECTOR_LENGTH) {
                     return false;
                 }

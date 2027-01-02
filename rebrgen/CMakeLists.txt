@@ -142,6 +142,7 @@ add_library(ebmgen_lib STATIC
     "src/ebmgen/convert/decode.cpp"
     "src/ebmgen/convert/element_width.cpp"
     "src/ebmgen/convert/peek.cpp"
+    "src/ebmgen/convert/terminator.cpp"
     "src/ebmgen/convert/union_property.cpp"
     "src/ebmgen/convert/failing_function.cpp"
     "src/ebmgen/convert/known_condition.cpp"

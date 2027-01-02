@@ -73,6 +73,8 @@ struct GoConfig {
     std::string_view union_mode = "interface";
     bool no_encode_range_check = false;
     bool no_peek_check = false;
+    bool no_terminator_check = false;
+    bool no_literal_check = false;
     bool native_float_cast = false;
 
     void bind(futils::cmdline::option::Context& ctx) {
@@ -80,6 +82,8 @@ struct GoConfig {
         ctx.VarString<true>(&union_mode, "union", "how to hold the fields inside a branch when config.go.union does not say: interface or noheap", "MODE");
         ctx.VarBool(&no_encode_range_check, "no-encode-range-check", "do not check that an integer fits its field before encode writes it (faster; a value that does not fit loses its upper bits) when config.go.no_encode_range_check does not say");
         ctx.VarBool(&no_peek_check, "no-peek-check", "do not check that the value of a field with (input.peek = true) is the one that encode writes next (faster; such an object encodes into bytes that decode to another one). config.<lang>.no_peek_check in the .bgn comes first");
+        ctx.VarBool(&no_terminator_check, "no-terminator-check", "do not check that an array that ends at a string does not have that string in it before encode writes it (faster; such an object encodes into bytes that decode to another one). config.<lang>.no_terminator_check in the .bgn comes first");
+        ctx.VarBool(&no_literal_check, "no-literal-check", "do not check that the value of a field that is a string of the .bgn is that string or not set when encode writes it (encode writes the string of the .bgn whatever the value is). config.<lang>.no_literal_check in the .bgn comes first");
         ctx.VarBool(&native_float_cast, "native-float-cast", "convert with f32(x) and f16(x) the way the language does (faster; a finite value that is too large gives an infinity and does not fail, and f16(x) is only rounded to f32) when config.go.native_float_cast does not say");
         ctx.VarString<true>(&test_output, "test-output", "also write the test blocks of the input as a Go test (name it *_test.go)", "FILE");
     }
@@ -2953,12 +2957,34 @@ namespace {
                 auto i = p.names.of(derived_name("i", f));
                 auto idx = b.index(target, b.ref(derived_name("i", f)), elem_type);
                 MAYBE(e, p.expr(idx));
+                // 印は要素の始まる所だけで比べる (decode と同じ)。byte で比べるので順や中の形に依らない。
+                auto mark = checked_terminator(follow);
+                auto start = mark ? p.names.of(derived_name("start", f)) : std::string();
+                if (mark) {
+                    w.writeln(shape ? start + " := len(out)" : std::format("{} := make([]int, 0, len({}))", start, t));
+                }
                 w.writeln("for ", i, " := range ", t, " {");
                 {
                     auto s = w.indent_scope();
+                    if (mark && !shape) {
+                        w.writeln(start, " = append(", start, ", len(out))");
+                    }
                     MAYBE_VOID(r, one(e, idx));
                 }
                 w.writeln("}");
+                if (mark) {
+                    auto at = p.names.of(derived_name("at", f));
+                    w.writeln(shape ? std::format("for {} := {}; {} < len(out); {} += {} {{", at, start, at, at, shape->bytes)
+                                    : std::format("for _, {} := range {} {{", at, start));
+                    ind.enter();
+                    auto cond = std::format("bytes.HasPrefix(out[{}:], []byte({}))", at, go_bytes(*mark));
+                    for (auto n : mark_overlaps(*mark)) {
+                        cond += std::format(" || string(out[{}:]) == {}", at, go_bytes(mark->substr(0, n)));
+                    }
+                    block("if " + cond, p.fail(assert_error(std::string(name_of(a, f)) + ": " + std::string(terminator_error))));
+                    ind.leave();
+                    w.writeln("}");
+                }
                 return {};
             }
             auto e_name = p.names.of(derived_name("e", f));
@@ -3198,7 +3224,19 @@ namespace {
             if (!decode) {
                 if (target) {
                     MAYBE(t, p.expr(target));
+                    auto mark = checked_terminator(follow);
+                    auto start = mark ? p.names.of(derived_name("start", f)) : std::string();
+                    if (mark) {
+                        w.writeln(start, " := len(out)");
+                    }
                     put_bytes(t);
+                    if (mark) {
+                        auto cond = std::format("bytes.Contains(out[{}:], []byte({}))", start, go_bytes(*mark));
+                        for (auto n : mark_overlaps(*mark)) {
+                            cond += std::format(" || bytes.HasSuffix(out[{}:], []byte({}))", start, go_bytes(mark->substr(0, n)));
+                        }
+                        block("if " + cond, p.fail(assert_error(std::string(name_of(a, f)) + ": " + std::string(terminator_error))));
+                    }
                 }
                 return {};
             }
@@ -3405,6 +3443,12 @@ namespace {
         expected<void> literal_field(Node<Field> f, const std::string& bytes, Node<Expr> target) {
             auto lit = go_bytes(bytes);
             if (!decode) {
+                // 全部 0 は「入れていない」(ADR 0093)
+                if (target && !no_literal_check && !bytes.empty()) {
+                    MAYBE(t, p.expr(target));
+                    block(std::format("if string({}[:]) != {} && {} != ([{}]byte{{}})", t, lit, t, bytes.size()),
+                          p.fail(assert_error(std::string(name_of(a, f)) + " == " + lit)));
+                }
                 if (mode == Mode::count) {
                     w.writeln("out += ", std::to_string(bytes.size()));
                     return {};
@@ -4871,7 +4915,7 @@ namespace {
         }
     }
 
-    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const LocalNames::Set& globals, const UnionTables& unions, bool no_range_check, bool no_peek_check, bool native_float_cast) {
+    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const LocalNames::Set& globals, const UnionTables& unions, bool no_range_check, bool no_peek_check, bool no_terminator_check, bool no_literal_check, bool native_float_cast) {
         GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .self_format = fmt, .unions = &unions, .native_float_cast = native_float_cast};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
@@ -4920,6 +4964,8 @@ namespace {
             GoCodec g{p, w, mode};
             g.no_range_check = no_range_check;
             g.no_peek_check = no_peek_check;
+            g.no_terminator_check = no_terminator_check;
+            g.no_literal_check = no_literal_check;
             g.native_float_cast = native_float_cast;
             p.stream_position = [&g] { return g.position(); };
             struct Leave {
@@ -5313,6 +5359,8 @@ NAST_BACKEND_ENTRY(GoConfig) {
             std::optional<Emitted> unused = {};
         };
         bool no_peek_check = false;
+        bool no_terminator_check = false;
+        bool no_literal_check = false;
         bool no_range_check = false;  // 下で、modules を集めてから決める
         bool native_float_cast = false;
         std::vector<Decl> decls;
@@ -5428,7 +5476,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 }
                 Decl d{.name = decl_name(name), .at = at(s)};
                 if (f) {
-                    auto r = emit_format(a, tables, f, globals, unions, no_range_check, no_peek_check, native_float_cast);
+                    auto r = emit_format(a, tables, f, globals, unions, no_range_check, no_peek_check, no_terminator_check, no_literal_check, native_float_cast);
                     if (r) {
                         d.out = std::move(*r);
                     }
@@ -5497,6 +5545,10 @@ NAST_BACKEND_ENTRY(GoConfig) {
         no_range_check = range_opt_out;
         MAYBE(peek_opt_out, check_setting(a, modules, "config.go.no_peek_check", c.lang_config().no_peek_check, ignored));
         no_peek_check = peek_opt_out;
+        MAYBE(terminator_opt_out, check_setting(a, modules, "config.go.no_terminator_check", c.lang_config().no_terminator_check, ignored));
+        no_terminator_check = terminator_opt_out;
+        MAYBE(literal_opt_out, check_setting(a, modules, "config.go.no_literal_check", c.lang_config().no_literal_check, ignored));
+        no_literal_check = literal_opt_out;
         MAYBE(float_opt_out, check_setting(a, modules, "config.go.native_float_cast", c.lang_config().native_float_cast, ignored));
         native_float_cast = float_opt_out;
         for (auto& msg : ignored) {

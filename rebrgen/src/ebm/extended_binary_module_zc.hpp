@@ -1241,6 +1241,8 @@ namespace ebm::zc {
         FLOAT_CAST_RANGE = 4,
         PEEK_VALUE = 5,
         UNION_READ = 6,
+        TERMINATOR_IN_DATA = 7,
+        LITERAL_VALUE = 8,
     };
     constexpr const char* to_string(LengthCheckType e, bool origin_form = false) {
         switch(e) {
@@ -1251,6 +1253,8 @@ namespace ebm::zc {
             case LengthCheckType::FLOAT_CAST_RANGE: return origin_form ? "FLOAT_CAST_RANGE":"FLOAT_CAST_RANGE" ;
             case LengthCheckType::PEEK_VALUE: return origin_form ? "PEEK_VALUE":"PEEK_VALUE" ;
             case LengthCheckType::UNION_READ: return origin_form ? "UNION_READ":"UNION_READ" ;
+            case LengthCheckType::TERMINATOR_IN_DATA: return origin_form ? "TERMINATOR_IN_DATA":"TERMINATOR_IN_DATA" ;
+            case LengthCheckType::LITERAL_VALUE: return origin_form ? "LITERAL_VALUE":"LITERAL_VALUE" ;
         }
         return "";
     }
@@ -1279,6 +1283,12 @@ namespace ebm::zc {
         }
         if (str == "UNION_READ") {
             return LengthCheckType::UNION_READ;
+        }
+        if (str == "TERMINATOR_IN_DATA") {
+            return LengthCheckType::TERMINATOR_IN_DATA;
+        }
+        if (str == "LITERAL_VALUE") {
+            return LengthCheckType::LITERAL_VALUE;
         }
         return std::nullopt;
     }

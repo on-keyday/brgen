@@ -60,6 +60,10 @@ namespace ebmcodegen {
         bool no_peek_check = false;
         // leave out the UNION_READ checks (see util::no_union_read_check)
         bool no_union_read_check = false;
+        // leave out the TERMINATOR_IN_DATA checks (see util::no_terminator_check)
+        bool no_terminator_check = false;
+        // leave out the LITERAL_VALUE checks (see util::no_literal_check)
+        bool no_literal_check = false;
         // write the division of the language as it is (see util::native_division)
         bool native_division = false;
         // convert floats as the language does it (see util::native_float_cast)
@@ -106,6 +110,8 @@ namespace ebmcodegen {
             ctx.VarBool(&no_encode_range_check, "no-encode-range-check", "do not check that an integer fits its field before encode writes it (faster; a value that does not fit loses its upper bits). config.<lang>.no_encode_range_check in the .bgn comes first");
             ctx.VarBool(&no_peek_check, "no-peek-check", "do not check that the value of a field with (input.peek = true) is the one that encode writes next (faster; such an object encodes into bytes that decode to another one). config.<lang>.no_peek_check in the .bgn comes first");
             ctx.VarBool(&no_union_read_check, "no-union-read-check", "do not check that a union holds the case that its condition chooses before encode reads a field of it (faster; if it holds another case, the read fails as the language does it: C and C++ may read a null pointer, Go, Rust and Zig panic). config.<lang>.no_union_read_check in the .bgn comes first");
+            ctx.VarBool(&no_terminator_check, "no-terminator-check", "do not check that an array that ends at a string (data :[..]u8 and :\"\\0\" after it) does not have that string in it (faster; such an object encodes into bytes that decode to a shorter array). config.<lang>.no_terminator_check in the .bgn comes first");
+            ctx.VarBool(&no_literal_check, "no-literal-check", "do not check that a field magic :\"PNG\" has the value of the .bgn (faster; encode writes the string of the .bgn and not the value of the field). config.<lang>.no_literal_check in the .bgn comes first");
             ctx.VarBool(&native_division, "native-division", "write / and % of signed integers as the ones of the language (faster in Python, Ruby and Lua, where they round down and not toward zero). config.<lang>.native_division in the .bgn comes first");
             ctx.VarBool(&native_float_cast, "native-float-cast", "write f32(x) and f16(x) as the conversion of the language (faster; a language that has only 64 bit floats does not round, and a number out of the range becomes infinite and not an error). config.<lang>.native_float_cast in the .bgn comes first");
             ctx.VarBool(&trace, "trace", "decode tells an object that the caller gives where in the input each field and each element is, in bytes and bits (slower). Not all generators support it");

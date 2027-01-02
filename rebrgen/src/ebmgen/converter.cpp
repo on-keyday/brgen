@@ -78,6 +78,7 @@ namespace ebmgen {
         // backend hook then compares the lowered variable against little_endian_value.
         // Leaving it unset is what made every dynamic endian generate as native.
         current_dynamic_endian = id;
+        only_big_endian = only_big_endian && e == ebm::Endian::big;
         if (on_function) {
             local_endian = e;
             return true;

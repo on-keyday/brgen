@@ -3321,6 +3321,18 @@ namespace ebmcodegen::util {
         return read_bool_config(visitor, "no_union_read_check", get_visitor(visitor).flags.no_union_read_check);
     }
 
+    // Whether the TERMINATOR_IN_DATA checks are left out (ADR 0093), for speed: an array with its own
+    // terminator in it is written, and a decode ends at the first one.
+    ebmgen::expected<bool> no_terminator_check(auto&& visitor) {
+        return read_bool_config(visitor, "no_terminator_check", get_visitor(visitor).flags.no_terminator_check);
+    }
+
+    // Whether the LITERAL_VALUE checks are left out (ADR 0093), for speed: encode writes the string of
+    // the .bgn whatever the field holds.
+    ebmgen::expected<bool> no_literal_check(auto&& visitor) {
+        return read_bool_config(visitor, "no_literal_check", get_visitor(visitor).flags.no_literal_check);
+    }
+
     // Whether f32(x) and f16(x) are written as the plain conversion of the language (ADR 0058):
     // no check that a finite number stays finite, and no rounding to a width that the language
     // does not have. The check of u32(f) and the like stays.

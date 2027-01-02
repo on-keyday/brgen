@@ -364,6 +364,13 @@ TS の Reader は常に buffer の全体を持つので、子の Reader を作�
 
 試験は `testdata/values/peek_field`、`testdata/refused_values.bgn`、`test/no_range_check_test.py`。
 
+### 終わりの印までの配列と、文字列の field (rebrgen の ADR 0093)
+
+encode は、`text :[..]T` の次の文字列が、書いた byte の中で (要素の始まる所に) 早く現れれば失敗する。data を書いた後に、書いた
+byte で比べる。`magic :"PNG"` の値は、その文字列か全部 0 (入れていない) でなければ失敗する。EncodedSize は大きさだけを
+数えるので、前の方は見ない。`config.<lang>.no_terminator_check` / `--no-terminator-check` と `config.<lang>.no_literal_check` /
+`--no-literal-check` で 1 つずつ外せる。試験は `test/mark_in_data_test.py`。
+
 ## 何も読まない要素
 
 長さの無い配列 (`[..]T`) の T が何も読まなければ、入力が減らず、配列が終わらない。T の長さの下限を静的に求め

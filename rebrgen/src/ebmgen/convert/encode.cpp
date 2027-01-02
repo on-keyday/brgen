@@ -13,6 +13,7 @@
 #include "ebmgen/common.hpp"
 #include "float.hpp"
 #include "helper.hpp"
+#include "terminator.hpp"
 #include <fnet/util/base64.h>
 
 namespace ebmgen {
@@ -559,6 +560,10 @@ namespace ebmgen {
             MAYBE(check, make_fixed_length_check(ctx, base_ref, *aty->length_value, field_ref, field));
             append(block, check);
         }
+        MAYBE(mark_check, make_terminator_check(ctx, field, aty, base_ref, field_ref, map));
+        if (mark_check) {
+            append(block, *mark_check);
+        }
         EBMA_CONVERT_TYPE(element_type, aty->element_type);
         EBM_COUNTER_LOOP_START(counter);
         EBM_INDEX(indexed, element_type, base_ref, counter);
@@ -614,6 +619,10 @@ namespace ebmgen {
             }
         }
         else if (auto str_lit = ast::as<ast::StrLiteralType>(typ)) {
+            if (field && field->ident) {
+                MAYBE(check, make_literal_check(ctx, field, ast::cast_to<ast::StrLiteralType>(typ), base_ref, field_ref));
+                pre_statements.push_back(check);
+            }
             MAYBE_VOID(ok, encode_str_literal_type(io_desc, ast::cast_to<ast::StrLiteralType>(typ), base_ref));
         }
         else if (auto ety = ast::as<ast::EnumType>(typ)) {
@@ -634,6 +643,10 @@ namespace ebmgen {
             }
         }
         else if (auto aty = ast::as<ast::ArrayType>(typ)) {
+            MAYBE(check, make_terminator_check(ctx, field, ast::cast_to<ast::ArrayType>(typ), base_ref, field_ref));
+            if (check) {
+                pre_statements.push_back(*check);
+            }
             MAYBE_VOID(ok, encode_array_type(io_desc, ast::cast_to<ast::ArrayType>(typ), base_ref, field, pre_statements, range_field));
         }
         else if (auto sty = ast::as<ast::StructType>(typ)) {

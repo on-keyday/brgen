@@ -18,6 +18,7 @@
 #include <cctype>
 #include <string>
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/terminator.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/make_visitor.hpp"
 #include "ebmcodegen/stub/util.hpp"
@@ -414,6 +415,22 @@ DEFINE_VISITOR(entry_before) {
         out[0] = std::tolower(static_cast<unsigned char>(out[0]));
         return out;
     });
+    // TERMINATOR_IN_DATA (ADR 0093) with the search of the language
+    ctx.config().terminator_check_custom = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(check, ebmcodegen::util::terminator_check(lctx));
+        if (!check) {
+            return pass;
+        }
+        MAYBE(data, lctx.visit(lctx.length_check.target));
+        MAYBE(mark, lctx.visit(lctx.length_check.expected_length));
+        lctx.config().imports.insert("bytes");
+        CodeWriter w;
+        const auto cond = check->mark.size() == 1
+                              ? std::format("bytes.IndexByte({}, {}) >= 0", data.to_string(), static_cast<unsigned char>(check->mark[0]))
+                              : std::format("bytes.Contains({}, []byte({}))", data.to_string(), mark.to_string());
+        return ebmcodegen::util::write_terminator_check<Result>(lctx, w, *check, "if " + cond + " {", "}");
+    };
     // ENCODE_INT_RANGE: how Go holds the value checked (the smallest of uint8 .. uint64 / int8 .. int64; a field of a bit group through its checked setter)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
         using namespace CODEGEN_NAMESPACE;

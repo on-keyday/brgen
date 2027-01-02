@@ -734,6 +734,10 @@ namespace brgen::nast::backend::codec {
         // 値が field の幅に入るかの検査を出さない (backend/range_check.hpp)
         bool no_range_check = false;
         bool no_peek_check = false;
+        // 終わりの印までの配列の中に印が在るかの検査を出さない (ADR 0093)
+        bool no_terminator_check = false;
+        // 文字列の field (`magic :"PNG"`) の値が .bgn と同じかの検査を出さない (同上)
+        bool no_literal_check = false;
         // f32(x) / f16(x) で有限の値が範囲を超えるかの検査を出さない (同上)
         bool native_float_cast = false;
         std::set<std::uint32_t> hoisted;  // この文でもう呼んだ、失敗しうる fn の呼び出し
@@ -949,6 +953,30 @@ namespace brgen::nast::backend::codec {
             }
             return {};
         }
+
+        // 終わりの印までの配列を encode が書いた後に、印が早く現れないかを見るなら、その印。
+        // 数える時は byte が無いので見ない (大きさは変わらない)。
+        std::optional<std::string> checked_terminator(const lowering::FieldFollow& follow) {
+            if (decode || counting || no_terminator_check || follow.kind != lowering::FieldFollow::Kind::constant || !follow.next) {
+                return std::nullopt;
+            }
+            auto mark = lowering::literal_bytes(lc, follow.next.ref(a)->type);
+            return mark && !mark->empty() ? mark : std::nullopt;
+        }
+
+        // data が印の先頭の n byte で終わると、後ろに書く印と合わせて早く印が現れる n
+        // (印 "abab" なら 2)。
+        static std::vector<std::size_t> mark_overlaps(std::string_view mark) {
+            std::vector<std::size_t> out;
+            for (std::size_t n = 1; n < mark.size(); n++) {
+                if (mark.substr(n) == mark.substr(0, mark.size() - n)) {
+                    out.push_back(n);
+                }
+            }
+            return out;
+        }
+
+        static constexpr std::string_view terminator_error = "the array has the string that ends it";
 
         // 読むが位置を進めない field。encode は引数の値だけを見て、何も書かない。
         expected<void> peeked_field(Node<Field> f) {

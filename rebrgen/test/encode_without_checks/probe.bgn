@@ -118,3 +118,36 @@ format Reads:
 
     fn decode():
         inner = input.get(Choice)
+
+# an array that ends at a string has that string in it, or makes it earlier together with its first bytes: decode
+# would end there (ADR 0093)
+format Line:
+    text :[..]u8
+    :"\r\n"
+    last :u8
+
+format Twice:
+    text :[..]u8
+    :"abab"
+
+# elements that are not bytes: only where an element begins
+format Any:
+    v :u8
+
+format Anys:
+    items :[..]Any
+    :"\t"
+    last :u8
+
+format Pairs:
+    text :[..]u16
+    :"\r\n"
+
+# the bytes that are written count, not those of the field
+format Masked:
+    key :u8
+    fn mask(b :u8, i :u64) -> u8:
+        return b ^ key
+    text :[..]u8(input = input.map(mask, mask))
+    :"\0"
+    last :u8

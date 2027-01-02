@@ -16,6 +16,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/terminator.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include <bit>
 #include "ebmcodegen/stub/url.hpp"
@@ -1693,6 +1694,43 @@ DEFINE_VISITOR(entry_before) {
     config.native_endian_check = "(new Uint8Array(new Uint16Array([1]).buffer)[0] === 1)";
     config.little_endian_value = "1";
 
+    // TERMINATOR_IN_DATA (ADR 0093) with the search of the language
+    config.terminator_check_custom = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(check, ebmcodegen::util::terminator_check(lctx));
+        if (!check) {
+            return pass;
+        }
+        MAYBE(data, lctx.visit(lctx.length_check.target));
+        const auto d = data.to_string();
+        const auto first = static_cast<unsigned char>(check->mark[0]);
+        CodeWriter w;
+        if (check->mark.size() == 1) {
+            return ebmcodegen::util::write_terminator_check<Result>(lctx, w, *check, std::format("if ({}.includes({})) {{", d, first), "}");
+        }
+        // indexOf of a Uint8Array takes one byte
+        std::string others;
+        for (size_t i = 1; i < check->mark.size(); i++) {
+            others += std::format("{}{}[i + {}] === {}", i == 1 ? "" : " && ", d, i, static_cast<unsigned char>(check->mark[i]));
+        }
+        MAYBE(error, lctx.visit(check->error));
+        w.writeln(std::format("for (let i = {}.indexOf({}); i >= 0; i = {}.indexOf({}, i + 1)) {{", d, first, d, first));
+        {
+            auto loop = w.indent_scope();
+            w.writeln("if (", others, ") {");
+            {
+                auto scope = w.indent_scope();
+                w.write(error.to_writer());
+            }
+            w.writeln("}");
+        }
+        w.writeln("}");
+        for (auto& ref : check->rest) {
+            MAYBE(rest, lctx.visit(ref));
+            w.write(rest.to_writer());
+        }
+        return w;
+    };
     // Length check (ENCODE_VECTOR_LENGTH / SETTER_VECTOR_LENGTH): the EBM
     // emits `if (! (target == expected)) throw "Assertion failed"`. Under
     // --use-bigint the two sides can end up as `(number_array.length) ==

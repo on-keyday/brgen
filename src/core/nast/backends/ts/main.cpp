@@ -73,12 +73,16 @@ struct TsConfig {
     bool unictest_compat = false;
     bool no_encode_range_check = false;
     bool no_peek_check = false;
+    bool no_terminator_check = false;
+    bool no_literal_check = false;
     bool native_float_cast = false;
 
     void bind(futils::cmdline::option::Context& ctx) {
         ctx.VarBool(&use_bigint, "use-bigint", "hold integers wider than 32 bits as bigint (otherwise number, which fails above 2^53-1)");
         ctx.VarBool(&no_encode_range_check, "no-encode-range-check", "do not check that an integer fits its field before encode writes it (faster; a value that does not fit loses its upper bits) when config.ts.no_encode_range_check does not say");
         ctx.VarBool(&no_peek_check, "no-peek-check", "do not check that the value of a field with (input.peek = true) is the one that encode writes next (faster; such an object encodes into bytes that decode to another one). config.<lang>.no_peek_check in the .bgn comes first");
+        ctx.VarBool(&no_terminator_check, "no-terminator-check", "do not check that an array that ends at a string does not have that string in it before encode writes it (faster; such an object encodes into bytes that decode to another one). config.<lang>.no_terminator_check in the .bgn comes first");
+        ctx.VarBool(&no_literal_check, "no-literal-check", "do not check that the value of a field that is a string of the .bgn is that string or not set when encode writes it (encode writes the string of the .bgn whatever the value is). config.<lang>.no_literal_check in the .bgn comes first");
         ctx.VarBool(&native_float_cast, "native-float-cast", "convert with f32(x) and f16(x) the way the language does (faster; a finite value that is too large gives an infinity and does not fail, and f16(x) is only rounded to f32) when config.ts.native_float_cast does not say");
         ctx.VarBool(&unictest_compat, "unictest-compat", "also export X_decode / X_encode taking {view, offset} (the unictest harness of ebm2ts)");
     }
@@ -142,7 +146,7 @@ namespace {
     const LocalNames::Set& helper_names() {
         static const LocalNames::Set helpers = {
             "DecodeError", "EncodeError", "Reader", "Writer", "Counter", "nativeLittle", "reader", "writer",
-            "need", "room", "sameBytes", "findBytes", "appendByte", "toNumber", "safeInt",
+            "need", "room", "sameBytes", "findBytes", "markAt", "hasMark", "appendByte", "toNumber", "safeInt",
             "present", "checkKind", "floatView", "f16FromBits", "f16ToBits", "floatToInt", "intToF32", "fitsFloat",
             "f32FromBits", "f32ToBits", "f64FromBits", "f64ToBits"};
         return helpers;
@@ -2891,11 +2895,29 @@ namespace {
                 return {};
             }
             if (!decode) {
+                // 印は要素の始まる所だけで比べる (decode と同じ)。byte で比べるので順や中の形に依らない。
+                auto mark = checked_terminator(follow);
+                auto start = mark ? p.names.of(derived_name("start", f)) : std::string();
+                if (mark) {
+                    w.writeln("const ", start, shape ? " = w.off;" : ": number[] = [];");
+                }
                 w.writeln("for (const ", e_name, " of ", t.text, ") {");
                 ind.enter();
+                if (mark && !shape) {
+                    w.writeln(start, ".push(w.off);");
+                }
                 MAYBE_VOID(r, one());
                 ind.leave();
                 w.writeln("}");
+                if (mark) {
+                    auto at = p.names.of(derived_name("at", f));
+                    w.writeln(shape ? std::format("for (let {} = {}; {} < w.off; {} += {}) {{", at, start, at, at, shape->bytes)
+                                    : std::format("for (const {} of {}) {{", at, start));
+                    ind.enter();
+                    block(std::format("if (markAt(w, {}, {}))", at, js_bytes(*mark)), p.fail(terminator_error));
+                    ind.leave();
+                    w.writeln("}");
+                }
                 return {};
             }
             // 何も読まない要素があると配列が終わらない。
@@ -3067,7 +3089,15 @@ namespace {
             if (!decode) {
                 if (target) {
                     MAYBE(t, p.expr(target));
+                    auto mark = checked_terminator(follow);
+                    auto start = mark ? p.names.of(derived_name("start", f)) : std::string();
+                    if (mark) {
+                        w.writeln("const ", start, " = w.off;");
+                    }
                     put_bytes(t.text);
+                    if (mark) {
+                        block(std::format("if (hasMark(w, {}, {}))", start, js_bytes(*mark)), p.fail(terminator_error));
+                    }
                 }
                 return {};
             }
@@ -3165,6 +3195,12 @@ namespace {
         expected<void> literal_field(Node<Field> f, const std::string& bytes, Node<Expr> target) {
             auto lit = js_bytes(bytes);
             if (!decode) {
+                // 全部 0 は「入れていない」(ADR 0093)
+                if (target && !no_literal_check && !bytes.empty()) {
+                    MAYBE(t, p.expr(target));
+                    block(std::format("if (!sameBytes({}, {}) && {}.some((b) => b !== 0))", t.text, lit, t.text),
+                          p.fail("expected " + unparse_node(a, f.ref(a)->type)));
+                }
                 if (mode == Mode::count) {
                     w.writeln("c.n += ", std::to_string(bytes.size()), ";");
                     return {};
@@ -4406,7 +4442,7 @@ namespace {
         return {};
     }
 
-    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals, bool no_range_check, bool no_peek_check) {
+    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals, bool no_range_check, bool no_peek_check, bool no_terminator_check, bool no_literal_check) {
         TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_int_to_f32 = &used.int_to_f32, .used_narrow = &used.narrow, .used_float_bits = &used.float_bits, .native_float_cast = used.native_float_cast, .used_check_kind = &used.check_kind, .unions = &used.unions, .self_format = fmt};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
@@ -4482,6 +4518,8 @@ namespace {
             } leave{p};
             g.no_range_check = no_range_check;
             g.no_peek_check = no_peek_check;
+            g.no_terminator_check = no_terminator_check;
+            g.no_literal_check = no_literal_check;
             if (!custom) {
                 g.fill_unread = [&](CodeWriter& out, Node<Statement> ret) { return fill_unread(p, out, shape, fmt.ref(a)->body, ret); };
             }
@@ -4773,6 +4811,26 @@ function findBytes(r: Reader, term: Uint8Array): number {
     return -1;
 }
 
+function markAt(w: Writer, at: number, mark: Uint8Array): boolean {
+    for (let i = 0; i < mark.length; i++) {
+        const b = at + i < w.off ? w.buf[at + i] : mark[at + i - w.off];
+        if (b !== mark[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function hasMark(w: Writer, start: number, mark: Uint8Array): boolean {
+    const out = w.buf.subarray(start, w.off);
+    for (let i = out.indexOf(mark[0]); i >= 0; i = out.indexOf(mark[0], i + 1)) {
+        if (markAt(w, start + i, mark)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function appendByte(a: Uint8Array, b: number): Uint8Array {
     const out = new Uint8Array(a.length + 1);
     out.set(a);
@@ -4944,6 +5002,8 @@ NAST_BACKEND_ENTRY(TsConfig) {
             bool silent = false;
         };
         bool no_peek_check = false;
+        bool no_terminator_check = false;
+        bool no_literal_check = false;
         bool no_range_check = false;  // 下で、modules を集めてから決める
         std::vector<Decl> decls;
         LocalNames::Set globals;  // module の名前を分けた後で入れる
@@ -5088,7 +5148,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 }
                 Decl d{.name = type_name_of(name), .at = at(s)};
                 if (f) {
-                    auto r = emit_format(a, tables, f, conf, used, globals, no_range_check, no_peek_check);
+                    auto r = emit_format(a, tables, f, conf, used, globals, no_range_check, no_peek_check, no_terminator_check, no_literal_check);
                     if (r) {
                         d.out = std::move(*r);
                     }
@@ -5126,6 +5186,10 @@ NAST_BACKEND_ENTRY(TsConfig) {
         no_range_check = range_opt_out;
         MAYBE(peek_opt_out, check_setting(a, modules, "config.ts.no_peek_check", conf.no_peek_check, ignored));
         no_peek_check = peek_opt_out;
+        MAYBE(terminator_opt_out, check_setting(a, modules, "config.ts.no_terminator_check", conf.no_terminator_check, ignored));
+        no_terminator_check = terminator_opt_out;
+        MAYBE(literal_opt_out, check_setting(a, modules, "config.ts.no_literal_check", conf.no_literal_check, ignored));
+        no_literal_check = literal_opt_out;
         MAYBE(float_opt_out, check_setting(a, modules, "config.ts.native_float_cast", conf.native_float_cast, ignored));
         used.native_float_cast = float_opt_out;
         for (auto& msg : ignored) {

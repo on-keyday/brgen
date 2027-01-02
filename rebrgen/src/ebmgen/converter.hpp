@@ -347,6 +347,7 @@ namespace ebmgen {
         size_t bit_base = 0;
         size_t bit_position = 0;
         bool on_function = false;
+        bool only_big_endian = true;
         // The checks in front of a field that can come next after one with (input.peek = true)
         std::unordered_map<const ast::Field*, std::vector<PeekCheck>> peek_checks;
         // The byte order that encode writes the integer of a field in
@@ -692,6 +693,11 @@ namespace ebmgen {
                 current_dynamic_endian = old_dynamic;
                 bit_order = old_bit_order;
             });
+        }
+
+        // nothing converted so far has set another byte order than the default one
+        bool is_only_big_endian() const {
+            return only_big_endian;
         }
 
         bool is_on_function() const {

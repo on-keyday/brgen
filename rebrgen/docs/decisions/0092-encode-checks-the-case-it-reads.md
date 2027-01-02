@@ -59,8 +59,9 @@ format Reads:
 ## これは X を意味しない
 
 - encode が object の全部を先に調べる事ではない。読む所と書く所で調べる。
-- `fn` の中 (encode、decode でない関数) の読みは変わらない。そこは error を返せない。
-- TypeScript の型は枝を区別しないので、TypeScript では今も「check failed」の方が先に出る事がある。
+- `fn` の中 (encode、decode でない関数) の読みは調べない。`fn` の検査 (ADR 0057) は条件だけを見て、union が
+  その枝を持っているかは見ない。encode が union を書く前に `fn` を呼び、中身が条件と違う枝の時は、上の表の「前」と
+  同じになる (C と C++ は null pointer を読む)。失敗しないと判定された `fn` は error を返す形を持たない。
 - `encode_without_checks` (ADR 0087) では、検査だけの文と一緒にこの検査も無くなる。値を使う文では残る。
 
 ## 代替案

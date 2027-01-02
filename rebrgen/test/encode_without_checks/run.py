@@ -23,6 +23,8 @@ import tempfile
 HERE = pl.Path(__file__).resolve().parent
 WORK_DIR = HERE.parent.parent
 EBMCG = WORK_DIR / "src" / "ebmcg"
+TOOLS = WORK_DIR / "tool"
+FLAGS = []  # for all the generators
 
 FAIL = "fail"
 GOOD = object()  # the decode takes the bytes
@@ -33,7 +35,9 @@ SHORTER = object()  # one element less, where the language can hold a fixed arra
 CASES = [
     ("assert", "Assert", "05", "x", 20, FAIL, "14", "Assert.x"),
     ("fixed", "Fixed", "0301", "x", 5, FAIL, "0501", "Fixed.x"),
-    ("magic", "Magic", "504e4701", "magic", b"PNX", "504e4701", "504e5801", "Magic.magic"),
+    ("magic", "Magic", "504e4701", "magic", b"PNX", FAIL, "504e5801", "Magic.magic"),
+    # all zeros are "not set": encode writes the string of the .bgn (ADR 0093)
+    ("magic_unset", "Magic", "504e4701", "magic", b"\0\0\0", "504e4701", "00000001", "Magic.magic"),
     ("bytes", "RawBytes", "020102", "n", 5, FAIL, "050102", "RawBytes.data"),
     ("words", "Words", "0200010002", "n", 3, FAIL, "0300010002", "Words.data"),
     ("bits", "Bits", "45", "version", 5, FAIL, "55", "Bits.version"),
@@ -54,6 +58,13 @@ CASES = [
     ("no_arm", "Arm", "0105", "kind", 2, FAIL, FAIL, None),
     # encode reads a field of the case that kind chooses, and the union holds the other (ADR 0092)
     ("other_case", "Reads", "010005", "inner.kind", 0, FAIL, FAIL, None),
+    # the string that ends the array is in it (ADR 0093): decode of those bytes takes another value
+    ("mark_in_data", "Line", "410a420d0a07", "text.0", 13, FAIL, "0d0a420d0a07", None),
+    ("mark_overlap", "Twice", "786261626162", "text.0", 97, FAIL, "616261626162", None),
+    ("mark_not_there", "Line", "41420d0a07", "text.1", 13, "410d0d0a07", "410d0d0a07", None),
+    ("mark_element", "Anys", "07080907", "items.1.v", 9, FAIL, "07090907", None),
+    ("mark_words", "Pairs", "414243440d0a", "text.1", 0x0D0A, FAIL, "41420d0a0d0a", None),
+    ("mark_mapped", "Masked", "0143420007", "key", 0x43, FAIL, "4301000007", None),
     # no 4 bits are 20; only where the language holds it
     ("too_wide", "Bits", "45", "low", 20, FAIL, FAIL, None),
 ]
@@ -63,6 +74,8 @@ HOLDS_WIDE = {"python", "ruby", "ts", "java", "scala", "csharp", "lua", "php", "
               "cpp", "nim", "d", "ocaml", "odin", "julia", "hike"}
 # the languages where a [4]u8 can have 3 elements
 HOLDS_SHORTER = {"python", "ruby", "ts", "java", "scala", "csharp", "lua", "php", "swift", "kotlin", "dart", "elixir", "ocaml", "julia"}
+# the languages where `o.text[1] = v` sets an element of a [..]u16
+SETS_WORD = {"python", "ruby", "ts", "csharp", "go", "rust", "rattle", "cpp", "swift", "dart", "nim", "d", "odin", "zig"}
 # the languages whose errors have no text: the decode only has to fail
 NO_TEXT = {"c", "cpp", "zig", "llvm", "hike"}
 # the languages whose error of an input that ends too early does not name the field
@@ -73,7 +86,7 @@ KNOWN = {}
 
 
 def cases(lang: str) -> list:
-    return [c for c in CASES if (c[0] != "too_wide" or lang in HOLDS_WIDE) and (c[4] is not SHORTER or lang in HOLDS_SHORTER)]
+    return [c for c in CASES if (c[0] != "too_wide" or lang in HOLDS_WIDE) and (c[4] is not SHORTER or lang in HOLDS_SHORTER) and (c[1] != "Pairs" or lang in SETS_WORD)]
 
 
 def parts(field: str) -> list:
@@ -91,7 +104,18 @@ def numbers(data, each="{}", sep=", ") -> str:
 
 
 def generate(lang: str, ebm: pl.Path, out: pl.Path, *flags):
-    out.write_bytes(sp.run([WORK_DIR / "tool" / f"ebm2{lang}", "-i", ebm, *flags], check=True, capture_output=True).stdout)
+    out.write_bytes(sp.run([TOOLS / f"ebm2{lang}", "-i", ebm, *flags, *FLAGS], check=True, capture_output=True).stdout)
+
+
+def text_with(c) -> bytes:
+    """the bytes of `text` of a case (text is first in its format) after the change of one of them"""
+    text = bytearray.fromhex(c[2])[:-3 if c[1] == "Line" else -4]  # without the string and what is after it
+    text[int(c[3].removeprefix("text."))] = c[4]
+    return bytes(text)
+
+
+def is_byte_of_text(c) -> bool:
+    return c[3].startswith("text.") and c[1] != "Pairs"
 
 
 def assign(lang: str, field: str, value, lhs: str, bytes_literal: str, shorter: str = "") -> str:
@@ -247,7 +271,7 @@ def run_kotlin(dir, ebm):
     for c in cases("kotlin"):
         name, fmt, good, field, value = c[:5]
         lines += ["    run {", f"        val o = {fmt}.decode(b({numbers(good)})).first",
-                  "        " + assign("kotlin", field, f"{value}u" if isinstance(value, int) else value, place(field), "b({})", "o.data = o.data.copyOf(3)"),
+                  "        " + assign("kotlin", field, f"{value}.toByte()" if is_byte_of_text(c) else f"{value}u" if isinstance(value, int) else value, place(field), "b({})", "o.data = o.data.copyOf(3)"),
                   f"        t(\"{name}\", \"unchecked\") {{ o.encodeWithoutChecks() }}", f"        t(\"{name}\", \"encode\") {{ o.encode() }}",
                   f"        t(\"{name}\", \"decode\") {{ {fmt}.decode(b({numbers(decoded_bytes(c))})); b() }}", "    }"]
     lines.append("}")
@@ -297,7 +321,7 @@ def run_lua(dir, ebm):
     for c in cases("lua"):
         name, fmt, good, field, value = c[:5]
         lines += ["do", f"    local o = m.{fmt}.decode(string.char({numbers(good)}))",
-                  "    " + assign("lua", field, value, place(field, first=1), "string.char({})", "o.data = o.data:sub(1, -2)"),
+                  "    " + assign("lua", field, value, place(field, first=1), "string.char({})", "o.data = o.data:sub(1, -2)") if not is_byte_of_text(c) else f"    o.text = string.char({numbers(text_with(c))})",
                   f"    t('{name}', 'unchecked', function() return o:encode_without_checks() end)", f"    t('{name}', 'encode', function() return o:encode() end)",
                   f"    t('{name}', 'decode', function() m.{fmt}.decode(string.char({numbers(decoded_bytes(c))})); return '' end)", "end"]
     (dir / "main.lua").write_text("\n".join(lines) + "\n")
@@ -313,7 +337,7 @@ def run_php(dir, ebm):
     for c in cases("php"):
         name, fmt, good, field, value = c[:5]
         lines += [f"$o = \\Brgen\\{fmt}::decode(\\hex2bin('{good}'));",
-                  assign("php", field, value, place(field, member="->{}", obj="$o"), "\\pack('C*', {})", "$o->data = \\substr($o->data, 0, 3)") + ";",
+                  assign("php", field, value, place(field, member="->{}", obj="$o"), "\\pack('C*', {})", "$o->data = \\substr($o->data, 0, 3)") + ";" if not is_byte_of_text(c) else f"$o->text = \\pack('C*', {numbers(text_with(c))});",
                   f"t('{name}', 'unchecked', fn() => $o->encodeWithoutChecks());", f"t('{name}', 'encode', fn() => $o->encode());",
                   f"t('{name}', 'decode', function () {{ \\Brgen\\{fmt}::decode(\\hex2bin('{decoded_bytes(c)}')); return ''; }});"]
     (dir / "main.php").write_text("\n".join(lines) + "\n")
@@ -329,6 +353,8 @@ def run_elixir(dir, ebm):
         keys = parts(field)
         if value is SHORTER:
             change = "update_in(o.data, &binary_part(&1, 0, 3))"
+        elif is_byte_of_text(c):
+            change = f"%{{o | text: <<{numbers(text_with(c))}>>}}"
         elif len(keys) == 3:
             change = f"update_in(o.{keys[0]}, &List.update_at(&1, {keys[1]}, fn e -> %{{e | {keys[2]}: {value}}} end))"
         else:
@@ -453,7 +479,8 @@ def run_c(dir, ebm):
     writer = "{.data = buf, .data_end = buf + sizeof buf, .set_last_error = on_error, .reserve = reserve_out, .free_input = &free_input}"
     for c in cases("c"):
         name, fmt, good, field, value = c[:5]
-        change = f"memcpy(o.magic, \"{value.decode()}\", 3)" if isinstance(value, bytes) else \
+        change = f"memcpy(o.magic, \"{numbers(value, chr(92) + '{:03o}', '')}\", 3)" if isinstance(value, bytes) else \
+            f"((uint8_t*)o.text.data)[{field[5:]}] = {value}" if is_byte_of_text(c) else \
             setter(field, value, f"{place(field, index='.data[{}]')} = {value}", f"{fmt}_set_{{}}(&o, {{}})")
         lines += ["    {", f"        uint8_t good[] = {{{numbers(good)}}}, bad[] = {{{numbers(decoded_bytes(c))}}}, buf[64];",
                   f"        {fmt} o, p;", f"        DecoderInput in = {stream.format('good')}, again = {stream.format('bad')};",
@@ -511,11 +538,13 @@ def run_ocaml(dir, ebm):
         if value is SHORTER:
             change = f"o.{mod}.data <- Bytes.sub o.{mod}.data 0 3"
         elif isinstance(value, bytes):
-            change = f"o.{mod}.{field} <- Bytes.of_string \"{value.decode()}\""
+            change = f"o.{mod}.{field} <- Bytes.of_string \"{numbers(value, chr(92) + 'x{:02x}', '')}\""
+        elif is_byte_of_text(c):
+            change = f"o.{mod}.text <- Bytes.of_string \"{numbers(text_with(c), chr(92) + 'x{:02x}', '')}\""
         else:
             keys = parts(field)
             first = f"o.{mod}.{keys[0]}"
-            inner = first if len(keys) == 1 else f"{first}.Probe.{'Choice' if fmt == 'Reads' else 'Inner'}.{keys[1]}" if len(keys) == 2 else f"{first}.({keys[1]}).Probe.Inner.{keys[2]}"
+            inner = first if len(keys) == 1 else f"{first}.Probe.{'Choice' if fmt == 'Reads' else 'Inner'}.{keys[1]}" if len(keys) == 2 else f"{first}.({keys[1]}).Probe.{'Any' if fmt == 'Anys' else 'Inner'}.{keys[2]}"
             change = f"{inner} <- {value}"
         string = lambda data: '"' + numbers(data, "\\x{:02x}", "") + '"'
         lines += [f"  let o, _ = {mod}.decode_exn {string(good)} in", f"  {change};", f'  t "{name}" "unchecked" ({mod}.encode_without_checks o);',
@@ -565,14 +594,16 @@ def run_llvm(dir, ebm):
              "typedef struct { uint8_t x, y; } Fixed;", "typedef struct { uint8_t magic[3], x; } Magic;", "typedef struct { uint8_t n; Vec data; } RawBytes, Words, Halves;",
              "typedef struct { uint8_t bits; } Bits;", "typedef struct { uint8_t a; Inner inner; } Outer;", "typedef struct { uint8_t n; Vec items; } Table;",
              "typedef struct { uint8_t n; Inner inner; uint8_t x; } Sub;", "typedef struct { uint8_t n; Vec data; uint8_t body; } Top;",
-             "typedef struct { uint8_t x, sum; } Sum;", "typedef struct { uint8_t kind, x; uint64_t storage[2]; } Arm;", "typedef struct { struct { uint8_t kind; uint64_t storage[2]; } inner; } Reads;", "bool Bits_set_version(Bits* o, uint8_t v);",
+             "typedef struct { uint8_t x, sum; } Sum;", "typedef struct { Vec text; uint8_t mark[2], last; } Line;", "typedef struct { Vec text; uint8_t mark[4]; } Twice;",
+             "typedef struct { Vec items; uint8_t mark, last; } Anys;", "typedef struct { uint8_t key; Vec text; uint8_t mark, last; } Masked;", "typedef struct { uint8_t kind, x; uint64_t storage[2]; } Arm;", "typedef struct { struct { uint8_t kind; uint64_t storage[2]; } inner; } Reads;", "bool Bits_set_version(Bits* o, uint8_t v);",
              "static void t(const char* name, const char* what, int res, const uint8_t* data, size_t size) {",
              '    printf("CASE %s %s %s ", name, what, res == 0 ? "ok" : "fail");', "    for (size_t i = 0; res == 0 && i < size; i++) { printf(\"%02x\", data[i]); }", '    printf("\\n");', "}"]
     lines += [f"int {fmt}_{fn}({fmt}* o, Stream* s);" for fmt in dict.fromkeys(c[1] for c in cases("llvm")) for fn in ("encode", "encode_without_checks", "decode")]
     lines.append("int main(void) {")
     for c in cases("llvm"):
         name, fmt, good, field, value = c[:5]
-        change = f'memcpy(o.magic, "{value.decode()}", 3)' if isinstance(value, bytes) else f"((Inner*)o.items.data)[1].v = {value}" if field == "items.1.v" else \
+        change = f'memcpy(o.magic, "{numbers(value, chr(92) + '{:03o}', '')}", 3)' if isinstance(value, bytes) else f"((Inner*)o.items.data)[1].v = {value}" if field == "items.1.v" else \
+            f"((uint8_t*)o.text.data)[{field[5:]}] = {value}" if is_byte_of_text(c) else \
             setter(field, value, f"{place(field)} = {value}", f"{fmt}_set_{{}}(&o, {{}})")
         lines += ["    {", f"        uint8_t good[] = {{{numbers(good)}}}, bad[] = {{{numbers(decoded_bytes(c))}}}, buf[64];", f"        static {fmt} o, copy, p;",
                   "        Stream in = {good, sizeof good, 0}, again = {bad, sizeof bad, 0}, a = {buf, sizeof buf, 0}, b = {buf, sizeof buf, 0};",
@@ -594,7 +625,7 @@ def run_hike(dir, ebm):
     for i, c in enumerate(cases("hike")):
         name, fmt, good, field, value = c[:5]
         # an element of a slice is a copy
-        change = ["var e Inner", f"e.V = uint8({value})", "o.Items[1] = e"] if field == "items.1.v" else [f"o.Magic[{k}] = uint8({b})" for k, b in enumerate(value)] if isinstance(value, bytes) else [f"{place(camel(field))} = uint8({value})"]
+        change = [f"var e {'Any' if fmt == 'Anys' else 'Inner'}", f"e.V = uint8({value})", "o.Items[1] = e"] if field == "items.1.v" else [f"o.Magic[{k}] = uint8({b})" for k, b in enumerate(value)] if isinstance(value, bytes) else [f"{place(camel(field))} = uint8({value})"]
         fill = lambda var, data: [f"{var} := make([]byte, {len(bytes.fromhex(data))})"] + [f"{var}[{k}] = byte({b})" for k, b in enumerate(bytes.fromhex(data))]
         body = [*fill("good", good), *fill("bad", decoded_bytes(c)), "var in ebmDecoder = ebmNewDecoder(good)", "var again ebmDecoder = ebmNewDecoder(bad)", f"var o {fmt}", f"var p {fmt}",
                 "if o.Decode(&in) != 0 {", "\treturn", "}", *change, "var b ebmEncoder = ebmNewEncoder()", "var a ebmEncoder = ebmNewEncoder()",
@@ -619,7 +650,10 @@ def run_ada(dir, ebm):
     for c in cases("ada"):
         name, fmt, good, field, value = c[:5]
         if field == "items.1.v":
-            change = f"declare E : Probe.Inner := Probe.Inner_Vectors.Element (O.Items, 1); begin E.V := {value}; Probe.Inner_Vectors.Replace (O.Items, 1, E); end;"
+            inner = "Any" if fmt == "Anys" else "Inner"
+            change = f"declare E : Probe.{inner} := Probe.{inner}_Vectors.Element (O.Items, 1); begin E.V := {value}; Probe.{inner}_Vectors.Replace (O.Items, 1, E); end;"
+        elif is_byte_of_text(c):
+            change = f"Bgn.Byte_Vectors.Clear (O.Text); Bgn.Byte_Vectors.Append (O.Text, Bgn.Bytes'({numbers(text_with(c))}));"
         elif isinstance(value, bytes):
             change = f"O.Magic := ({numbers(value)});"
         else:
@@ -706,18 +740,27 @@ def run(lang: str, dir: pl.Path, ebm: pl.Path) -> tuple:
 
 
 def main() -> int:
+    global TOOLS, FLAGS, CASES
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-l", "--languages", default=",".join(RUNNERS))
     parser.add_argument("-j", "--jobs", type=int, default=2, help="how many languages at the same time")
     parser.add_argument("--keep", action="store_true", help="keep the work directory")
-    parser.add_argument("--ebmgen", default=str(WORK_DIR / "tool" / "ebmgen"), help="the ebmgen to test (default: tool/ebmgen)")
+    parser.add_argument("--ebmgen", help="the ebmgen to test (default: the one of --tools)")
+    parser.add_argument("--tools", type=pl.Path, default=TOOLS, help="the directory of the tools (default: tool/)")
+    parser.add_argument("--checks-off", action="store_true",
+                        help="leave out the checks that have an option, and see that encode then writes what encode_without_checks writes")
     args = parser.parse_args()
-    os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(WORK_DIR / "tool"), str(WORK_DIR.parent / "tool"), os.environ.get("LD_LIBRARY_PATH")]))
+    TOOLS = args.tools.resolve()
+    if args.checks_off:
+        FLAGS = ["--no-terminator-check", "--no-literal-check"]
+        off = [c for c in CASES if c[0].startswith("mark_")]
+        CASES = [(*c[:5], c[6], *c[6:]) for c in off] + [(*c[:5], c[2], *c[6:]) for c in CASES if c[0] == "magic"]
+    os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(TOOLS), str(WORK_DIR / "tool"), str(WORK_DIR.parent / "tool"), os.environ.get("LD_LIBRARY_PATH")]))
     work = pl.Path(tempfile.mkdtemp(prefix="encode_without_checks_"))
     failed = []
     try:
         ebm = work / "probe.ebm"
-        sp.run([args.ebmgen, "-i", HERE / "probe.bgn", "-o", ebm, "--encode-without-checks"], check=True)
+        sp.run([args.ebmgen or TOOLS / "ebmgen", "-i", HERE / "probe.bgn", "-o", ebm, "--encode-without-checks"], check=True)
         languages = args.languages.split(",")
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
             results = pool.map(lambda lang: run(lang, work / lang, ebm), languages)

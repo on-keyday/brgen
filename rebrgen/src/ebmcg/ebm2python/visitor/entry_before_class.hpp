@@ -16,6 +16,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "ebmcodegen/stub/terminator.hpp"
 #include "ebmcodegen/stub/util.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmcodegen/stub/url.hpp"
@@ -208,6 +209,19 @@ DEFINE_VISITOR(entry_before) {
         return lctx.visit(lctx.length_check.lowered_statement.id);
     };
 
+    // TERMINATOR_IN_DATA (ADR 0093) with the search of the language
+    config.terminator_check_custom = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(check, ebmcodegen::util::terminator_check(lctx));
+        if (!check) {
+            return pass;
+        }
+        MAYBE(data, lctx.visit(lctx.length_check.target));
+        MAYBE(mark, lctx.visit(lctx.length_check.expected_length));
+        CodeWriter w;
+        const auto what = check->mark.size() == 1 ? std::to_string(static_cast<unsigned char>(check->mark[0])) : mark.to_string();
+        return ebmcodegen::util::write_terminator_check<Result>(lctx, w, *check, std::format("if {} in {}:", what, data.to_string()), "");
+    };
     // ENCODE_INT_RANGE as one chained comparison: the value is read once (an enum is converted
     // to its integer once), where the lowered form compares it twice for an unsigned field.
     config.int_range_check_custom = [](Context_Statement_LENGTH_CHECK& lctx, ebmcodegen::util::IntRangeStorage) -> expected<Result> {
