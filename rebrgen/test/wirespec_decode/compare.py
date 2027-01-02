@@ -124,7 +124,7 @@ def main():
     for item in job["inputs"]:
         with open(item["file"], "rb") as f:
             stream = io.BytesIO(f.read())
-        value, error = getattr(ebm, job["format"])(), None
+        value, error = getattr(ebm, job["type_names"].get(job["format"], job["format"]))(), None
         try:
             value.decode(stream)
             if stream.read(1):

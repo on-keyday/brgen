@@ -99,6 +99,6 @@ ebm2rattle は同じ hook を使うので同じ名前になる。試験は `test
 - 既定の下で 2 つの型の名前が同じになる時も、上と同じく error (`check_type_names`)。
 - 生成後の名前は test_info.json の `type_names` (.bgn の名前 -> code の名前) でたどれる。試験の
   harness は format をこの名前で書く。
-- nast2kaitai の .ksy の名前も `u<16 進>` (.ksy の名前は ASCII だけ)。
+- nast2kaitai の .ksy と nast2wirespec の .wspec の名前も `u<16 進>` (どちらも名前は ASCII だけ)。
 
 試験は `src/test/non_ascii_names.bgn` (inputs の `non_ascii_names_*`)。

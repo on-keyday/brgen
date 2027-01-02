@@ -135,6 +135,7 @@
   "rebrgen/src/test/unaligned_array.bgn Long": "an array of bytes starts in the middle of a byte",
   "rebrgen/src/test/unaligned_array.bgn Mixed": "format In starts in the middle of a byte",
   "rebrgen/src/test/unaligned_array.bgn Words": "i6 as an element of an array or alone in a range",
+  "rebrgen/src/test/union_length.bgn UnionLength": "pair is an array in more than one arm, and a .ksy cannot choose between arrays",
   "rebrgen/src/test/union_store.bgn UnionStoreMask": "format UnionStoreMask has its own fn decode, and a .ksy cannot run statements",
   "rebrgen/src/test/union_store.bgn UnionStoreNested": "format UnionStoreNested has its own fn decode, and a .ksy cannot run statements",
   "rebrgen/src/test/union_store.bgn UnionStoreValue": "format UnionStoreValue has its own fn decode, and a .ksy cannot run statements",

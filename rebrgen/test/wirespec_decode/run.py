@@ -209,6 +209,8 @@ def run(args, runtime, tmp):
         job = tmp / f"{module[key[0]]}.{key[1]}.json"
         job.write_text(json.dumps({
             "ebm_dir": str(ebm_dir), "ebm_module": module[key[0]], "format": key[1], "unnamed": info.get("unnamed_fields", []),
+            # the name of the format in the code of ebm2python (データ is u30c7u30fcu30bf, ADR 0044)
+            "type_names": info.get("type_names", {}),
             "inputs": [{"file": f, "values": values} for f, (_, values) in zip(made[key][2], made[key][1])],
         }))
         r = call([sys.executable, HERE / "compare.py", job])

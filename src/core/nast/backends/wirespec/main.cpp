@@ -53,10 +53,19 @@ namespace {
         "in_state", "all", "verify", "src", "dst", "length", "length_or_remaining", "asn1", "_",
         "u8", "u16", "u24", "u32", "u64", "i8", "i16", "i32", "i64"};
 
+    // comment の中の .bgn の名前。.wspec の名前と同じく ASCII だけ。
+    std::string ascii_name(std::string_view name) {
+        std::string out;
+        for (std::size_t i = 0; i < name.size(); i++) {
+            out += static_cast<unsigned char>(name[i]) >= 0x80 ? letter_code(name, i) : std::string(1, name[i]);
+        }
+        return out;
+    }
+
     std::string spell(std::string_view name) {
         std::string out;
-        for (unsigned char c : name) {
-            out += c >= 0x80 ? std::format("X{:02X}", c) : std::isalnum(c) || c == '_' ? std::string(1, char(c)) : "_";
+        for (unsigned char c : ascii_name(name)) {
+            out += std::isalnum(c) || c == '_' ? char(c) : '_';
         }
         if (!out.empty() && std::isdigit(static_cast<unsigned char>(out[0]))) {
             out = "n" + out;
@@ -1874,7 +1883,7 @@ namespace {
             if (auto it = cur->origin.find(parent); it != cur->origin.end()) {
                 parent = it->second;
             }
-            if (auto own = ascii_identifier(name_of(a, f)); !own.empty()) {
+            if (auto own = ascii_name(name_of(a, f)); !own.empty()) {
                 cur->origin[path] = parent + (parent.empty() ? "" : ".") + own;
             }
             else {
@@ -2301,12 +2310,12 @@ NAST_BACKEND_ENTRY(WirespecConfig) {
         std::string left;
         for (auto& s : n.ref(a)->statements) {
             if (auto f = s.as_any<Format>(); f && !last->packets.contains(f.id())) {
-                left += (left.empty() ? "" : ", ") + ascii_identifier(name_of(a, f));
+                left += (left.empty() ? "" : ", ") + ascii_name(name_of(a, f));
             }
         }
         CodeWriter w;
-        w.writeln("# Generated from ", ascii_identifier(file), " by nast2wirespec, for wirespec 0.4.2.");
-        w.writeln("# Packet ", root_name, " reads format ", ascii_identifier(name_of(a, root.format)), " (", root.how, ").");
+        w.writeln("# Generated from ", ascii_name(file), " by nast2wirespec, for wirespec 0.4.2.");
+        w.writeln("# Packet ", root_name, " reads format ", ascii_name(name_of(a, root.format)), " (", root.how, ").");
         if (!left.empty()) {
             w.writeln("# Formats that have no packet of their own here: ", left);
         }

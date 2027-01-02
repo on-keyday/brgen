@@ -69,7 +69,7 @@
 | `a ? b : c` | `(a) * b + (not (a)) * c`。どちらかの計算が失敗しうるなら断る |
 | `config.type = u32` の format | 整数 1 つと `let` |
 | 自前の `decode`/`encode`、state variable、format の中の代入、再帰する format | 断る |
-| 名前 | C の予約語と .wspec の語には `_` を付ける。ASCII でない文字は他の nast の backend と同じ綴り |
+| 名前 | C の予約語と .wspec の語には `_` を付ける。ASCII でない文字は `u<16 進>` (ADR 0044、nast2kaitai と同じ) |
 
 ## wirespec 0.4.2 の誤り
 

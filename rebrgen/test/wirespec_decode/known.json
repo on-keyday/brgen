@@ -1,9 +1,7 @@
 {
  "not_compared": {
   "example/archive/deflate_block.bgn DeflateStoredBlockBody": "ebm2python: error: unsupported write of 1 bit(s) that is not part of a byte aligned group: DeflateBlockHeader::bfinal (`ebmgen --very-slow-bit-ops` allows it for the generators that support bit-stream variants)",
-  "rebrgen/src/test/inline_format_bit_flags.bgn InlineFormatBitFlags": "ebm2python: error: unsupported write of 1 bit(s) that is not part of a byte aligned group: InlineFormatBitFlags_flags::relax (`ebmgen --very-slow-bit-ops` allows it for the generators that support bit-stream variants)",
-  "rebrgen/src/test/non_ascii_names.bgn データ": "ebm2python: invalid character '🎅' (U+1F385)",
-  "rebrgen/src/test/non_ascii_names.bgn 🎅サンタΑa": "ebm2python: invalid character '🎅' (U+1F385)"
+  "rebrgen/src/test/inline_format_bit_flags.bgn InlineFormatBitFlags": "ebm2python: error: unsupported write of 1 bit(s) that is not part of a byte aligned group: InlineFormatBitFlags_flags::relax (`ebmgen --very-slow-bit-ops` allows it for the generators that support bit-stream variants)"
  },
  "not_read": {
   "rebrgen/src/ebm/extended_binary_module.bgn ExtendedBinaryModule extended_binary_module_test": "parse ERR_CONSTRAINT"
@@ -304,6 +302,7 @@
   "rebrgen/src/test/unaligned_array.bgn Words": "an array starts in the middle of a byte",
   "rebrgen/src/test/unaligned_array.bgn WordsLittle": "an array starts in the middle of a byte",
   "rebrgen/src/test/union_index.bgn UnionIndex": "key has different types in the arms, or is not a number, and an expression of a .wspec cannot choose between them",
+  "rebrgen/src/test/union_length.bgn UnionLength": "xs has different types in the arms, or is not a number, and an expression of a .wspec cannot choose between them",
   "rebrgen/src/test/union_member_length.bgn UnionMemberLength": "inner has different types in the arms, or is not a number, and an expression of a .wspec cannot choose between them",
   "rebrgen/src/test/union_member_length_forms.bgn LengthInBits": "inner has different types in the arms, or is not a number, and an expression of a .wspec cannot choose between them",
   "rebrgen/src/test/union_member_length_forms.bgn LengthInChain": "format LengthInChain is a part of itself, and the C of wirespec 0.4.2 cannot hold it",

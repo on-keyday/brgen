@@ -44,6 +44,18 @@
 namespace brgen::nast::backend::declarative {
     using Wide = __int128;
 
+    // s の i 番目から始まる ASCII でない文字の綴り u<16 進> (ADR 0044)。i は文字の最後の byte へ進む。
+    inline std::string letter_code(std::string_view s, std::size_t& i) {
+        const auto first = static_cast<unsigned char>(s[i]);
+        const std::size_t size = std::min<std::size_t>(first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4, s.size() - i);
+        std::uint32_t code = first & (0xffu >> (size + 1));
+        for (std::size_t k = 1; k < size; k++) {
+            code = code << 6 | (static_cast<unsigned char>(s[i + k]) & 0x3fu);
+        }
+        i += size - 1;
+        return std::format("u{:x}", code);
+    }
+
     // PayloadLength -> payload_length、UDPHeader -> udp_header、IPv4Header -> ipv4_header。
     // ASCII でない文字は u<16 進> (大きい -> u5927u304du3044、ADR 0044): .ksy の名前は ASCII だけで、
     // 捨てると 大きい と 長さ が同じ名前になる。
@@ -54,14 +66,8 @@ namespace brgen::nast::backend::declarative {
         std::string out;
         for (std::size_t i = 0; i < s.size(); i++) {
             const char c = s[i];
-            if (const auto first = static_cast<unsigned char>(c); first >= 0x80) {
-                const std::size_t size = std::min<std::size_t>(first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4, s.size() - i);
-                std::uint32_t code = first & (0xffu >> (size + 1));
-                for (std::size_t k = 1; k < size; k++) {
-                    code = code << 6 | (static_cast<unsigned char>(s[i + k]) & 0x3fu);
-                }
-                out += std::format("u{:x}", code);
-                i += size - 1;
+            if (static_cast<unsigned char>(c) >= 0x80) {
+                out += letter_code(s, i);
                 continue;
             }
             if (!upper(c) && !lower(c) && !digit(c)) {
