@@ -360,6 +360,22 @@ func shortOfWholeInput{0}(err error) error {{
 )",
                                 "E" + type.substr(1));
         }
+        if (ebmcodegen::util::has_own_whole_input(ctx)) {
+            const bool to_end = ebmcodegen::util::reads_to_end_of_input(ctx);
+            decl += std::format(R"(
+// shortOfBytes{0} is for an error from inside of the bytes of a field: they are the whole input of
+// what is read from them, so what is short of them is a short input of the field at path.
+func shortOfBytes{0}(err error, path string) error {{
+{1}	var e *{2}
+	if errors.Is(err, io.ErrUnexpectedEOF) && !errors.As(err, &e) {{
+		return {3}("short-input", path, err.Error(), "", io.ErrUnexpectedEOF)
+	}}
+	return err
+}}
+)",
+                                type.substr(std::string_view("error").size()),
+                                to_end ? std::format("\tvar whole wholeInputE{}\n\tif errors.As(err, &whole) {{\n\t\terr = whole.error\n\t}}\n", type.substr(1)) : "", type, ctor);
+        }
         return decl;
     }
 

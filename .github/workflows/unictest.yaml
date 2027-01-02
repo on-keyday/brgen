@@ -142,7 +142,7 @@ jobs:
 
   # The checks of rebrgen/test/ that unictest does not do: what the generators refuse,
   # the same EBM from the JSON AST as from the .bgn, comments, two formats in one program, values out of range, subranges, what an encode
-  # of `input = data` does to data, an encode of a union that holds another case, and the results of different languages for the same
+  # of `input = data` does to data, an encode of a union that holds another case, a field that is only peeked, the first value of a fixed field, and the results of different languages for the same
   # bytes. Each test exits with 1 only
   # for a result that is not known (its known.json, or every case passed). Times on
   # 6 cores, without the setup: generate about 5 minutes, cross_language about 7,
@@ -251,6 +251,26 @@ jobs:
             deps: ebm2go ebm2hike ebm2csharp ebm2scala ebm2kotlin ebm2rust
             tests: |
               subrange_offset/run.py -l ebm2hike,ebm2csharp,ebm2scala,ebm2kotlin,ebm2rust:async-zero-copy
+          # input.peek = true, with the check of encode and without it, and the first value of `name :T(constant)`
+          - name: peek_field-1
+            deps: ebm2python ebm2go ebm2ts ebm2rust ebm2zig ebm2llvm ebm2dart ebm2elixir ebm2php ebm2lua ebm2ruby
+            tests: |
+              peek_field/run.py -l ebm2python,ebm2go:std-io,ebm2go:slice-io,ebm2go:append-io,ebm2go:bit-stream,ebm2ts:typescript,ebm2ts:javascript,ebm2ts:typescript-bigint,ebm2rust:std-io,ebm2rust:zero-copy,ebm2zig,ebm2llvm,ebm2dart,ebm2elixir,ebm2php,ebm2lua,ebm2ruby,ebm2rmw
+              peek_field/run.py --no-peek-check -l ebm2python,ebm2go:std-io,ebm2go:slice-io,ebm2go:append-io,ebm2go:bit-stream,ebm2ts:typescript,ebm2ts:javascript,ebm2ts:typescript-bigint,ebm2rust:std-io,ebm2rust:zero-copy,ebm2zig,ebm2llvm,ebm2dart,ebm2elixir,ebm2php,ebm2lua,ebm2ruby,ebm2rmw
+              initial_values/run.py -l python,zig,dart,elixir,php,lua,ruby
+          - name: peek_field-2
+            deps: ebm2cpp ebm2java ebm2c ebm2swift ebm2rust ebm2ada ebm2ocaml ebm2nim ebm2d ebm2odin ebm2julia
+            tests: |
+              peek_field/run.py -l ebm2cpp,ebm2java,ebm2c,ebm2swift,ebm2rust:async,ebm2ada,ebm2ocaml,ebm2nim,ebm2d,ebm2odin,ebm2julia
+              peek_field/run.py --no-peek-check -l ebm2cpp,ebm2java,ebm2c,ebm2swift,ebm2rust:async,ebm2ada,ebm2ocaml,ebm2nim,ebm2d,ebm2odin,ebm2julia
+              initial_values/run.py -l cpp,java,swift,ada,ocaml,nim,d,julia
+          - name: peek_field-3
+            # ebm2hike builds its compiler with go
+            deps: ebm2go ebm2hike ebm2csharp ebm2scala ebm2kotlin ebm2rust
+            tests: |
+              peek_field/run.py -l ebm2hike,ebm2csharp,ebm2scala,ebm2kotlin,ebm2rust:async-zero-copy
+              peek_field/run.py --no-peek-check -l ebm2hike,ebm2csharp,ebm2scala,ebm2kotlin,ebm2rust:async-zero-copy
+              initial_values/run.py -l csharp,scala,kotlin
           # about 1 minute for each part
           - name: range_short-1
             deps: ebm2zig ebm2python ebm2ruby

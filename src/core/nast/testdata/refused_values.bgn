@@ -259,10 +259,6 @@ format TailKnown:
 format BytesIn:
     r :[..]u8
 
-format BytesPosition:
-    a :u8
-    b :u8(input = input.subrange(1, 0))
-
 format BytesState:
     a :u16
     tail_state.n = 1
@@ -330,10 +326,6 @@ format FromBytesFnUses:
 format FromBytesItself:
     data :[2]u8
     x :FromBytesItself(input = data) # ! input = data: format FromBytesItself reads itself again from the same bytes, which can go on without end, which is not supported by nast here
-
-format FromBytesPosition:
-    data :[2]u8
-    x :BytesPosition(input = data) # ! input = data: the field reads a part of the input at an offset (input.subrange(n, offset)), which is not supported by nast here
 
 format FromBytesPositionItself:
     data :[1]u8
@@ -524,3 +516,56 @@ format MapUntilRun:
         return b ^ 1
     body :[..]u8(input = input.map(flip, flip)) # ! array without length followed by a variable-width field
     pad :[..]u8(0)
+
+# input.peek: encode compares the value with the field that it writes next (lowering/peek)
+format PeekAtEnd:
+    next :u8(input.peek = true) # ! input.peek of this field is not supported here: nothing may follow it in the same statements, and encode could not tell what the next value is
+
+format PeekOtherWidth:
+    next :u8(input.peek = true) # ! input.peek of this field is not supported here: the next field x is not an integer of the same width and sign
+    x :u16
+
+format PeekOtherOrder:
+    next :ub16(input.peek = true) # ! input.peek of this field is not supported here: the next field x has another byte order
+    x :ul16
+
+format PeekArray:
+    next :u8(input.peek = true) # ! input.peek of this field is not supported here: the next field data is not an integer
+    data :[4]u8
+
+format PeekOfArray:
+    next :[2]u8(input.peek = true) # ! input.peek of this field is not supported here: its type is not an integer of whole bytes
+    x :u8
+
+format PeekLoop:
+    next :u8(input.peek = true) # ! input.peek of this field is not supported here: only checks, `if` and `match` can be between it and the next field
+    i := 0
+    x :u8
+
+format PeekTwice:
+    next :u8(input.peek = true) # ! input.peek of this field is not supported here: the next field again has an argument that changes how it is read
+    again :u8(input.peek = true)
+    x :u8
+
+format PeekMatchNoDefault:
+    next :u8(input.peek = true) # ! input.peek of this field is not supported here: the `match` after it has no branch `..`, so nothing may be written; add one, for example `.. => error("...")`
+    match next:
+        1 => a :u8
+        2 => b :u8
+    x :u8
+
+format PeekMatchSome:
+    next :u8(input.peek = true) # ! input.peek of this field is not supported here: only some branches of the `match` after it write a field
+    match next:
+        1 => a :u8
+        .. => ..
+    x :u8
+
+format PeekLastInArm:
+    k :u8
+    if k == 1:
+        next :u8(input.peek = true) # ! input.peek of this field is not supported here: nothing may follow it in the same statements, and encode could not tell what the next value is
+    x :u8
+
+format PeekFalse:
+    a :u8(input.peek = false)

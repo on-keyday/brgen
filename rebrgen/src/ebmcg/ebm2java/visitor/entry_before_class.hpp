@@ -260,6 +260,11 @@ public static class BgnError extends java.lang.RuntimeException {
         ofWholeInput = true;
         return this;
     }
+    // in has the bytes of a field (`input = data`): they are the whole input of what is read from them
+    BgnError inBytes(BgnInput in, boolean fixed) {
+        ofWholeInput = false;
+        return fixed ? inRange(in) : in(in);
+    }
     // an encode has no input that could be wrong or go on
     BgnError inEncode() {
         placed = true;
@@ -645,7 +650,8 @@ DEFINE_VISITOR(entry_before) {
             return CODELINE(type.to_writer(), " ", name, " = null;");  // a BgnInput, of the package
         }
         MAYBE(default_, as_DEFAULT_VALUE(fctx, fctx.field_decl.field_type));
-        auto default_txt = default_.to_string();
+        MAYBE(fixed, fixed_initial_value(fctx, fctx.item_id));
+        auto default_txt = fixed ? *fixed : default_.to_string();
         // Generator-numbered storage (union fields etc.) is private; access
         // goes through the property accessors.
         const char* visibility = is_nil(fctx.field_decl.name) ? "private" : "public";
@@ -1317,7 +1323,7 @@ DEFINE_VISITOR(entry_before) {
                 // the place of the bytes is known if this function has read them from its input
                 const auto place = range_source_place(sctx, sctx.sub_byte_range);
                 w.writeln("BgnInput ", io_, " = new BgnInput(", bytes.to_writer(), ", ", place.value_or("-1"), ");");
-                java_write_guarded(w, inner.to_writer(), io_, range_end(sctx, sctx.sub_byte_range) == RangeEnd::fixed ? "inRange" : "in");
+                java_write_guarded(w, inner.to_writer(), io_ + (range_end(sctx, sctx.sub_byte_range) == RangeEnd::fixed ? ", true" : ", false"), "inBytes");
             }
             else {
                 w.writeln("BgnOutput ", io_, " = new BgnOutput();");

@@ -110,6 +110,12 @@ class _BgnFailure extends BgnException {
     return this;
   }
 
+  // r has the bytes of a field (`input = data`): they are the whole input of what is read from them
+  _BgnFailure inBytes(_BgnReader r, bool fixed) {
+    _ofWholeInput = false;
+    return fixed ? inRange(r) : placedIn(r);
+  }
+
   // an encode has no input that could be wrong or go on
   _BgnFailure inEncode() {
     _placed = true;

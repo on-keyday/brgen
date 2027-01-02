@@ -187,6 +187,11 @@ public class BgnError : System.Exception {
         ofWholeInput = true;
         return this;
     }
+    // input has the bytes of a field (`input = data`): they are the whole input of what is read from them
+    internal BgnError InBytes(BgnInput input, bool isFixed) {
+        ofWholeInput = false;
+        return isFixed ? InRange(input) : InInput(input);
+    }
     // an encode has no input that could be wrong or go on
     internal BgnError InEncode() {
         placed = true;
@@ -707,7 +712,8 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(type, fctx.visit(fctx.field_decl.field_type));
         MAYBE(default_, as_DEFAULT_VALUE(fctx, fctx.field_decl.field_type));
-        auto default_txt = default_.to_string();
+        MAYBE(fixed, fixed_initial_value(fctx, fctx.item_id));
+        auto default_txt = fixed ? *fixed : default_.to_string();
         // Generator-numbered storage (union fields etc.) is internal (not
         // private: dispatchers on the outer format reach through arm-class
         // boundaries); access goes through the property accessors.
@@ -1318,7 +1324,7 @@ DEFINE_VISITOR(entry_before) {
                 // the place of the bytes is known if this function has read them from its input
                 const auto place = range_source_place(sctx, sctx.sub_byte_range);
                 w.writeln("BgnInput ", io_, " = new BgnInput(", bytes.to_writer(), ", ", place.value_or("-1"), ");");
-                csharp_write_guarded(w, inner.to_writer(), std::format("{}({})", range_end(sctx, sctx.sub_byte_range) == RangeEnd::fixed ? "InRange" : "InInput", io_));
+                csharp_write_guarded(w, inner.to_writer(), std::format("InBytes({}, {})", io_, range_end(sctx, sctx.sub_byte_range) == RangeEnd::fixed));
             }
             else {
                 w.writeln("BgnOutput ", io_, " = new BgnOutput();");

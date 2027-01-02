@@ -15,6 +15,7 @@
 #include "ebmgen/access.hpp"
 #include "helper/template_instance.h"
 #include "ebmgen/mapping.hpp"
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 #include "core/ast/line_map.h"
@@ -908,6 +909,127 @@ namespace ebmcodegen::util {
         return name && parent_name && name->body.data == "whole_input" && parent_name->body.data == "RuntimeState";
     }
 
+    // The value that `name :T(constant)` fixes the field to (ADR 0088): what a new object starts
+    // with. It is found from the check that the decode and the encode make of it, and it is nil for
+    // a field that can have other values (`T(1, 2)`, `T(1..3)`, `T(other_field)`).
+    struct FixedValues {
+        bool collected = false;
+        std::unordered_map<std::uint64_t, ebm::ExpressionRef> values;  // by the id of the FIELD_DECL
+        bool writing = false;                                          // fixed_initial_value writes one of them now
+    };
+
+    // The initial value of the top level constant `id` while the first value of a field is written:
+    // for a language that declares its constants after the formats. Else nil.
+    ebm::ExpressionRef constant_in_initial_value(auto&& ctx, ebm::StatementRef id) {
+        auto* var = ctx.config().fixed_values.writing ? ctx.template get_field<"var_decl">(id) : nullptr;
+        return var && var->decl_kind() == ebm::VariableDeclKind::CONSTANT ? var->initial_value : ebm::ExpressionRef{};
+    }
+
+    // expr itself, or the value of the constant of a function that it names: such a name cannot be
+    // used where a field is declared. Nil if it is not a constant.
+    ebm::ExpressionRef constant_for_declaration(auto&& ctx, ebm::ExpressionRef ref, const std::unordered_set<std::uint64_t>& globals) {
+        auto expr = ctx.get(ref);
+        if (!expr) {
+            return {};
+        }
+        const auto& body = expr->body;
+        auto same = [&](const ebm::ExpressionRef* part) {
+            return part && get_id(constant_for_declaration(ctx, *part, globals)) == get_id(*part);
+        };
+        switch (body.kind) {
+            case ebm::ExpressionKind::LITERAL_INT:
+            case ebm::ExpressionKind::LITERAL_INT64:
+            case ebm::ExpressionKind::LITERAL_BOOL:
+            case ebm::ExpressionKind::LITERAL_CHAR:
+            case ebm::ExpressionKind::LITERAL_STRING:
+            case ebm::ExpressionKind::ENUM_MEMBER:
+                return ref;
+            case ebm::ExpressionKind::TYPE_CAST:
+                return body.type_cast_desc() && same(&body.type_cast_desc()->source_expr) ? ref : ebm::ExpressionRef{};
+            case ebm::ExpressionKind::UNARY_OP:
+                return same(body.operand()) ? ref : ebm::ExpressionRef{};
+            case ebm::ExpressionKind::BINARY_OP:
+                return same(body.left()) && same(body.right()) ? ref : ebm::ExpressionRef{};
+            case ebm::ExpressionKind::IDENTIFIER: {
+                auto* var = ctx.template get_field<"var_decl">(from_weak(*body.id()));
+                if (!var || var->decl_kind() != ebm::VariableDeclKind::CONSTANT) {
+                    return {};
+                }
+                return globals.contains(get_id(*body.id())) ? ref : constant_for_declaration(ctx, var->initial_value, globals);
+            }
+            default:
+                return {};
+        }
+    }
+
+    ebm::ExpressionRef fixed_value(auto&& ctx, ebm::StatementRef field) {
+        FixedValues& fixed = ctx.config().fixed_values;
+        if (!fixed.collected) {
+            fixed.collected = true;
+            std::unordered_set<std::uint64_t> globals;
+            for (auto& stmt : ctx.module().module().statements) {
+                if (stmt.body.kind == ebm::StatementKind::PROGRAM_DECL) {
+                    for (auto& global : stmt.body.block()->container) {
+                        globals.insert(get_id(global));
+                    }
+                }
+            }
+            for (auto& stmt : ctx.module().module().statements) {
+                const auto* assertion = stmt.body.assert_desc();
+                if (!assertion) {
+                    continue;
+                }
+                // a check that the .bgn writes as a statement of its own has a text
+                auto lowered = ctx.template get_field<"body.if_statement">(assertion->lowered_statement.id);
+                const auto* report = lowered ? ctx.template get_field<"error_report">(lowered->then_block) : nullptr;
+                if (!report || !is_nil(report->check_text) || !ctx.is(ebm::StatementKind::FIELD_DECL, from_weak(report->related_field))) {
+                    continue;
+                }
+                auto condition = ctx.get(assertion->condition.cond);
+                if (!condition || condition->body.kind != ebm::ExpressionKind::BINARY_OP || *condition->body.bop() != ebm::BinaryOp::equal) {
+                    continue;
+                }
+                // an element of an array: `x :[3]u8(9)`
+                if (!ctx.is(ebm::ExpressionKind::MEMBER_ACCESS, *condition->body.left())) {
+                    continue;
+                }
+                if (auto value = constant_for_declaration(ctx, *condition->body.right(), globals); !is_nil(value)) {
+                    fixed.values.emplace(get_id(report->related_field), value);
+                }
+            }
+        }
+        auto found = fixed.values.find(get_id(field));
+        return found == fixed.values.end() ? ebm::ExpressionRef{} : found->second;
+    }
+
+    // What the field starts with if it is a number, an enum or a bool that is fixed to one value, as
+    // text. kept(type, text): a value of the type as the field keeps it.
+    ebmgen::expected<std::optional<std::string>> fixed_initial_value(auto&& ctx, ebm::StatementRef field, auto&& kept) {
+        const auto value = fixed_value(ctx, field);
+        const auto* decl = ctx.template get_field<"field_decl">(field);
+        if (is_nil(value) || !decl) {
+            return std::nullopt;
+        }
+        const auto kind = ctx.get_kind(decl->field_type);
+        if (kind != ebm::TypeKind::INT && kind != ebm::TypeKind::UINT && kind != ebm::TypeKind::ENUM && kind != ebm::TypeKind::BOOL && kind != ebm::TypeKind::FLOAT) {
+            return std::nullopt;
+        }
+        ctx.config().fixed_values.writing = true;
+        auto visited = ctx.visit(value);
+        ctx.config().fixed_values.writing = false;
+        MAYBE(text, std::move(visited));
+        MAYBE(expr, ctx.get(value));
+        ebmgen::expected<std::string> result = kept(expr.body.type, text.to_string());
+        if (!result) {
+            return ebmgen::unexpect_error(std::move(result.error()));
+        }
+        return std::move(*result);
+    }
+
+    ebmgen::expected<std::optional<std::string>> fixed_initial_value(auto&& ctx, ebm::StatementRef field) {
+        return fixed_initial_value(ctx, field, [](ebm::TypeRef, std::string text) { return ebmgen::expected<std::string>(std::move(text)); });
+    }
+
     // `runtime_state.offset` or `runtime_state.bit_offset`
     bool is_runtime_position(auto&& ctx, ebm::ExpressionRef ref) {
         const ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
@@ -947,6 +1069,54 @@ namespace ebmcodegen::util {
             return std::nullopt;
         }
         return WholeInputInit{.runtime_state = *access->body.base(), .io = from_weak(*input->body.id())};
+    }
+
+    // The bytes that `io` reads, if it is the input of `x :T(input = data)` (ADR 0070): a RuntimeState
+    // for it starts at the first of them (ADR 0088). Nothing for the input of a function.
+    std::optional<ebm::ExpressionRef> bytes_of_own_input(auto&& ctx, ebm::StatementRef io) {
+        auto init = ctx.template get_field<"var_decl.initial_value">(io);
+        if (!init) {
+            return std::nullopt;
+        }
+        auto range_ref = ctx.template get_field<"sub_range">(*init);
+        auto range = range_ref ? ctx.template get_field<"sub_byte_range">(from_weak(*range_ref)) : nullptr;
+        if (!range || range->range_type != ebm::SubByteRangeType::expression || range->stream_type != ebm::StreamType::INPUT) {
+            return std::nullopt;
+        }
+        return *range->expression();
+    }
+
+    // Whether the read of `x :T(input = data)` has a RuntimeState of its own, as it reads a subrange
+    // with an offset: the bytes of data are its whole input (ADR 0088)
+    bool has_own_whole_input(auto&& ctx, const ebm::SubByteRange& range) {
+        if (range.range_type != ebm::SubByteRangeType::expression || range.stream_type != ebm::StreamType::INPUT) {
+            return false;
+        }
+        auto outer = ctx.template get_field<"block">(range.io_statement);
+        auto inner = outer && !outer->container.empty() ? ctx.template get_field<"block">(outer->container[0]) : nullptr;
+        if (!inner) {
+            return false;
+        }
+        for (auto& ref : inner->container) {
+            auto stmt = ctx.get(ref);
+            auto target = stmt ? stmt->body.target() : nullptr;
+            auto value = stmt ? stmt->body.value() : nullptr;
+            if (stmt && stmt->body.kind == ebm::StatementKind::ASSIGNMENT && target && value && whole_input_init(ctx, *target, *value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Whether the generated code has such a read somewhere
+    bool has_own_whole_input(auto&& ctx) {
+        for (auto& stmt : ctx.module().module().statements) {
+            const auto* range = stmt.body.sub_byte_range();
+            if (range && has_own_whole_input(ctx, *range)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // A public decode function that sets `whole_input`
@@ -3137,6 +3307,12 @@ namespace ebmcodegen::util {
     // input (lengths, array bounds) are never left out.
     ebmgen::expected<bool> no_encode_range_check(auto&& visitor) {
         return read_bool_config(visitor, "no_encode_range_check", get_visitor(visitor).flags.no_encode_range_check);
+    }
+
+    // Whether the PEEK_VALUE checks are left out (ADR 0088), for speed: encode writes the next field
+    // also when the value of the peeked one is another.
+    ebmgen::expected<bool> no_peek_check(auto&& visitor) {
+        return read_bool_config(visitor, "no_peek_check", get_visitor(visitor).flags.no_peek_check);
     }
 
     // Whether f32(x) and f16(x) are written as the plain conversion of the language (ADR 0058):

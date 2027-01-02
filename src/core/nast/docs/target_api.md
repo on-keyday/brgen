@@ -333,6 +333,7 @@ n は変えず、合わない長さは encode の失敗。作り直せない形�
 
 `input = input.subrange(n, offset)` は、入力全体の offset から n バイトを読む。先頭は利用者が呼んだ decode の
 始まった位置で、`input.offset` の 0 と同じ。入れ子の部分範囲の中でも入力全体から数え、親の範囲の外も読める。
+`x :T(input = data)` の中では data が入力全体で、offset は data の先頭から数える (ADR 0088)。data の外は失敗。
 読んでも外側の位置は動かず、次の field は offset の無い所の続きから読む (`lowering/offset_range`)。
 
 - 負の n と offset、入力の終わりを超える物は失敗。n が 0 でも offset が入力の外なら失敗
@@ -343,11 +344,25 @@ n は変えず、合わない長さは encode の失敗。作り直せない形�
 - decode の外の fn では使えない (入力をもう持っていない)
 
 TS の Reader は常に buffer の全体を持つので、子の Reader を作るだけ。Go は、入口で「入力全体の at から n バイトを
-返す関数」を作り、要る format にだけ `*Impl` の引数で渡す。reader の口は、読んだ byte を全部覚え、まだ読んでいない
+返す関数」を作り、要る format にだけ `*Impl` の引数で渡す。`input = data` では、data の上に同じ関数を作る。reader の口は、読んだ byte を全部覚え、まだ読んでいない
 所が要れば、そこまで少しずつ先に読む。続きの field は覚えた所から読む。そのため、渡した `io.Reader` は最後の field より
 先に進んでいることがあり、戻せない (生成した `Read` の comment にも書く)。
 
 試験は `testdata/values/subrange_offset`。
+
+## 先読みの field (`input.peek = true`、rebrgen の ADR 0088)
+
+`next :u8(input.peek = true)` は、decode が読んで位置を進めない field。byte が足りなければ足りない入力の失敗に
+なる。encode は何も書かず、次に書く field の値が next と同じ事を、その field の前で確かめる。次の field は生成の
+時に決め、決まらない形は断る (`lowering/peek`)。次の field になれるのは、幅、符号、byte の順が同じ整数
+(enum を含む) か、そういう field で始まる format。
+
+- Go の slice の口と TS は、読んだ後に位置を戻す。Go の reader の口は、読んだ byte を `io.MultiReader` で前に戻す。
+- encode の検査は速さのために外せる: 入力の file の先頭の `config.<lang>.no_peek_check = true|false` →
+  `--no-peek-check` → 既定 (検査する)。外すと、値が違う object から、読むと別の物になる byte 列を書く事がある。
+- nast2kaitai と nast2wirespec は断る。
+
+試験は `testdata/values/peek_field`、`testdata/refused_values.bgn`、`test/no_range_check_test.py`。
 
 ## 何も読まない要素
 

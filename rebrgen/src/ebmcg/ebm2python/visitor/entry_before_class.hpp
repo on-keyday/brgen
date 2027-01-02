@@ -463,7 +463,7 @@ def _bgn_read_at(whole, offset, size, path):
         if not possible or needed > end:
             stream.seek(position if possible and position <= end else start)
             what = f"subrange out of the input: {'all' if size is None else size} bytes at offset {offset}, but the input has {end - start}"
-            raise _bgn_error("SHORT_INPUT" if possible else "INVALID", path, what, stream, needed - end if possible else 0)
+            raise _bgn_error("SHORT_INPUT" if possible and not isinstance(stream, _BgnRange) else "INVALID", path, what, stream, needed - end if possible else 0)
         stream.seek(position)
         return stream.read() if size is None else _bgn_read_exact(stream, size, path)
     finally:

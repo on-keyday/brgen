@@ -92,6 +92,18 @@ AT_OFFSET = [
     ("at_rest_in_cut", "AtRestIn", "01 02 000100", SHORT),
     ("at_rest_in_empty", "AtRestIn", "01 02", SHORT),
     ("at_rest_in_far", "AtRestIn", "01 03", SHORT),
+    # in the bytes of another field the offset counts from the first of them (ADR 0088), and no
+    # input that comes later changes what is in them
+    ("at_bytes_ok", "AtBytes", "06 04 02 00010002", OK),
+    ("at_bytes_cut", "AtBytes", "06 04 02 000100", SHORT),
+    ("at_bytes_wrong", "AtBytes", "05 04 02 000100 02ff", WRONG),
+    ("at_bytes_small", "AtBytes", "05 03 02 000100 02ff", WRONG),
+    ("at_rest_bytes_far", "AtRestBytes", "01 03 00010002", WRONG),
+    ("at_rest_bytes_ok", "AtRestBytes", "05 01 00010002", OK),
+    ("at_rest_bytes_wrong", "AtRestBytes", "04 01 000100 02ff", WRONG),
+    ("at_to_end_bytes_ok", "AtToEnd", "01 00010002", OK),
+    ("at_to_end_bytes_short", "AtToEnd", "01 000100", SHORT),
+    ("at_to_end_bytes_in_range", "AtToEndIn", "04 01 000100 02ff", WRONG),
 ]
 SOURCES = {"range.bgn": RANGE, "from_bytes.bgn": FROM_BYTES, "at_offset.bgn": AT_OFFSET}
 

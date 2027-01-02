@@ -72,11 +72,13 @@ struct TsConfig {
     bool use_bigint = false;
     bool unictest_compat = false;
     bool no_encode_range_check = false;
+    bool no_peek_check = false;
     bool native_float_cast = false;
 
     void bind(futils::cmdline::option::Context& ctx) {
         ctx.VarBool(&use_bigint, "use-bigint", "hold integers wider than 32 bits as bigint (otherwise number, which fails above 2^53-1)");
         ctx.VarBool(&no_encode_range_check, "no-encode-range-check", "do not check that an integer fits its field before encode writes it (faster; a value that does not fit loses its upper bits) when config.ts.no_encode_range_check does not say");
+        ctx.VarBool(&no_peek_check, "no-peek-check", "do not check that the value of a field with (input.peek = true) is the one that encode writes next (faster; such an object encodes into bytes that decode to another one). config.<lang>.no_peek_check in the .bgn comes first");
         ctx.VarBool(&native_float_cast, "native-float-cast", "convert with f32(x) and f16(x) the way the language does (faster; a finite value that is too large gives an infinity and does not fail, and f16(x) is only rounded to f32) when config.ts.native_float_cast does not say");
         ctx.VarBool(&unictest_compat, "unictest-compat", "also export X_decode / X_encode taking {view, offset} (the unictest harness of ebm2ts)");
     }
@@ -3115,6 +3117,15 @@ namespace {
             return "0";
         }
 
+        // `input.peek = true`: 読んだ後、位置を元に戻す (lowering/peek)。
+        expected<void> peeked(Node<Field> f, std::size_t, auto&& read) {
+            auto at = p.names.of(derived_name("peekOff", f));
+            w.writeln("const ", at, " = ", rd, ".off;");
+            auto r = read();
+            w.writeln(rd, ".off = ", at, ";");
+            return r;
+        }
+
         // `input.align`: 次の境界までの padding を読む / 書く。field は読んだ padding の
         // バイト列 (長さは位置で決まる)。書くときは field の先頭から padding の長さだけ
         // 書き、足りない分は 0 で埋める (呼ぶ側は padding の長さを知らなくてよい)。
@@ -4395,7 +4406,7 @@ namespace {
         return {};
     }
 
-    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals, bool no_range_check) {
+    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const TsConfig& conf, Helpers& used, const LocalNames::Set& globals, bool no_range_check, bool no_peek_check) {
         TsPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .use_bigint = conf.use_bigint, .used_to_number = &used.to_number, .used_safe_int = &used.safe_int, .used_present = &used.present, .used_f16 = &used.f16, .used_float_to_int = &used.float_to_int, .used_int_to_f32 = &used.int_to_f32, .used_narrow = &used.narrow, .used_float_bits = &used.float_bits, .native_float_cast = used.native_float_cast, .used_check_kind = &used.check_kind, .unions = &used.unions, .self_format = fmt};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
@@ -4470,6 +4481,7 @@ namespace {
                 }
             } leave{p};
             g.no_range_check = no_range_check;
+            g.no_peek_check = no_peek_check;
             if (!custom) {
                 g.fill_unread = [&](CodeWriter& out, Node<Statement> ret) { return fill_unread(p, out, shape, fmt.ref(a)->body, ret); };
             }
@@ -4931,6 +4943,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
             bool is_fn = false;
             bool silent = false;
         };
+        bool no_peek_check = false;
         bool no_range_check = false;  // 下で、modules を集めてから決める
         std::vector<Decl> decls;
         LocalNames::Set globals;  // module の名前を分けた後で入れる
@@ -5075,7 +5088,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
                 }
                 Decl d{.name = type_name_of(name), .at = at(s)};
                 if (f) {
-                    auto r = emit_format(a, tables, f, conf, used, globals, no_range_check);
+                    auto r = emit_format(a, tables, f, conf, used, globals, no_range_check, no_peek_check);
                     if (r) {
                         d.out = std::move(*r);
                     }
@@ -5111,6 +5124,8 @@ NAST_BACKEND_ENTRY(TsConfig) {
         std::vector<std::string> ignored;
         MAYBE(range_opt_out, check_setting(a, modules, "config.ts.no_encode_range_check", conf.no_encode_range_check, ignored));
         no_range_check = range_opt_out;
+        MAYBE(peek_opt_out, check_setting(a, modules, "config.ts.no_peek_check", conf.no_peek_check, ignored));
+        no_peek_check = peek_opt_out;
         MAYBE(float_opt_out, check_setting(a, modules, "config.ts.native_float_cast", conf.native_float_cast, ignored));
         used.native_float_cast = float_opt_out;
         for (auto& msg : ignored) {

@@ -43,7 +43,6 @@ const coreMonacoLang: Record<string, string> = {
     [Language.C]: "c",
     [Language.RUST]: "rust",
     [Language.TYPESCRIPT]: "typescript",
-    [Language.KAITAI_STRUCT]: "yaml",
     [Language.BINARY_MODULE]: "plaintext",
     [Language.EBM]: "plaintext",
 };
@@ -57,7 +56,6 @@ const coreDisplayName: Record<string, string> = {
     [Language.C]: "C",
     [Language.RUST]: "Rust",
     [Language.TYPESCRIPT]: "TypeScript",
-    [Language.KAITAI_STRUCT]: "Kaitai Struct",
     [Language.BINARY_MODULE]: "Binary Module",
     [Language.EBM]: "Extended Binary Module",
 };
@@ -71,7 +69,6 @@ const coreCategory: Record<string, LanguageCategory> = {
     [Language.C]: LanguageCategory.GENERATOR,
     [Language.RUST]: LanguageCategory.GENERATOR,
     [Language.TYPESCRIPT]: LanguageCategory.GENERATOR,
-    [Language.KAITAI_STRUCT]: LanguageCategory.GENERATOR,
     [Language.BINARY_MODULE]: LanguageCategory.INTERMEDIATE,
     [Language.EBM]: LanguageCategory.INTERMEDIATE,
 };

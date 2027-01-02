@@ -1,0 +1,5 @@
+config.export("PeekAtEnd")
+input.endian = config.endian.big
+
+format PeekAtEnd:
+    next :u8(input.peek = true)

@@ -171,7 +171,73 @@
         "name": "generic_peek",
         "source": "cases/generic_peek.bgn",
         "tool": "ebmgen",
-        "message": "field next: (input.peek = ...) is not supported"
+        "message": "field Peeked_Two.next: (input.peek = ...) is not supported here: its type is not an integer of whole bytes"
+    },
+    {
+        "name": "peek_at_end",
+        "source": "cases/peek_at_end.bgn",
+        "tool": "ebmgen",
+        "message": "field PeekAtEnd.next: (input.peek = ...) is not supported here: nothing may follow it in the same statements, and encode could not tell what the next value is"
+    },
+    {
+        "name": "peek_other_width",
+        "source": "cases/peek_other_width.bgn",
+        "tool": "ebmgen",
+        "message": "field PeekOtherWidth.next: (input.peek = ...) is not supported here: the next field PeekOtherWidth.x is not an integer of the same width and sign"
+    },
+    {
+        "name": "peek_other_order",
+        "source": "cases/peek_other_order.bgn",
+        "tool": "ebmgen",
+        "message": "field PeekOtherOrder.next: (input.peek = ...) is not supported here: the next field PeekOtherOrder.x may have another byte order; write the byte order in both types, like ub16"
+    },
+    {
+        "name": "peek_array",
+        "source": "cases/peek_array.bgn",
+        "tool": "ebmgen",
+        "message": "field PeekArray.next: (input.peek = ...) is not supported here: the next field PeekArray.data is not an integer"
+    },
+    {
+        "name": "peek_of_array",
+        "source": "cases/peek_of_array.bgn",
+        "tool": "ebmgen",
+        "message": "field PeekOfArray.next: (input.peek = ...) is not supported here: its type is not an integer of whole bytes"
+    },
+    {
+        "name": "peek_loop",
+        "source": "cases/peek_loop.bgn",
+        "tool": "ebmgen",
+        "message": "field PeekLoop.next: (input.peek = ...) is not supported here: only checks, `if` and `match` can be between it and the next field"
+    },
+    {
+        "name": "peek_twice",
+        "source": "cases/peek_twice.bgn",
+        "tool": "ebmgen",
+        "message": "field PeekTwice.next: (input.peek = ...) is not supported here: the next field PeekTwice.again has an argument that changes how it is read"
+    },
+    {
+        "name": "peek_match_no_default",
+        "source": "cases/peek_match_no_default.bgn",
+        "tool": "ebmgen",
+        "message": "field PeekMatchNoDefault.next: (input.peek = ...) is not supported here: the `match` after it has no branch `..`, so nothing may be written; add one, for example `.. => error(\"...\")`"
+    },
+    {
+        "name": "peek_match_some",
+        "source": "cases/peek_match_some.bgn",
+        "tool": "ebmgen",
+        "message": "field PeekMatchSome.next: (input.peek = ...) is not supported here: only some branches of the `match` after it write a field"
+    },
+    {
+        "name": "peek_last_in_arm",
+        "source": "cases/peek_last_in_arm.bgn",
+        "tool": "ebmgen",
+        "message": "field PeekLastInArm.next: (input.peek = ...) is not supported here: nothing may follow it in the same statements, and encode could not tell what the next value is"
+    },
+    {
+        "name": "peek_p4",
+        "source": "cases/peek_p4.bgn",
+        "tool": "ebm2p4",
+        "message": "field PeekP4.next: (input.peek = ...) is not supported: a P4 header has no field that is only looked at"
     },
     {
         "name": "value_config",

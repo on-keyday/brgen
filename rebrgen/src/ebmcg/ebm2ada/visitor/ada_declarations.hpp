@@ -364,8 +364,9 @@ is (Length (Left) = Length (Right)
                            MAYBE(type, ada_type(ctx, field.field_type));
                            MAYBE(value, value_type(ctx, field.field_type));
                            MAYBE(init, component_default(ctx, value));
+                           MAYBE(fixed, fixed_initial_value(ctx, field_ref, [&](const ebm::TypeRef& from, std::string text) { return convert(ctx, text, from, field.field_type); }));
                            c.type = type;
-                           c.init = init;
+                           c.init = fixed ? " := " + *fixed : init;
                        }
                        components.push_back(std::move(c));
                        return {};

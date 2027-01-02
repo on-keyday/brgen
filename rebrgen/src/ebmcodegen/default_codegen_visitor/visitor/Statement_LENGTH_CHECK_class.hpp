@@ -84,6 +84,13 @@ DEFINE_VISITOR(Statement_LENGTH_CHECK) {
         }
         return ctx.visit(ctx.length_check.lowered_statement.id);
     }
+    if (ctx.length_check.length_check_type == ebm::LengthCheckType::PEEK_VALUE) {
+        MAYBE(no_check, ebmcodegen::util::no_peek_check(ctx));
+        if (no_check) {
+            return "";
+        }
+        return ctx.visit(ctx.length_check.lowered_statement.id);
+    }
     if (ctx.config().array_type_has_length && ctx.length_check.length_check_type == ebm::LengthCheckType::ENCODE_VECTOR_LENGTH) {
         MAYBE(array_size, ctx.get(ctx.length_check.target));
         if (auto array = array_size.body.array_expr()) {

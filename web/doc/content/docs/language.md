@@ -168,6 +168,22 @@ inline bool A::decode(const byte* buf) {
 また、動的にデフォルトのエンディアンを変更する構文もある (詳しくは [ビルトイン関数](./builtin.md)を参照)
 (これはたとえば ELF など先頭のデータによってエンディアンが変わりうるときに使用できるだろう)
 
+### 値の決まったフィールド
+
+型の後の括弧に値を書くと、フィールドはその値でなければならない。複数の値や範囲も書ける。
+
+```brgen
+format Header:
+    magic :u32(0x1A2B3C4D)
+    version :u8(1, 2)
+```
+
+decode も encode も、違う値なら失敗する。encode が値を直すことはない。
+値が 1 つの定数で、型が整数、列挙型、bool、浮動小数点数の時は、新しく作ったオブジェクトのフィールドはその値で始まる(上の `magic`)。
+`version` のように値が 1 つに決まらないフィールドと、配列のフィールドは 0 (か空) で始まる。
+
+Go、C、TypeScript、JavaScript、Odin、hike、LLVM、Rust、Rattle の生成コードでは、値が 1 つの時も 0 で始まるので、encode の前に値を入れる。
+
 ### フィールドの型マッピング
 
 フィールドに型をマッピングする。以下の 2 パターンの場合がある。
@@ -260,6 +276,7 @@ format Packet:
 decode:
 
 - `data` のバイトが余れば失敗する(範囲を区切ったフィールドと同じ)。足りなければ失敗する。
+- x の中の `input.offset`、`input.align`、`input.subrange(n, offset)` の offset は、`data` の先頭を 0 として数える。
 
 encode は `data` と n を x から作り直す:
 

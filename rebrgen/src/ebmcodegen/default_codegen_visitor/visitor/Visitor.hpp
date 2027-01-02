@@ -153,6 +153,8 @@ std::function<expected<Result>(Context_Statement_FUNCTION_DECL& ctx)> function_b
 std::function<expected<Result>(Context_Statement_FUNCTION_DECL& ctx, Result body)> function_body_wrapper;
 // For a language that gives the offset of an error inside of `input = data`; cleared for each function by it.
 ebmcodegen::util::RangeSourcePlaces range_source_places;
+// the fields that can have one value only (fixed_value)
+ebmcodegen::util::FixedValues fixed_values;
 // For a language whose errors say where the input was: the function that is generated, and the name of
 // the innermost input at this place (empty: not in a decode)
 ebm::FunctionKind error_function = ebm::FunctionKind::NORMAL;

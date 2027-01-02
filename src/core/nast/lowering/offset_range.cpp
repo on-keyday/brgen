@@ -12,7 +12,7 @@ namespace brgen::nast::lowering {
 
     namespace {
         // fmt が自分で読む field と、その場で decode する format を渡す。
-        void each_decoded(Context& c, Node<Format> fmt, const std::function<void(Node<Field>)>& on_field, const std::function<void(Node<Format>)>& on_format) {
+        void each_decoded(Context& c, Node<Format> fmt, const std::function<void(Node<Field>)>& on_field, const std::function<void(Node<Format>)>& on_format, bool same_input = false) {
             auto& a = c.a;
             auto scan = [&](NodeAny owner) {
                 visit_all(a, owner, [&](NodeAny n) {
@@ -21,6 +21,9 @@ namespace brgen::nast::lowering {
                     }
                     if (auto f = n.as_any<Field>()) {
                         on_field(f);
+                        if (same_input && bytes_input(c, f)) {
+                            return true;
+                        }
                         auto t = strip_wrappers(a, f.ref(a)->type);
                         while (auto arr = t.as_any<ArrayType>()) {
                             t = strip_wrappers(a, arr.ref(a)->element_type);
@@ -53,7 +56,8 @@ namespace brgen::nast::lowering {
         }
 
         // fmt から decode で届く format を、fmt も含めて順に渡す。fn が真を返せば止めて真。
-        bool any_decoded(Context& c, Node<Format> fmt, const std::function<bool(Node<Format>)>& fn) {
+        // same_input なら、fmt と同じ入力を読む物だけ (`input = data` の先へ行かない)。
+        bool any_decoded(Context& c, Node<Format> fmt, bool same_input, const std::function<bool(Node<Format>)>& fn) {
             std::unordered_set<std::uint32_t> seen;
             std::vector<Node<Format>> todo{fmt};
             while (!todo.empty()) {
@@ -65,7 +69,7 @@ namespace brgen::nast::lowering {
                 if (fn(f)) {
                     return true;
                 }
-                each_decoded(c, f, [](Node<Field>) {}, [&](Node<Format> inner) { todo.push_back(inner); });
+                each_decoded(c, f, [](Node<Field>) {}, [&](Node<Format> inner) { todo.push_back(inner); }, same_input);
             }
             return false;
         }
@@ -81,11 +85,11 @@ namespace brgen::nast::lowering {
     }  // namespace
 
     bool reads_at_offset(Context& c, Node<Format> fmt) {
-        return any_decoded(c, fmt, [&](Node<Format> f) { return !offset_fields(c, f).empty(); });
+        return any_decoded(c, fmt, true, [&](Node<Format> f) { return !offset_fields(c, f).empty(); });
     }
 
     bool decode_reaches(Context& c, Node<Format> from, Node<Format> to) {
-        return any_decoded(c, from, [&](Node<Format> f) { return f.id() == to.id(); });
+        return any_decoded(c, from, false, [&](Node<Format> f) { return f.id() == to.id(); });
     }
 
     std::string offset_field_note(Context& c, Node<Format> fmt) {

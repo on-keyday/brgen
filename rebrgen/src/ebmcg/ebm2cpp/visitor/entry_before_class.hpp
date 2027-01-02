@@ -78,6 +78,8 @@ namespace CODEGEN_NAMESPACE {
             err = std::format("::brgen::rt::{}({})", end == RangeEnd::fixed ? "invalid_if_short" : "keep_short", err);
         }
         if (base) {
+            // the bytes of data are the whole input of what is read from them
+            err = std::format("::brgen::rt::{}(std::move(_range_err))", end == RangeEnd::fixed ? "invalid_in_bytes" : "short_of_bytes");
             err = std::format("::brgen::rt::rebase({}, {})", err, *base);
         }
         w.indent_writeln("return ", err, ";");
@@ -256,6 +258,18 @@ namespace brgen::rt {
             return std::move(err);
         }
         return internal::with_kind(std::move(err), keep_short_bit | 1u);
+    }
+    // where the bytes of another field are left, which are the whole input of what is read from them:
+    // what is short of them is short of the input around them
+    inline ::futils::error::Error<> short_of_bytes(::futils::error::Error<>&& err) {
+        if (err.category() != ::futils::error::Category::lib || err.sub_category() != (keep_short_bit | 1u)) {
+            return std::move(err);
+        }
+        return internal::with_kind(std::move(err), 1u);
+    }
+    // and if more input cannot change them, it is invalid data
+    inline ::futils::error::Error<> invalid_in_bytes(::futils::error::Error<>&& err) {
+        return invalid_if_short(short_of_bytes(std::move(err)));
     }
 }  // namespace brgen::rt
 #endif
@@ -554,6 +568,10 @@ DEFINE_VISITOR(entry_before) {
                 break;
             default:
                 break;
+        }
+        MAYBE(fixed, fixed_initial_value(ctx, ctx.item_id));
+        if (fixed) {
+            init = " = " + *fixed;
         }
         return CODELINE(type.to_writer(), " ", name, init, ctx.config().endof_statement);
     };

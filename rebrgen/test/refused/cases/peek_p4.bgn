@@ -1,0 +1,5 @@
+# a header of P4 is the bytes that extract takes: there is no place for a field that is only looked at
+config.export("PeekP4")
+format PeekP4:
+    next :u8(input.peek = true)
+    x :u8

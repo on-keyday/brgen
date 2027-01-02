@@ -1,0 +1,6 @@
+config.export("PeekOtherWidth")
+input.endian = config.endian.big
+
+format PeekOtherWidth:
+    next :u8(input.peek = true)
+    x :u16

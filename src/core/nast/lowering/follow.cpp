@@ -2,6 +2,7 @@
 #include "follow.hpp"
 #include "../node/util.h"
 #include "../node/build.h"
+#include "peek.hpp"
 #include "self_ref.hpp"
 
 #include <fnet/util/base64.h>
@@ -20,21 +21,8 @@ namespace brgen::nast::lowering {
             if (subrange_offset(c, f) || bytes_input(c, f)) {
                 return true;  // 別の所を読み、今の位置は動かない
             }
-            auto args = f.ref(a)->arguments.ref(a);
-            if (!args) {
-                return false;
-            }
-            for (auto& arg : args->arguments) {
-                auto na = arg.as_any<NamedArgument>();
-                if (!na) {
-                    continue;
-                }
-                auto name = na.ref(a)->name;
-                if (auto m = name.as_any<MemberAccess>(); m && ident_text(a, m.ref(a)->member) == "peek") {
-                    return true;
-                }
-            }
-            return false;
+            auto peek = is_peek(c, f);
+            return peek && *peek;
         }
 
         std::optional<std::uint64_t> fixed_bits(Context& c, Node<Type> t) {

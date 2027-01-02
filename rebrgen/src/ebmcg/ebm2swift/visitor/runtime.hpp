@@ -95,6 +95,13 @@ public struct BgnError: Error, CustomStringConvertible {
         e.atOffset = false
         return e
     }
+    // the bytes of a field (`input = data`) are the whole input of what is read from them
+    func inOwnInput() -> BgnError {
+        var e = self
+        e.ofWholeInput = false
+        e.atOffset = false
+        return e
+    }
     // the input was an array of its own: its first byte is at start of the input outside of it, -1 if it is not known
     func inBytes(at start: Int) -> BgnError {
         if atOffset || offset < 0 { return self }

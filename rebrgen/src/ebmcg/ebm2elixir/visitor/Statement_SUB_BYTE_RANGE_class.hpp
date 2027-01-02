@@ -121,7 +121,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
                    body = std::move(inner);
                    return {};
                }));
-    emit(ctx, names, code::around(std::format("Runtime.within({}, {}fn ->\n", ends, shortage), code::render(std::move(body)), "\nend)", {}, needs));
+    emit(ctx, names, code::around(std::format("Runtime.{}({}, {}fn ->\n", range.range_type == ebm::SubByteRangeType::expression ? "within_bytes" : "within", ends, shortage), code::render(std::move(body)), "\nend)", {}, needs));
     if (!start.empty()) {
         note_change(ctx, runtime_state);
         emit(ctx, {"runtime_state"}, Expr(std::format("%{{runtime_state | offset: {}}}", start)));

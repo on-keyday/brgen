@@ -308,6 +308,7 @@ namespace ebm2rmw {
         size_t saved_input_pos;
         size_t saved_input_base;
         size_t advance_length;  // bytes to advance parent input_pos on pop (0 = no advance, for seek variants)
+        bool from_bytes = false;  // the input after the push is the bytes of a field (`input = data`)
     };
 
     struct SubOutputContext {
@@ -331,6 +332,16 @@ namespace ebm2rmw {
         RuntimeEnv() {
             sub_input_stack.reserve(16);
             sub_output_stack.reserve(16);
+        }
+
+        // what an offset of a subrange counts in: the whole input, or the bytes of the innermost
+        // `input = data` around it
+        futils::view::rvec whole_input() const {
+            auto whole = input;
+            for (auto it = sub_input_stack.rbegin(); it != sub_input_stack.rend() && !it->from_bytes; ++it) {
+                whole = it->saved_input;
+            }
+            return whole;
         }
 
         // Saved after decode for use in encode
@@ -1104,7 +1115,7 @@ namespace ebm2rmw {
                             // the bytes of data: those of a vector stay where they are while x is read
                             auto bytes_val = stack_pop();
                             MAYBE(bytes, bytes_of(bytes_val, ebm::TypeKind(instr.scratch & 0xffffffff)));
-                            sub_input_stack.push_back({input, input_pos, input_base, 0});
+                            sub_input_stack.push_back({input, input_pos, input_base, 0, true});
                             input_base = 0;
                             input = bytes;
                             input_pos = 0;
@@ -1156,8 +1167,9 @@ namespace ebm2rmw {
                             length = length_;
                         }
                         MAYBE(offset, pop_integer());
-                        // the offset is one of the whole input, also inside of a subrange
-                        const auto whole = sub_input_stack.empty() ? input : sub_input_stack.front().saved_input;
+                        // the offset is one of the whole input, also inside of a subrange; in the bytes
+                        // of a field it is one of them (ADR 0088)
+                        const auto whole = whole_input();
                         const std::uint64_t available = offset <= whole.size() ? whole.size() - offset : 0;
                         if (to_end) {
                             length = available;

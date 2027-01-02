@@ -143,10 +143,8 @@ DEFINE_VISITOR(Statement_READ_DATA) {
             std::string base;
             if (ctx.config().io_strategy.is_std_io()) {
                 auto found = ctx.config().peek_base.find(get_id(ctx.item_id));
-                if (found == ctx.config().peek_base.end()) {
-                    return unexpect_error("peek is supported only in front of the elements of an array that ends with a constant");
-                }
-                base = found->second;
+                // in front of the elements of an array that ends with a constant, or a field that is peeked
+                base = found != ctx.config().peek_base.end() ? found->second : io_;
             }
             w.writeln("if _, err := io.ReadFull(", io_, ", ", target.to_writer(), "[:]); err != nil {");
             MAYBE_VOID(returned, error_return(w));

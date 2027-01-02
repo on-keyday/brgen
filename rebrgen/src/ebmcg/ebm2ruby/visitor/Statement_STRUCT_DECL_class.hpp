@@ -78,7 +78,8 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
                         return {};
                     }
                     auto field_name = ctx.identifier(field_ref);
-                    init_body.writeln("self.", field_name, " = ", default_->to_writer());
+                    MAYBE(fixed, fixed_initial_value(ctx, field_ref));
+                    init_body.writeln("self.", field_name, " = ", fixed ? *fixed : default_->to_string());
                 }
                 return {};
             });

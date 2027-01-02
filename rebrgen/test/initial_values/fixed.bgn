@@ -1,0 +1,40 @@
+# `name :T(constant)`: a new object starts with the constant (ADR 0088)
+config.export("Fixed")
+input.endian = config.endian.big
+
+LIMIT ::= 0x89504E47
+
+enum K:
+    :u8
+    first = 3
+    second = 7
+
+enum S:
+    :i8
+    minus = -1
+
+format Sub:
+    mark :u32(0x01020304)
+    free :u8
+
+format Fixed:
+    OWN ::= 5
+    magic :u32(LIMIT)
+    after_magic :u32(LIMIT + 1)
+    kind :K(K.second)
+    kind_number :u16(u16(K.second))
+    wide :u64(0xffffffffffffffff)
+    low :i64(-9223372036854775808)
+    middle :u24(0xfffffe)
+    small :i8(-128)
+    sign :S(S.minus)
+    little :ul16(0xfffe)
+    top :u1(1)
+    bits :u7(100)
+    ratio :f32(f32(2))
+    own :u8(OWN)
+    sub :Sub
+    plain :u8
+    flag :u8(1)
+    if flag == 2:
+        other :u16(0x1234)

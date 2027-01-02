@@ -43,6 +43,17 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_READ_DATA) {
     using namespace CODEGEN_NAMESPACE;
+    // a field that is peeked; not the read that looks for the terminator of an array
+    if (ctx.read_data.attribute.is_peek()) {
+        const auto field = from_weak(ctx.read_data.field);
+        for (auto& stmt : ctx.module().module().statements) {
+            auto check = stmt.body.length_check();
+            if (check && check->length_check_type == ebm::LengthCheckType::PEEK_VALUE && get_id(check->related_field) == get_id(field)) {
+                MAYBE(path, ebmcodegen::util::io_error_path(ctx, field));
+                return unexpect_error("field {}: (input.peek = ...) is not supported: a P4 header has no field that is only looked at", path);
+            }
+        }
+    }
     if (is_nil(ctx.read_data.target)) {
         if (auto lowered = ctx.read_data.lowered_statement()) {
             MAYBE(lowered_stmt, ctx.visit(lowered->io_statement.id));

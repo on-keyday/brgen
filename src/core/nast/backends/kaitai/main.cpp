@@ -2672,6 +2672,9 @@ namespace {
             if (auto* req = s ? tables.table<Requirements>().get(s) : nullptr; req && req->decode_offset) {
                 return unexpect_loc_error(f, "input.offset or input.align inside input = <bytes>: _io.pos of a .ksy counts from the start of the range");
             }
+            if (s && lowering::reads_at_offset(lc, s)) {
+                return unexpect_loc_error(f, "input.subrange with an offset inside input = <bytes>: a .ksy has no name for the start of these bytes");
+            }
             const auto prefix = v.text.substr(0, v.text.size() - group[0]->id.size());
             return region(f, fi, t, Region{.size = v.text + ".size", .range = truth("", prec_atom), .instance = true, .io = prefix.empty() ? "" : prefix + "_io", .pos = v.text + "_start"});
         }

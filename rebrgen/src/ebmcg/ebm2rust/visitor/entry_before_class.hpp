@@ -82,6 +82,10 @@ namespace ebm2rust {
                         // READ_DATA's lowered_statement is not reached by traverse_children;
                         // CAN_READ_STREAM is often inside it (`while can_read { read_byte }`).
                         .on([&](auto&& self, Context_Statement_READ_DATA& c) -> expected<void> {
+                            // a field that is peeked (input.peek = true) takes its byte back too
+                            if (c.read_data.attribute.is_peek() && is_param(c, c.read_data.io_ref)) {
+                                add_flag(found, FunctionFlags::HasPeek);
+                            }
                             MAYBE_VOID(normal, traverse_children<void>(self, c));
                             if (auto low = c.read_data.lowered_statement()) {
                                 MAYBE_VOID(lowered, c.visit(self, low->io_statement.id));
@@ -1126,6 +1130,14 @@ DEFINE_VISITOR(entry_before) {
             w.writeln(runtime_state.to_writer(), ".whole_input = BrgenWholeInput::Slice(&", io, "[", ebm2rust::offset_ref(io), "..]);");
             return w;
         }
+        if (auto init = whole_input_init(ctx, ctx.target, ctx.value); init && bytes_of_own_input(ctx, init->io)) {
+            // the input is a std::io::Cursor that has all of the bytes
+            w.writeln("let whole_bytes = ", io, ".get_ref().clone();");
+            // declared again behind the bytes: a borrow must not live longer than what it borrows
+            w.writeln("let mut ", runtime_state.to_writer(), " = ", runtime_state.to_writer(), ";");
+            w.writeln(runtime_state.to_writer(), ".whole_input = BrgenWholeInput::Slice(&whole_bytes);");
+            return w;
+        }
         w.writeln("let whole = std::rc::Rc::new(std::cell::RefCell::new(BrgenWholeStream { source: Box::new(", io, "), data: Vec::new() }));");
         w.writeln(runtime_state.to_writer(), ".whole_input = BrgenWholeInput::Stream(whole.clone());");
         w.writeln("let ", io, " = &mut BrgenWholeReader { stream: whole, position: whole_position, ahead: Vec::new()", ctx.flags().use_async ? ", seek_to: None" : "", " };");
@@ -1447,40 +1459,60 @@ DEFINE_VISITOR(entry_before) {
         return CODE("[", type.to_writer(), "; ", std::to_string(len), "]");
     };
     // The name of the reader is taken over by one that can take bytes back, up to the end of
-    // the block, which holds the read of the terminator too.
-    config.before_loop_wrapper = [](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
+    // the block that this is written in.
+    auto peek_reader = [](auto&& pctx, ebm::StatementRef io_ref) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        CodeWriter w;
-        MAYBE(peek, ebm2rust::get_terminator_peek(lctx, lctx.loop));
-        if (is_nil(peek) || lctx.config().in_direct_decode) {
-            return w;
-        }
-        MAYBE(io_ref, lctx.get_field<"read_data.io_ref">(peek));
-        if (lctx.get_kind(io_ref) != ebm::StatementKind::PARAMETER_DECL) {
+        if (pctx.get_kind(io_ref) != ebm::StatementKind::PARAMETER_DECL) {
             return unexpect_error("peek is supported only on the reader that a function is given");
         }
-        const bool is_async = lctx.flags().use_async;
-        const bool buffered = has_flag(lctx.config().function_markers[get_id(lctx.config().current_function)], ebm2rust::FunctionFlags::HasFillBuf);
-        lctx.config().needs_peek_reader = true;
+        const bool is_async = pctx.flags().use_async;
+        const auto markers = pctx.config().function_markers[get_id(pctx.config().current_function)];
+        const bool buffered = has_flag(markers, ebm2rust::FunctionFlags::HasFillBuf);
+        pctx.config().needs_peek_reader = true;
         if (!is_async) {
-            lctx.config().imports.insert("use std::io::Read;");  // R: Read is not the type any more
+            pctx.config().imports.insert("use std::io::Read;");  // R: Read is not the type any more
         }
-        lctx.config().needs_peek_buf_reader = lctx.config().needs_peek_buf_reader || buffered;
-        // The formats read inside the loop may ask the reader for its position
-        const bool seek = has_flag(lctx.config().function_markers[get_id(lctx.config().current_function)], ebm2rust::FunctionFlags::HasSeek);
-        lctx.config().needs_peek_seek = lctx.config().needs_peek_seek || seek;
+        pctx.config().needs_peek_buf_reader = pctx.config().needs_peek_buf_reader || buffered;
+        // The formats that are read with it may ask the reader for its position
+        const bool seek = has_flag(markers, ebm2rust::FunctionFlags::HasSeek);
+        pctx.config().needs_peek_seek = pctx.config().needs_peek_seek || seek;
         // sync: dyn keeps the reader type of a recursive format finite.
         // async: dyn would drop Send from the future.
-        auto io = lctx.identifier(io_ref);
-        if (io == lctx.config().peek_reader_param) {
-            return w;  // the fn was given a BrgenPeekReader (`<name>_peek`)
+        auto io = pctx.identifier(io_ref);
+        if (io == pctx.config().peek_reader_param) {
+            return CodeWriter{};  // the fn was given a BrgenPeekReader (`<name>_peek`)
         }
         std::string_view as_dyn = "";
         if (!is_async) {
             as_dyn = buffered ? (seek ? " as &mut dyn BrgenBufReadSeek" : " as &mut dyn std::io::BufRead")
                               : (seek ? " as &mut dyn BrgenReadSeek" : " as &mut dyn std::io::Read");
         }
+        CodeWriter w;
         w.writeln("let ", io, " = &mut BrgenPeekReader::new(&mut *", io, as_dyn, ");");
+        return w;
+    };
+    // for the loop that looks for a terminator: its block holds the read of the terminator too
+    config.before_loop_wrapper = [peek_reader](Context_Statement_LOOP_STATEMENT& lctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(peek, ebm2rust::get_terminator_peek(lctx, lctx.loop));
+        if (is_nil(peek) || lctx.config().in_direct_decode) {
+            return CodeWriter{};
+        }
+        lctx.config().terminator_peeks.insert(get_id(peek));
+        MAYBE(io_ref, lctx.get_field<"read_data.io_ref">(peek));
+        return peek_reader(lctx, io_ref);
+    };
+    // for a field that is peeked: the field after it may be read outside the block of the peek
+    config.function_body_wrapper = [peek_reader](Context_Statement_FUNCTION_DECL& fctx, Result body) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto io_ref = std::exchange(fctx.config().peeked_field_reader, ebm::StatementRef{});
+        if (is_nil(io_ref)) {
+            return body;
+        }
+        MAYBE(reader, peek_reader(fctx, io_ref));
+        CodeWriter w;
+        w.write(reader.to_writer());
+        w.write(body.to_writer());
         return w;
     };
     config.read_data_bytes_io_wrapper = [zero_copy](Context_Statement_READ_DATA& ctx, BytesType cand, Result target, std::string io_name) -> expected<Result> {
@@ -1570,6 +1602,9 @@ DEFINE_VISITOR(entry_before) {
                 else {
                     w.writeln(io_name, ".read_exact(&mut ", target.to_writer(), ")", ebm2rust::map_io_err(true, err_loc, is_async), ";");
                     if (!track_offset) {
+                        if (!ctx.config().terminator_peeks.contains(get_id(ctx.item_id))) {
+                            ctx.config().peeked_field_reader = ctx.read_data.io_ref;
+                        }
                         w.writeln(io_name, ".unread(&", target.to_writer(), ");");
                     }
                     append_offset(w, CODE(target.to_writer(), ".len()"));
@@ -1838,6 +1873,20 @@ fn brgen_whole_input_error(e: Error) -> Error {
         Error::ShortInput(mut f) => {
             let source = f.source.take().unwrap_or_else(|| std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "input ends"));
             f.source = Some(brgen_mark_whole_input(source));
+            Error::ShortInput(f)
+        }
+        e => e,
+    }
+}
+)RS");
+        }
+        if (has_own_whole_input(ctx)) {
+            w.write_unformatted(R"RS(/// An error from inside of the bytes of a field: they are the whole input of what is read from
+/// them, and not the end of the input around them.
+fn brgen_bytes_error(e: Error) -> Error {
+    match e {
+        Error::ShortInput(mut f) => {
+            f.source = Some(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "input ends"));
             Error::ShortInput(f)
         }
         e => e,

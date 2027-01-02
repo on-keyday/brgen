@@ -1378,6 +1378,14 @@ DEFINE_VISITOR(entry_before) {
         auto& strategy = ctx.config().io_strategy;
         ctx.config().use_whole_input = true;
         CodeWriter w;
+        if (auto init = whole_input_init(ctx, ctx.target, ctx.value)) {
+            if (auto bytes = bytes_of_own_input(ctx, init->io)) {
+                MAYBE(data, ctx.visit(*bytes));
+                auto kind = ctx.get_field<"body.type.body.kind">(*bytes);
+                w.writeln(runtime_state.to_writer(), ".WholeInput = ", go_helper(ctx, "WholeBytes"), "(", data.to_writer(), kind && *kind == ebm::TypeKind::ARRAY ? "[:]" : "", ")");
+                return w;
+            }
+        }
         if (!strategy.is_reader_writer()) {
             w.writeln(runtime_state.to_writer(), ".WholeInput = ", go_helper(ctx, "WholeBytes"), "(", io, "[", offset_ref(io), ":])");
             return w;

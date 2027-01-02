@@ -510,7 +510,8 @@ DEFINE_VISITOR(entry_before) {
             return CODELINE("fileprivate var ", ctx.identifier(), ": Any? = nil");
         }
         MAYBE(default_, as_DEFAULT_VALUE(ctx, ctx.field_decl.field_type));
-        return CODELINE("public var ", ctx.identifier(), ": ", type.to_writer(), " = ", default_.to_writer());
+        MAYBE(fixed, fixed_initial_value(ctx, ctx.item_id, [&](const ebm::TypeRef& from, std::string text) { return swift_to_kept(ctx, from, ctx.field_decl.field_type, std::move(text)); }));
+        return CODELINE("public var ", ctx.identifier(), ": ", type.to_writer(), " = ", fixed ? *fixed : default_.to_string());
     };
 
     config.struct_definition_start_wrapper = [](Context_Statement_STRUCT_DECL& ctx) -> expected<Result> {
@@ -991,7 +992,10 @@ fileprivate func bgnCopy<T>(_ v: T) -> T {
         CodeWriter w;
         const auto rs = runtime_state.to_string();
         w.writeln(rs, ".whole_input = ", io_);
-        ctx.config().starts_whole_input = true;
+        auto init = whole_input_init(ctx, ctx.target, ctx.value);
+        if (!init || !bytes_of_own_input(ctx, init->io)) {
+            ctx.config().starts_whole_input = true;
+        }
         return w;
     };
     config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
@@ -1056,7 +1060,7 @@ fileprivate func bgnCopy<T>(_ v: T) -> T {
                 w.writeln("var ", io_, " = ", bytes.to_writer(), "[...]");
                 w.writeln("var ", swift_last_read(io_), " = 0");
                 const bool fixed = ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) == ebmcodegen::util::RangeEnd::fixed;
-                swift_write_guarded(w, do_io.to_writer(), std::format("{}({}).inBytes(at: {})", fixed ? "inRange" : "placed", fixed ? swift_input_arguments(io_) : "in: " + swift_input_arguments(io_), place ? swift_place_variable(*place) : "-1"));
+                swift_write_guarded(w, do_io.to_writer(), std::format("inOwnInput().{}({}).inBytes(at: {})", fixed ? "inRange" : "placed", fixed ? swift_input_arguments(io_) : "in: " + swift_input_arguments(io_), place ? swift_place_variable(*place) : "-1"));
             }
             else {
                 w.writeln("var ", io_, ": [UInt8] = []");

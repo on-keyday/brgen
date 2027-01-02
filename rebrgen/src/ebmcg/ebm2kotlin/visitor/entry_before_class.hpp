@@ -567,6 +567,10 @@ DEFINE_VISITOR(entry_before) {
             return CODELINE("var ", ctx.identifier(), ": Any? = null");
         }
         MAYBE(default_, kotlin_kept_default(ctx, ctx.field_decl.field_type));
+        MAYBE(fixed, fixed_initial_value(ctx, ctx.item_id, [&](const ebm::TypeRef& from, std::string text) { return kotlin_to_kept(ctx, from, ctx.field_decl.field_type, std::move(text)); }));
+        if (fixed) {
+            default_ = *fixed;
+        }
         return CODELINE("var ", ctx.identifier(), ": ", type.to_writer(), " = ", default_);
     };
 
@@ -1115,7 +1119,7 @@ private fun <T> bgnCopy(v: T): T {
                 // the place of the bytes is known if this function has read them from its input
                 const auto place = range_source_place(ctx, ctx.sub_byte_range);
                 w.writeln("val ", io_, " = BgnReader(", bytes.to_writer(), ", 0, ", place.value_or("-1"), ")");
-                kotlin_write_guarded(w, do_io.to_writer(), std::format("{}({})", range_end(ctx, ctx.sub_byte_range) == RangeEnd::fixed ? "inRange" : "inInput", io_));
+                kotlin_write_guarded(w, do_io.to_writer(), std::format("inBytes({}, {})", io_, range_end(ctx, ctx.sub_byte_range) == RangeEnd::fixed));
             }
             else {
                 w.writeln("val ", io_, " = BgnWriter()");

@@ -33,6 +33,11 @@
     ["Aligned", "0402a1b1b2b3", null, 0],
     ["Aligned", "0404ee00a1b1b2b3", {"n": 4, "at": 4, "v": {"a": 161, "pad": "b1b2b3"}, "after": 238}, 5],
     ["Aligned", "0204ee00a1b1b2b3", null, 0],
+    ["InBytes", "09030102aa77", {"head": 9, "n": 3, "data": "0102aa", "x": {"n": 1, "at": 2, "v": "aa", "after": 170}, "tail": 119}, 0],
+    ["InBytes", "09030103aa77", null, 0],
+    ["InBytesTwice", "0609030102aa7701", {"n": 6, "data": "09030102aa77", "x": {"head": 9, "n": 3, "data": "0102aa", "x": {"n": 1, "at": 2, "v": "aa", "after": 170}, "tail": 119}, "at": 1, "v": {"a": 9, "b": 3}}, 0],
+    ["RangeInBytes", "090202778811", {"data": "0902027788", "x": {"head": 9, "len": 2, "inner": {"at": 2, "v": {"a": 2, "b": 119}, "last": 119}, "tail": 136}, "tail": 17}, 0],
+    ["RangeInBytes", "090204778811", null, 0],
     ["Loop", null, "LoopBack"],
     ["LoopBack", null, "format LoopBack reads itself again through input.subrange with an offset"]
 ]

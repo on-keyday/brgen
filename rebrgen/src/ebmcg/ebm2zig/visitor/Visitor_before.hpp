@@ -40,6 +40,9 @@ std::string function_reader;
 bool use_whole_input = false;
 // the reader parameter that the function being emitted has put into a BrgenWholeInput
 std::string whole_input_reader;
+// in the read of `x :T(input = data)` with a RuntimeState of its own: the reader of the bytes, and
+// whether its type says that they end for good
+std::string own_input_reader;
 // the casts of a union to its member that the setter has checked
 std::unordered_set<std::uint64_t> checked_variant_casts;
 std::unordered_set<std::uint64_t> global_variables;

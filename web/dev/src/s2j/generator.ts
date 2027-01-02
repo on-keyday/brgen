@@ -188,11 +188,6 @@ const handleTypeScript = async (ui :UIModel, s :JobResult) => {
        isJavascript?"javascript" : "typescript",tsOption);
 }
 
-const handleKaitaiStruct = async (ui :UIModel, s :JobResult) => {
-    const option :CallOption= {};
-    return handleLanguage(ui,s,caller.getKaitaiStructCode,Language.KAITAI_STRUCT,"yaml",option);
-}
-
 const handleJSONOutput = async (ui :UIModel,id :TraceID,value :string,generator:(factory :caller.IWorkerFactory, id :TraceID,srcCode :string,option:any)=>Promise<JobResult>) => {
     const extraSources = ui.getExtraSources?.();
     const s = await generator(ui.getWorkerFactory(), id,value,
@@ -391,8 +386,6 @@ export const updateGenerated = async (ui :UIModel,lang :Language) => {
             return handleRust(ui,s);
         case Language.TYPESCRIPT:
             return handleTypeScript(ui,s);
-        case Language.KAITAI_STRUCT:
-            return handleKaitaiStruct(ui,s);
         case Language.BINARY_MODULE:
             return handleBinaryModule(ui,s);
         case Language.EBM:

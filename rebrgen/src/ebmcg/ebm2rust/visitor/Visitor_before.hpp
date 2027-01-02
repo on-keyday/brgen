@@ -35,6 +35,10 @@ std::optional<std::unordered_set<std::uint64_t>> fixed_range_sources;
 bool needs_peek_reader = false;
 // The reader of the async fn being written when it is already a BrgenPeekReader (`<name>_peek`)
 std::string peek_reader_param;
+// the READ_DATAs that look for a terminator: the loop makes the BrgenPeekReader for them
+std::unordered_set<std::uint64_t> terminator_peeks;
+// the reader that a field of the function being written is peeked from
+ebm::StatementRef peeked_field_reader;
 // getter / setter of a field of a bit group wider than 64 bits → the field
 std::unordered_map<std::uint64_t, ebm::StatementRef> wide_composite_accessors;
 bool needs_peek_buf_reader = false;

@@ -4222,6 +4222,10 @@ namespace ebm {
                 obj = LengthCheckType::FLOAT_CAST_RANGE;
                 return true;
             }
+            if (s == "PEEK_VALUE") {
+                obj = LengthCheckType::PEEK_VALUE;
+                return true;
+            }
             return false;
         }
         return false;

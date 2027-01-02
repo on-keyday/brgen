@@ -100,11 +100,11 @@ bgn_rest :: proc(r: ^Bgn_Reader) -> Bgn_Reader {
 bgn_at_offset :: proc(r: ^Bgn_Reader, offset: i64, n: i64, to_end: bool, path: string) -> (s: Bgn_Reader, err: Error) {
 	rest := bgn_remaining(r)
 	if offset < 0 || offset > rest {
-		return {}, bgn_fail(.Short_Input, path, "the subrange is out of the input", offset, offset < 0 ? 0 : offset - rest)
+		return {}, bgn_fail(r.bounded ? .Invalid : .Short_Input, path, "the subrange is out of the input", offset, offset < 0 ? 0 : offset - rest)
 	}
 	length := to_end ? rest - offset : n
 	if length < 0 || length > rest - offset {
-		return {}, bgn_fail(.Short_Input, path, "the subrange is out of the input", offset, length < 0 ? 0 : length - (rest - offset))
+		return {}, bgn_fail(r.bounded ? .Invalid : .Short_Input, path, "the subrange is out of the input", offset, length < 0 ? 0 : length - (rest - offset))
 	}
 	start := r.pos + offset
 	return Bgn_Reader{r.data[int(start):int(start + length)], 0, r.base + start, to_end ? r.bounded : true}, nil

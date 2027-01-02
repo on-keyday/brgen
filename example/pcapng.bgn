@@ -2,7 +2,7 @@
 # draft-ietf-opsawg-pcapng §3.6.1: a section is written in the byte order of the machine that wrote it,
 # which the Byte-Order Magic of its Section Header Block tells. This file reads big-endian sections only:
 # the Block Total Length of an SHB comes before its Byte-Order Magic, and reading it in the right byte
-# order needs the magic to be looked at first (input.peek), which ebmgen does not support yet.
+# order needs the magic to be looked at first. A field with (input.peek = true) sees only the next bytes, not those after the length.
 format PcapNGBlock:
     block_type: u32
     block_total_length: u32

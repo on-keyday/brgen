@@ -574,6 +574,10 @@ DEFINE_VISITOR(entry_before) {
             return CODELINE("Object? ", ctx.identifier(), ";");
         }
         MAYBE(default_, dart_kept_default(ctx, ctx.field_decl.field_type));
+        MAYBE(fixed, fixed_initial_value(ctx, ctx.item_id, [&](const ebm::TypeRef& from, std::string text) { return dart_to_kept(ctx, from, ctx.field_decl.field_type, std::move(text)); }));
+        if (fixed) {
+            default_ = *fixed;
+        }
         CodeWriter w;
         MAYBE(field_type, ctx.get(ctx.field_decl.field_type));
         if (is_u64(field_type)) {
@@ -1097,7 +1101,7 @@ T _bgnCopy<T>(T v) {
                 const auto place = ebmcodegen::util::range_source_place(ctx, ctx.sub_byte_range);
                 w.writeln("final ", io_, " = _BgnReader.sub(", bytes.to_writer(), ", ", place ? dart_place_variable(*place) : "-1", ");");
                 const bool fixed = ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) == ebmcodegen::util::RangeEnd::fixed;
-                dart_write_guarded(w, do_io.to_writer(), std::format("{}({})", fixed ? "inRange" : "placedIn", io_));
+                dart_write_guarded(w, do_io.to_writer(), std::format("inBytes({}, {})", io_, fixed));
             }
             else {
                 w.writeln("final ", io_, " = _BgnWriter();");

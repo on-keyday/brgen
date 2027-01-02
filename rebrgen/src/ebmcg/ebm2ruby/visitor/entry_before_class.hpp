@@ -604,7 +604,7 @@ def _bgn_read_at(whole, offset, size, path)
     if !possible || needed > last
         stream.pos = possible && start + offset <= last ? start + offset : start
         what = "subrange out of the input: #{size || "all"} bytes at offset #{offset}, but the input has #{last - start}"
-        raise _bgn_error(possible ? "SHORT_INPUT" : "INVALID", path, what, stream, possible ? needed - last : 0)
+        raise _bgn_error(possible && !stream.is_a?(BgnRange) ? "SHORT_INPUT" : "INVALID", path, what, stream, possible ? needed - last : 0)
     end
     stream.pos = start + offset
     return size.nil? ? (stream.read || "") : (size == 0 ? "" : stream.read(size))

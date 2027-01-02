@@ -447,6 +447,10 @@ DEFINE_VISITOR(entry_before) {
         if (auto var = ctx.template get_field<"var_decl">(from_weak(ctx.id)); var && var->is_reference()) {
             return ctx.visit(var->initial_value);
         }
+        // the constants are declared after the formats
+        if (auto value = constant_in_initial_value(ctx, from_weak(ctx.id)); !is_nil(value)) {
+            return ctx.visit(value);
+        }
         if (auto field = ctx.template get_field<"field_decl">(from_weak(ctx.id))) {
             if (field->is_state_variable()) {
                 auto raw = raw_name(ctx, from_weak(ctx.id));

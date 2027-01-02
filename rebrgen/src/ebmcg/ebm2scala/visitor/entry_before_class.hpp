@@ -298,6 +298,11 @@ final class BgnError private[@] (private var kind_ : BgnErrorKind, path_ : java.
     ofWholeInput = true
     this
   }
+  // in has the bytes of a field (`input = data`): they are the whole input of what is read from them
+  private[@] def inBytes(in: BgnInput, fixed: Boolean): BgnError = {
+    ofWholeInput = false
+    if (fixed) inRange(in) else inInput(in)
+  }
   // an encode has no input that could be wrong or go on
   private[@] def inEncode(): BgnError = {
     placed = true
@@ -680,7 +685,8 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(type, fctx.visit(fctx.field_decl.field_type));
         MAYBE(default_, as_DEFAULT_VALUE(fctx, fctx.field_decl.field_type));
-        auto default_txt = default_.to_string();
+        MAYBE(fixed, fixed_initial_value(fctx, fctx.item_id));
+        auto default_txt = fixed ? *fixed : default_.to_string();
         // Generator-numbered storage (union fields etc.) is private; access
         // goes through the property accessors.
         // Scala `private` is class-scoped (Java's is outer-class-scoped);
@@ -1450,7 +1456,7 @@ DEFINE_VISITOR(entry_before) {
                 // the place of the bytes is known if this function has read them from its input
                 const auto place = range_source_place(sctx, sctx.sub_byte_range);
                 w.writeln("val ", io_, " : BgnInput = new BgnInput(", bytes.to_writer(), ", ", place.value_or("-1"), ");");
-                scala_write_guarded(w, inner.to_writer(), std::format("{}({})", range_end(sctx, sctx.sub_byte_range) == RangeEnd::fixed ? "inRange" : "inInput", io_));
+                scala_write_guarded(w, inner.to_writer(), std::format("inBytes({}, {})", io_, range_end(sctx, sctx.sub_byte_range) == RangeEnd::fixed));
             }
             else {
                 w.writeln("val ", io_, " : BgnOutput = new BgnOutput();");

@@ -640,6 +640,10 @@ DEFINE_VISITOR(entry_before) {
                 default_ = k;
             }
         }
+        MAYBE(fixed, fixed_initial_value(ctx, ctx.item_id, [&](const ebm::TypeRef& from, std::string text) { return jl_to_kept(ctx, from, ctx.field_decl.field_type, std::move(text)); }));
+        if (fixed) {
+            default_ = *fixed;
+        }
         if (is_nil(ctx.field_decl.parent_struct)) {
             // a field outside of all formats is a variable of the file
             ctx.config().global_section.writeln(ctx.identifier(), "::", type.to_writer(), " = ", default_);
@@ -1200,7 +1204,7 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("bgn_sub_rest::Core.Int64 = bgnremaining(bgn_whole) - bgn_sub_offset");
             w.writeln("bgn_sub_len::Core.Int64 = ", length ? CODE(length->to_writer()) : CODE("bgn_sub_rest"));
             w.writeln("if bgn_sub_offset < 0 || bgn_sub_rest < 0 || bgn_sub_len < 0 || bgn_sub_len > bgn_sub_rest");
-            w.indent_writeln("Core.throw(BgnError(BgnErrorKind.shortInput, Base.string(\"subrange out of the input: \", bgn_sub_len, \" bytes at offset \", bgn_sub_offset, \", but the input has \", bgnremaining(bgn_whole)), \"\", bgn_sub_offset, bgn_sub_len))");
+            w.indent_writeln("Core.throw(BgnError(bgnbounded(bgn_whole) ? BgnErrorKind.invalid : BgnErrorKind.shortInput, Base.string(\"subrange out of the input: \", bgn_sub_len, \" bytes at offset \", bgn_sub_offset, \", but the input has \", bgnremaining(bgn_whole)), \"\", bgn_sub_offset, bgn_sub_len))");
             w.writeln("end");
             // a range of a known length ends where it ends; one up to the end of the input ends there
             w.writeln(io_, " = bgnsub(bgn_whole, bgn_sub_offset, bgn_sub_len, \"\", ", length ? "true" : "bgnbounded(bgn_whole)", ")");

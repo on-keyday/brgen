@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**brgen** (BinaRy encoder/decoder GENerator) is a binary format definition language and multi-target code generator. Users write `.bgn` format files describing binary protocols/file formats, which are parsed to a JSON AST by `src2json`, then fed to target-language code generators (`json2go`, `json2cpp2`, `json2rust`, `json2c`, `json2ts`, `json2kaitai`, `json2mermaid`, `json2vm`).
+**brgen** (BinaRy encoder/decoder GENerator) is a binary format definition language and multi-target code generator. Users write `.bgn` format files describing binary protocols/file formats, which are parsed to a JSON AST by `src2json`, then fed to target-language code generators (`json2go`, `json2cpp2`, `json2rust`, `json2c`, `json2ts`, `json2mermaid`, `json2vm`).
 
 The pipeline: `.bgn` source → `src2json` (C++ parser) → JSON AST → `json2*` generators → target code.
 
@@ -32,7 +32,7 @@ ninja -C built/native/Debug install
 
 Build output installs to `tool/` (native) or `web/dev/src/lib/` (web). CMake build files go to `built/<mode>/<type>/`.
 
-### Go (json2go, brgen driver, json2kaitai, json2mermaid, gen_ast2*)
+### Go (json2go, brgen driver, json2mermaid, gen_ast2*)
 
 Module: `github.com/on-keyday/brgen`, Go 1.24.
 
@@ -104,7 +104,7 @@ cargo test --manifest-path astlib/ast2rust/Cargo.toml
 ### Code generators (`src/tool/`)
 - `src2json` — C++ binary: parses `.bgn` → JSON AST. Main entry for the whole pipeline.
 - `json2cpp2`, `json2c`, `json2ts`, `json2vm`, `json2vm2` — C++-implemented generators
-- `json2go`, `json2kaitai`, `json2mermaid`, `json2graphviz` — Go-implemented generators
+- `json2go`, `json2mermaid`, `json2graphviz` — Go-implemented generators
 - `json2rust` — Rust/wasm-pack generator
 - `brgen` — Go driver binary that reads `brgen.json` and dispatches to generators
 - `gen/` — tools that **generate** the AST manipulation libraries (`gen_ast2go`, `gen_ast2ts`, `gen_ast2rust`, etc.)
@@ -128,7 +128,7 @@ Worker architecture (browser mode):
 
 Worker types by runtime:
 - **Emscripten WASM** (src2json, json2cpp2, json2c, json2ts): `ccall("emscripten_main", ...)` with URL-encoded args
-- **Go WASM** (json2go, json2kaitai): `go.json2goGenerator(sourceCode, args)`
+- **Go WASM** (json2go): `go.json2goGenerator(sourceCode, args)`
 - **wasm-pack/Rust** (json2rust): `json2rust(sourceCode)` directly
 
 Server mode (`web/dev/src/server/`):
