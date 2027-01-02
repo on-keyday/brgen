@@ -1,0 +1,16 @@
+# `.length` of a field in an `if`: the array type is the one its present candidates share, as for an
+# index (union_index.bgn). When the field is not there, decode fails.
+
+format UnionLength:
+    kind :u8
+    n :u8
+    if kind == 1:
+        xs :[n]u8
+        pair :[2]u16
+    elif kind == 2:
+        xs :[n]u8
+        pair :[2]u16
+        extra :u8
+    data :[xs.length]u8
+    total :u8
+    u64(total) == xs.length + pair.length

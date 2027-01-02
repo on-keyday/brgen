@@ -402,6 +402,13 @@
         "line": 8
     },
     {
+        "name": "union_length_no_common_type",
+        "source": "cases/union_length_no_common_type.bgn",
+        "tool": "src2json",
+        "message": "member access through union type is only supported",
+        "line": 8
+    },
+    {
         "name": "union_index_no_common_type",
         "source": "cases/union_index_no_common_type.bgn",
         "tool": "src2json",

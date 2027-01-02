@@ -1704,7 +1704,12 @@ namespace ebmgen {
         body.kind = ebm::ExpressionKind::MEMBER_ACCESS;
         EBMA_CONVERT_EXPRESSION(base_ref, node->target);
         if (auto member = ast::as<ast::Ident>(node->member); member && member->usage == ast::IdentUsage::reference_builtin_fn) {
-            if (auto typ = ast::as<ast::ArrayType>(node->target->expr_type)) {
+            auto target_type = node->target->expr_type;
+            if (auto union_ = ast::as<ast::UnionType>(target_type); union_ && union_->common_type) {
+                // a field that only some arms have is used as the array that it is there, as by an index
+                target_type = union_->common_type;
+            }
+            if (auto typ = ast::as<ast::ArrayType>(target_type)) {
                 if (member->ident == "length") {
                     // replace type with USIZE
                     MAYBE(type, get_single_type(ebm::TypeKind::USIZE, ctx));

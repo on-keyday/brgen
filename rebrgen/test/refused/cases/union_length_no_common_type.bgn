@@ -1,0 +1,8 @@
+# a field in an `if` with no type that its candidates share has no length
+format A:
+    kind :u8
+    if kind == 1:
+        key :[2]u8
+    else:
+        key :u16
+    data :[key.length]u8

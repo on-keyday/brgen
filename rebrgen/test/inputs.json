@@ -19472,5 +19472,37 @@
         "source": "$WORK_DIR/src/test/parameter_store.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "union_length_first",
+        "binary": "$WORK_DIR/test/binary_data/union_length/first.dat",
+        "format_name": "UnionLength",
+        "source": "$WORK_DIR/src/test/union_length.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_length_second",
+        "binary": "$WORK_DIR/test/binary_data/union_length/second.dat",
+        "format_name": "UnionLength",
+        "source": "$WORK_DIR/src/test/union_length.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "union_length_absent",
+        "binary": "$WORK_DIR/test/binary_data/union_length/absent.dat",
+        "format_name": "UnionLength",
+        "source": "$WORK_DIR/src/test/union_length.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "union_length_total",
+        "binary": "$WORK_DIR/test/binary_data/union_length/total.dat",
+        "format_name": "UnionLength",
+        "source": "$WORK_DIR/src/test/union_length.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
