@@ -107,6 +107,8 @@
   "rebrgen/src/test/native_bits.bgn NativeBits": "the byte order of the machine (config.endian.native) cannot be written in a .ksy",
   "rebrgen/src/test/native_endian_test.bgn NetlinkTest": "input.offset or input.align inside input.subrange: _io.pos of a .ksy counts from the start of the range, not of the input",
   "rebrgen/src/test/negative_constant.bgn NegativeConstant": "fn count assigns to a variable, and a value of a .ksy cannot change",
+  "rebrgen/src/test/non_ascii_names.bgn データ": "fields 大きい and 長さ both have the name n in a .ksy",
+  "rebrgen/src/test/non_ascii_names.bgn 🎅サンタΑa": "fields σ and 名前 both have the name n in a .ksy",
   "rebrgen/src/test/own_codec_tail.bgn BeforeArray": "format Own has its own fn decode, and a .ksy cannot run statements",
   "rebrgen/src/test/own_codec_tail.bgn InsideKnownLength": "format Own has its own fn decode, and a .ksy cannot run statements",
   "rebrgen/src/test/parameter_store.bgn ParameterStore": "fn next assigns to a variable, and a value of a .ksy cannot change",

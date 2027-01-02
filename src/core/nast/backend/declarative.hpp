@@ -205,6 +205,12 @@ namespace brgen::nast::backend::declarative {
             auto it = t.as_any<IntType>();
             return it ? std::pair{std::size_t(it.ref(a)->bit_size), bool(it.ref(a)->is_signed)} : std::pair{std::size_t(0), false};
         }
+        // u4 や u24 の途中の値は型の幅で切らず、nast2go と nast2ts と同じ 8 / 16 / 32 / 64 bit で計算する
+        // (test/compute_width_test.py)。
+        static std::size_t compute_width(std::size_t bits) {
+            return bits <= 8 ? 8 : bits <= 16 ? 16 : bits <= 32 ? 32 : std::max<std::size_t>(bits, 64);
+        }
+
         // 宣言の後でまた代入される変数か。
         std::optional<std::set<std::uint32_t>> reassigned;
         bool is_reassigned(Node<VariableDefinition> def) {
@@ -612,7 +618,7 @@ namespace brgen::nast::backend::declarative {
                 auto t = fn.ref(a)->parameters[i].ref(a)->type;
                 auto v = args[i];
                 if (auto [bits, is_signed] = int_width(t); bits && !bare(t).template as_any<EnumType>()) {
-                    v = wrapped(self().as_int(v), bits, is_signed);
+                    v = wrapped(self().as_int(v), compute_width(bits), is_signed);
                 }
                 replaced[fn.ref(a)->parameters[i].id()] = v;
             }
@@ -632,7 +638,7 @@ namespace brgen::nast::backend::declarative {
             }
             if (rt) {
                 if (auto [bits, is_signed] = int_width(rt); bits && v->k != Val::K::none && !bare(rt).template as_any<EnumType>()) {
-                    *v = wrapped(self().as_int(*v), bits, is_signed);
+                    *v = wrapped(self().as_int(*v), compute_width(bits), is_signed);
                 }
             }
             std::string all;

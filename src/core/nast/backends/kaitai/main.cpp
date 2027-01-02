@@ -985,6 +985,7 @@ namespace {
                         return unexpect_loc_error(e, "`~` of this value");
                     }
                     bits = bits ? bits : 64;
+                    v = wrapped(v, bits, false);  // u4 の途中の値は 4 bit を超えている事がある
                     v = operand(v, bits == 64 ? Val::Width::u8 : width_of(0, power(bits) - 1));
                     auto out = Val{std::format("{} ^ 0x{:x}", place(v, prec_atom), bits == 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << bits) - 1), Val::K::int_, prec_arith};
                     out.width = v.width;
@@ -1219,7 +1220,7 @@ namespace {
                 }
             }
             MAYBE(v, arithmetic(op, l, r, bin));
-            return wrapped(v, bits, is_signed);
+            return wrapped(v, compute_width(bits), is_signed);
         }
 
         expected<Val> cast(Node<Expr> e, Node<Arguments> args, Node<Type> to) {
