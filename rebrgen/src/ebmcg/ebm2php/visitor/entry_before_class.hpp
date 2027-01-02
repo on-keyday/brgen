@@ -545,6 +545,7 @@ DEFINE_VISITOR(entry_before) {
     // Errors are thrown: `if IS_ERROR(x)` is never needed
     config.skip_is_error_if_statement = true;
 
+    config.failure_is_exception = true;
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         // ADR 0074: <path>: <what>, which BgnError puts together

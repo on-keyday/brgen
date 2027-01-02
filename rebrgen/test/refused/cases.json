@@ -367,7 +367,6 @@
             "ebm2java",
             "ebm2kotlin",
             "ebm2llvm",
-            "ebm2php",
             "ebm2scala",
             "ebm2swift",
             "ebm2ts",

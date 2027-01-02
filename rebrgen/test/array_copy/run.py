@@ -43,7 +43,7 @@ INPUTS = {
 }
 # failing.bgn: only these languages have functions that can fail (ADR 0057); it also has `a = a`, which swift refuses, and a format with the map of an input, assigned whole
 FAILING = {"Failing": [2, 1, 2, 1, 2, 1, 1, 1], "SelfAssign": [2, 1, 2, 1], "Mapped": [2, 1, 2, 2, 1, 2, 2]}
-FAILING_LANGUAGES = ("go", "python", "c", "lua", "ruby")
+FAILING_LANGUAGES = ("go", "python", "c", "lua", "ruby", "php")
 
 
 def futils_include():
