@@ -7,8 +7,10 @@ config.url = "https://redis.io/docs/latest/develop/reference/protocol-spec/"
 
 fn isDecimal(s :[]u8) -> bool:
     # [<+|->]<digits>, in the range of a signed 64-bit integer.
+    if s.length == 0:
+        return false
     start := u64(0)
-    if s.length > 0 && (s[0] == '-' || s[0] == '+'):
+    if s[0] == '-' || s[0] == '+':
         start = 1
     if start == s.length:
         return false
@@ -49,6 +51,8 @@ fn isLine(s :[]u8) -> bool:
 
 fn parseDecimal(s :[]u8) -> i64:
     # s satisfies isDecimal. The value is built below zero, which has room for the smallest integer.
+    if s.length == 0:
+        return 0
     result := i64(0)
     negative := false
     start := u64(0)

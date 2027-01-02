@@ -131,6 +131,8 @@ format OpusPacketCode3:
     data :[..]u8                     # the frames, and then the padding
 
     fn isValid() -> bool:
+        if frame_count == 0:
+            return false
         rest := u64(data.length)
         if has_padding == 1:
             padding := padding_length.size()

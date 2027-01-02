@@ -51,8 +51,6 @@ std::unordered_map<std::uint64_t, std::string> holder_copies;
 // in_direct_decode, but under the plain names and with owned values), every encoder a `&mut Vec<u8>`,
 // so no function is generic in its reader or writer.
 bool byte_slice_io = false;
-// ebm2rattle: the warnings printed so far (an expression may be written more than once)
-std::set<std::string> panic_warnings;
 // The target of the assignment, of the append or of the call of a function that changes its object, which
 // is written now, and the places it is a part of
 std::set<std::uint64_t> written_places;

@@ -338,7 +338,7 @@ namespace ebmgen {
                     return unexpect_error("{}: the float reads the stream, so its range cannot be checked; read it into a field or a variable first", at);
                 }
                 MAYBE(cond, fits_integer(ctx, source, source_type, to_size, is_signed));
-                ctx.state().add_guard(Guard{.cond = cond, .message = std::string(guard_message::to_integer)});
+                ctx.state().add_guard(Guard{.cond = cond, .message = std::string(guard_message::to_integer), .at = argument});
             }
             body = make_cast(to_type, source_type, source, ebm::CastType::FLOAT_TO_INT);
             return true;
@@ -393,7 +393,7 @@ namespace ebmgen {
             EBM_UNARY_OP(stays_finite, ebm::UnaryOp::logical_not, bool_type, infinite);
             cond = stays_finite;
         }
-        ctx.state().add_guard(Guard{.cond = cond, .message = std::string(guard_message::to_float), .float_value = source});
+        ctx.state().add_guard(Guard{.cond = cond, .message = std::string(guard_message::to_float), .float_value = source, .at = argument});
         return true;
     }
 }  // namespace ebmgen

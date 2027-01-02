@@ -72,6 +72,8 @@ EBM では次の 2 つを足す。
 
 ### 印が付く条件
 
+- 本体に、あるとは示せない要素か field の読み、0 でないと示せない除数、収まると示せない商か float から整数への
+  変換がある (`bool` を返す fn も。2027-01-02 に追加、下の「fn の中の検査」)。
 - 本体に `error(...)` がある (`bool` を返す fn も)。
 - `bool` 以外を返す fn の本体に assert がある。
 - 印の付いた fn を呼ぶ。`bool` を返す fn も含む。`false` に変えると、`!check(x)` で失敗が合格に化けるため。
@@ -100,9 +102,87 @@ OCaml、Ada は operand の評価の順を決めておらず、Rust は読みと
 - field のある `if` / `match` の条件 (field を持つ場所を選ぶのにも、同じ条件を使うため)。field の無い分岐では使える
 - union の getter / setter のように、ebmgen が作る関数の中
 
+cast の fn と、field のある分岐の条件では、先に長さや `available(x)` を調べる形に書けば印が付かない。
+
+### fn の中の検査 (2027-01-02 に追加)
+
+fn の中で、無い要素、無い field を読むか、0 で割れば、その fn は失敗する。それまでは言語で分かれていた
+(C、C++、LLVM は範囲の外を読み、Rattle は abort し、Python と TypeScript は違う値で続く事があった)。
+
+起きない事を ebmgen が示せる所には、検査も印も付けない。見分けられない所は、必ず検査を付ける側に倒す。
+fn の本体だけを、評価される順に見る。見分ける形は次の物。
+
+| 形 | 例 |
+| --- | --- |
+| 長さで終わる loop | `for i := u64(0); i < xs.length; i += 1:`、`for i in xs.length:` |
+| 先に比べた長さ。`if` / `elif` / `else`、`match`、`? :`、`&&`、`\|\|`、assert、途中の return と break | `if xs.length == 0:` `return 0` の後の `xs[0]` |
+| 1 つ前と 1 つ後 | `i > 0 && xs[i - 1] > xs[i]`、`if i + 1 < xs.length:` の中の `xs[i + 1]` |
+| 固定長の配列と、余りか下の bit | `[4]u8` の `xs[i % 4]` |
+| field と同じ条件、全ての値を覆う match、`available(x)` | `if has_mask == 1:` の field を、同じ条件の中で読む |
+| 除数が 0 でない事 | `b != 0 && a / b == 2` |
+
+途中で配列、添字、条件の field に代入すれば、知っていた事は忘れる。fn を呼んだ時も、その fn が変えうる物は忘れる。
+
+**利用者から見て変わる事。** 印の付いた fn は宣言が変わる。次の fn は、`xs` に 3 つ目の要素があると示せない。
+
+```
+fn third(xs :[]u8) -> u8:
+    return xs[2]
+```
+
+| 言語 | 今までの宣言 | 印の付いた後 | 自分の code で呼んでいる時に直す事 |
+| --- | --- | --- | --- |
+| c | `uint8_t third(VECTOR_OF(uint8_t) xs)` | `int third(VECTOR_OF(uint8_t) xs, uint8_t* ebm_result)` | 結果を受ける変数を渡し、戻り値が 0 かを見る |
+| cpp | `std::uint8_t third(const std::vector<std::uint8_t>& xs)` | `Error<> third(const std::vector<std::uint8_t>& xs, std::uint8_t& bgn_result)` | 結果を受ける変数を渡し、戻り値の error を見る |
+| go | `func Third(Xs []uint8) uint8` | `func Third(Xs []uint8) (uint8, error)` | `err` を受ける |
+| hike | `func Third(xs []uint8) uint8` | `func Third(xs []uint8) (uint8, int)` | 2 つ目の値が 0 かを見る |
+| rust、rattle | `pub fn third(xs: &[u8]) -> u8` | `pub fn third(xs: &[u8]) -> Result<u8, Error>` | `?` か `match` |
+| zig | `pub fn third(...) u8` | `pub fn third(...) anyerror!u8` | `try` か `catch` |
+| ada | `function Third (Xs : ...) return Bgn.U8` | `procedure Third (Xs : ...; Result : out Bgn.U8; St : out Bgn.Status)` | 式から文にし、`St` を見る |
+| llvm | `define i8 @third(ptr %xs)` | `define i32 @third(ptr %xs, ptr %bgn_result)` | 結果を受ける場所を渡し、戻り値が 0 かを見る |
+| python、ruby、php、lua、ts、dart、java、csharp、kotlin、scala、elixir、julia、nim、d、ocaml | - | 同じ | 無し。言語の例外 (`IndexError` など) か違う値の代わりに、生成した error (`BgnError` など) が出る |
+| swift、odin | `throws`、`(bgn_value, bgn_err)` | 同じ | 無し |
+| wuffs | - | 添字が示せない source は、前から生成時の error ([[0063-wuffs-proves-an-index]]) | .bgn で先に長さを調べる |
+
+どの fn に付いたかは、生成時に stderr へ出る (`t.bgn:1: note: fn third can fail (index out of range at t.bgn:2)`)。
+宣言を変えたくなければ、先に長さを調べる形に .bgn を書く。
+
+example/ と src/test の今ある .bgn では、印の付く fn は 0 個。そのために 4 つの fn を書き直した。読めるデータは変わらない。
+
+| fn | 書き直した形 | 前後で違う所 (乱数の入力で比べた) |
+| --- | --- | --- |
+| `example/ip.bgn` の `checkSum` | 2 byte ずつの loop と、`i + 1 < data.length` | 無し (20000) |
+| `example/media/opus.bgn` の `isValid` | 先に `frame_count == 0` を false にする | 無し (40000) |
+| `example/net_app/redis_resp.bgn` の `isDecimal` | 先に長さ 0 を false にする | 無し (33014) |
+| 同じ file の `parseDecimal` | 先に長さ 0 を 0 にする | `parseDecimal('')` だけ。前は範囲の外を読んだ。format からは呼ばれない |
+
+**切る option。** `ebmgen --no-function-check` で、この検査と印を無くす (既定は有効)。EBM は検査を入れる前と同じになる。
+検査を付けるはずだった fn には、1 つずつ warning を出す。切ると、次の事は保証されない。
+
+- C、C++、LLVM、Zig (ReleaseFast) は、入力によって範囲の外の memory を読み、0 割りは未定義の動作になる。
+- Rust、Rattle、Go、Swift、Odin、Ada などは、止まるか、言語の例外になる。Rattle は abort する。
+- Python、Ruby、TypeScript、JavaScript、Lua、PHP などは、`-1` 番目の要素、`undefined`、nil で計算を続ける事がある。
+
+option を ebmgen に置いたのは、印で宣言が変わるかを決めるのが ebmgen で、`ebm2*` の側では切れないためである。
+decode と encode の中に直接書いた読みの検査は、この option では切れない。
+
+**確かめ方。**
+
+- `src/test/function_checks.bgn` (名前が `safe_` と `fails_` の fn、53 入力) と `test/function_checks/run.py`
+  (名前と印が合うか。example/ と src/test に新しく印の付く fn が無いか)。
+- `test/function_checks/fuzz.py`: 「安全」とした判定の誤りを探す。入力を変えながら Python で decode し、fn を全部呼んで、
+  生成した error 以外の例外が出れば誤りである。2027-01-02 は 328 source、decode の成功 14804 回で 0 件。
+  検査を切ると、同じ道具が 7 source で 20 件見つける。
+
+**これが意味しない事。**
+
+- 手で組み立てた object で安全、という意味ではない。条件の field と中身が食い違う object
+  (`has_mask` が 1 で mask が無い、`[4]u8` に 3 つの要素) では、印の無い fn も言語の例外や panic になる事がある。
+- 計算の結果が型に収まる、という意味ではない。
+
 ### この仕組みを使う予定の物
 
-ADR 0056 の 0 での除算、rust の、bit field への代入の失敗 (`a01b18690`) も、同じ印で伝える。
+rust の、bit field への代入の失敗 (`a01b18690`) も、同じ印で伝える。
 
 ## 代替案
 

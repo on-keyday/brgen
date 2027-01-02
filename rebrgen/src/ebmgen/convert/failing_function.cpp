@@ -42,7 +42,7 @@ namespace ebmgen {
     }
 
     // for the reason, which goes into the generated code: without the directories
-    static std::string position(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node) {
+    std::string position_of(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node) {
         auto file = ctx.state().get_source_file(node->loc.file);
         if (auto slash = file.find_last_of("/\\"); slash != std::string_view::npos) {
             file = file.substr(slash + 1);
@@ -50,7 +50,15 @@ namespace ebmgen {
         return std::format("{}:{}", file, node->loc.line);
     }
 
-    expected<void> find_failing_functions(ConverterContext& ctx, const std::shared_ptr<ast::Node>& root) {
+    // added to the error about a call that cannot fail, if the reason may be a check of --no-function-check
+    static std::string_view how_to_avoid(std::string_view reason) {
+        if (reason.starts_with("error at") || reason.starts_with("assert at")) {
+            return "";
+        }
+        return "; a function that compares the length, or the divisor with 0, or tests available(...) before it cannot fail (or leave the checks out with --no-function-check)";
+    }
+
+    expected<void> find_failing_functions(ConverterContext& ctx, const std::shared_ptr<ast::Node>& root, const FunctionsWithChecks& with_checks) {
         struct Info {
             std::shared_ptr<ast::Function> fn;
             std::string reason;
@@ -92,14 +100,14 @@ namespace ebmgen {
                             c = ' ';
                         }
                     }
-                    f.reason = std::format("error at {}: {}", position(ctx, node), message);
+                    f.reason = std::format("error at {}: {}", position_of(ctx, node), message);
                 }
                 else if (ast::as<ast::Assert>(node) && !returns_bool && f.reason.empty()) {
-                    f.reason = std::format("assert at {}", position(ctx, node));
+                    f.reason = std::format("assert at {}", position_of(ctx, node));
                 }
                 else if (auto call = ast::as<ast::Call>(node)) {
                     if (auto callee = called_function(call->callee)) {
-                        f.calls.emplace_back(callee, position(ctx, node));
+                        f.calls.emplace_back(callee, position_of(ctx, node));
                     }
                 }
                 expected<void> result;
@@ -111,6 +119,9 @@ namespace ebmgen {
                 return result;
             };
             MAYBE_VOID(ok, walk(f.fn->body));
+            if (auto found = with_checks.find(f.fn); found != with_checks.end() && f.reason.empty()) {
+                f.reason = found->second;
+            }
             if (!f.reason.empty()) {
                 ctx.state().set_failing_function(f.fn.get(), f.reason);
             }
@@ -137,11 +148,43 @@ namespace ebmgen {
                 continue;
             }
             if (f.fn->is_cast) {
-                return unexpect_error("{}: the cast function {} can fail ({}), but a cast has no way to report it", location(ctx, f.fn), f.fn->ident->ident, f.reason);
+                return unexpect_error("{}: the cast function {} can fail ({}), but a cast has no way to report it{}", location(ctx, f.fn), f.fn->ident->ident, f.reason, how_to_avoid(f.reason));
             }
-            futils::wrap::cerr_wrap() << std::format("{}: note: fn {} can fail ({}); a caller of it fails too\n", location(ctx, f.fn), f.fn->ident->ident, f.reason);
         }
         return {};
+    }
+
+    void report_failing_functions(ConverterContext& ctx, const std::shared_ptr<ast::Node>& root) {
+        std::set<const ast::Node*> seen;
+        std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& node) {
+            if (!node || !seen.insert(node.get()).second) {
+                return;
+            }
+            auto fn = ast::as<ast::Function>(node);
+            if (auto reason = fn ? ctx.state().get_fail_reason(fn) : nullptr) {
+                futils::wrap::cerr_wrap() << std::format("{}: note: fn {} can fail ({}); a caller of it fails too\n", location(ctx, node), fn->ident->ident, *reason);
+            }
+            ast::traverse(node, walk);
+        };
+        walk(root);
+    }
+
+    void report_unchecked_functions(ConverterContext& ctx, const std::shared_ptr<ast::Node>& root) {
+        std::set<const ast::Node*> seen;
+        const auto& unchecked = ctx.state().get_functions_with_checks();
+        std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& node) {
+            if (!node || !seen.insert(node.get()).second) {
+                return;
+            }
+            if (ast::as<ast::Function>(node)) {
+                auto fn = ast::cast_to<ast::Function>(node);
+                if (auto found = unchecked.find(fn); found != unchecked.end()) {
+                    futils::wrap::cerr_wrap() << std::format("{}: warning: fn {} is not checked (--no-function-check): {}\n", location(ctx, node), fn->ident->ident, found->second);
+                }
+            }
+            ast::traverse(node, walk);
+        };
+        walk(root);
     }
 
     // the first call of a function that can fail in `node`, or nullptr
@@ -177,8 +220,8 @@ namespace ebmgen {
             return {};
         }
         auto fn = called_function(call->callee);
-        return unexpect_error("{}: fn {} can fail ({}), and cannot be called in the condition of a branch that has fields: the accessors of the fields evaluate the condition too, and cannot report the failure",
-                              location(ctx, call), fn->ident->ident, *ctx.state().get_fail_reason(fn.get()));
+        return unexpect_error("{}: fn {} can fail ({}), and cannot be called in the condition of a branch that has fields: the accessors of the fields evaluate the condition too, and cannot report the failure{}",
+                              location(ctx, call), fn->ident->ident, *ctx.state().get_fail_reason(fn.get()), how_to_avoid(*ctx.state().get_fail_reason(fn.get())));
     }
 
     // The place where a call of `fn` is converted has no statement in front of which it could go
@@ -186,8 +229,8 @@ namespace ebmgen {
         if (ctx.state().can_hoist()) {
             return {};
         }
-        return unexpect_error("{}: fn {} can fail ({}), and cannot be called here: only a call that is evaluated by a statement of a format or a function can report the failure",
-                              location(ctx, node), fn->ident->ident, *ctx.state().get_fail_reason(fn.get()));
+        return unexpect_error("{}: fn {} can fail ({}), and cannot be called here: only a call that is evaluated by a statement of a format or a function can report the failure{}",
+                              location(ctx, node), fn->ident->ident, *ctx.state().get_fail_reason(fn.get()), how_to_avoid(*ctx.state().get_fail_reason(fn.get())));
     }
 
     expected<ebm::StatementRef> make_fallible_call(ConverterContext& ctx, ebm::ExpressionRef target, ebm::ExpressionRef call) {

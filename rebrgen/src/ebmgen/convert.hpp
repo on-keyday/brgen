@@ -12,6 +12,7 @@ namespace ebmgen {
         bool verify_uniqueness = false;  // verify uniqueness of identifiers
         bool very_slow_bit_ops = false;  // derive bit-stream (very slow bit ops) encode/decode variants (ADR 0046)
         bool encode_without_checks = false;  // a second encode that writes values that a decode refuses (ADR 0087)
+        bool function_checks = true;  // a function that reads outside of an array, or divides by 0, can fail (ADR 0057)
         std::function<void(const char*)> timer_cb;
     };
 

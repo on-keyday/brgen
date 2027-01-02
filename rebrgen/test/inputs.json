@@ -13852,6 +13852,14 @@
         "hex": true
     },
     {
+        "name": "redis_resp_wrong_length_empty",
+        "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_wrong_length_empty.dat",
+        "format_name": "RespValue",
+        "source": "$WORK_DIR/../example/net_app/redis_resp.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "redis_resp_wrong_bulk_end",
         "binary": "$WORK_DIR/test/binary_data/redis_resp/redis_resp_wrong_bulk_end.dat",
         "format_name": "RespValue",
@@ -14438,6 +14446,14 @@
     {
         "name": "opus_wrong_vbr",
         "binary": "$WORK_DIR/test/binary_data/opus/opus_wrong_vbr.dat",
+        "format_name": "OpusPacket",
+        "source": "$WORK_DIR/../example/media/opus.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "opus_wrong_frame_count",
+        "binary": "$WORK_DIR/test/binary_data/opus/opus_wrong_frame_count.dat",
         "format_name": "OpusPacket",
         "source": "$WORK_DIR/../example/media/opus.bgn",
         "failure_case": true,
@@ -19558,6 +19574,430 @@
         "binary": "$WORK_DIR/test/binary_data/union_length/total.dat",
         "format_name": "UnionLength",
         "source": "$WORK_DIR/src/test/union_length.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_empty",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/empty.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_safe",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/safe.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_third",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/third.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_third_short",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/third_short.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_branches",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/branches.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_branches_outside",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/branches_outside.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_at",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/at.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_at_outside",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/at_outside.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_changed",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/changed.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_changed_outside",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/changed_outside.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_in_branch",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/in_branch.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_in_branch_outside",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/in_branch_outside.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_second_turn",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/second_turn.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_second_turn_outside",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/second_turn_outside.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_or",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/or.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_or_outside",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/or_outside.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_signed",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/signed.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_signed_negative",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/signed_negative.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_other_array",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/other_array.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_other_array_short",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/other_array_short.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_one_more",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/one_more.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_bool",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/bool.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_bool_outside",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/bool_outside.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_scan",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/scan.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_scan_outside",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/scan_outside.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_by_call",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/by_call.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_by_call_not_called",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/by_call_not_called.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_by_call_outside",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/by_call_outside.dat",
+        "format_name": "Elements",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_fixed",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/fixed.dat",
+        "format_name": "Fixed",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_size_u16",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/size_u16.dat",
+        "format_name": "Members",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_size_u32",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/size_u32.dat",
+        "format_name": "Members",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_size_part",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/size_part.dat",
+        "format_name": "Members",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_size_part_short",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/size_part_short.dat",
+        "format_name": "Members",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_low",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/low.dat",
+        "format_name": "Members",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_low_absent",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/low_absent.dat",
+        "format_name": "Members",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_big",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/big.dat",
+        "format_name": "Members",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_big_absent",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/big_absent.dat",
+        "format_name": "Members",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_part",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/part.dat",
+        "format_name": "Members",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_part_absent",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/part_absent.dat",
+        "format_name": "Members",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_div_by_zero_checked",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/div_by_zero_checked.dat",
+        "format_name": "Division",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_div_checked",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/div_checked.dat",
+        "format_name": "Division",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_div_and",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/div_and.dat",
+        "format_name": "Division",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_div_and_zero",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/div_and_zero.dat",
+        "format_name": "Division",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_div_signed",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/div_signed.dat",
+        "format_name": "Division",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_div_signed_two",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/div_signed_two.dat",
+        "format_name": "Division",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_div",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/div.dat",
+        "format_name": "Division",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_div_zero",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/div_zero.dat",
+        "format_name": "Division",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_mod",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/mod.dat",
+        "format_name": "Division",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_mod_zero",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/mod_zero.dat",
+        "format_name": "Division",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_quotient",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/quotient.dat",
+        "format_name": "Division",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_quotient_outside",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/quotient_outside.dat",
+        "format_name": "Division",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "function_checks_to_integer",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/to_integer.dat",
+        "format_name": "Division",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "function_checks_to_integer_outside",
+        "binary": "$WORK_DIR/test/binary_data/function_checks/to_integer_outside.dat",
+        "format_name": "Division",
+        "source": "$WORK_DIR/src/test/function_checks.bgn",
         "failure_case": true,
         "hex": true
     }

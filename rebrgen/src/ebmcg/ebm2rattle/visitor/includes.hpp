@@ -89,8 +89,7 @@ namespace ebm2rattle {
                         failed = "return None";
                         break;
                     case ebm2rust::FunctionFailure::none:
-                        ebm2rust::warn_panic(ctx, std::format("{} {} {}", left, to_string(ctx.bop), right), "the divisor is 0");
-                        return quotient;
+                        return quotient;  // ebmgen has seen that the divisor is not 0 (ADR 0057)
                 }
                 return std::format("(if {} == 0 {{ {} }} else {{ {} }})", right, failed, quotient);
             }
@@ -105,10 +104,12 @@ namespace ebm2rattle {
     // arm of a union that this function writes.
     inline bool is_written_place(auto&& ctx, ebm::ExpressionRef ref) {
         const auto& config = ctx.config();
+        // the places hold every part of the target, and an expression is shared: the `self` of the target is
+        // the one of what is read too, so only the place itself is looked for
+        if (config.written_places.contains(get_id(ref))) {
+            return true;
+        }
         for (;;) {
-            if (config.written_places.contains(get_id(ref))) {
-                return true;
-            }
             auto expr = ctx.get(ref);
             if (!expr) {
                 return false;
@@ -144,13 +145,15 @@ namespace ebm2rattle {
             return plain;
         }
         const auto failure = ebm2rust::failure_of_function(ctx);
-        if (failure == ebm2rust::FunctionFailure::none) {
-            ebm2rust::warn_panic(ctx, plain, "there is no such element");
+        if (failure == ebm2rust::FunctionFailure::none) {  // ebmgen has seen that the element is there (ADR 0057)
             return plain;
         }
         const std::string_view leave = failure == ebm2rust::FunctionFailure::result ? "?" : ".ok()?";
         // the length of a place that is written cannot be read while it is borrowed
         if (!length && is_written_place(ctx, ctx.item_id)) {
+            if (index.contains('(')) {  // it may read the place, as in xs[xs.length - 1]
+                return std::format("(*{{ let at = {} as usize; {}.get_mut(at) }}.ok_or(Error::IndexOutOfRange){})", index, base, leave);
+            }
             return std::format("(*{}.get_mut({} as usize).ok_or(Error::IndexOutOfRange){})", base, index, leave);
         }
         return std::format("{}[brgen_index({} as usize, {}){}]", base, index, length ? std::format("{}", length->value()) : base + ".len()", leave);

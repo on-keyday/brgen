@@ -301,10 +301,20 @@ namespace ebmgen {
         // They are apart because the statement may go into a branch. See ADR 0057.
         ebm::StatementRef declaration;
         ebm::StatementRef statement;
+        // where it is in the source, if none of the nodes above is there
+        std::shared_ptr<ast::Node> at;
 
         bool is_hoisted() const {
             return !is_nil(declaration) || !is_nil(statement);
         }
+    };
+
+    // What is checked in the body of a function, see find_known_conditions
+    enum class FunctionCheck {
+        member,
+        index,
+        divisor,
+        quotient,
     };
 
     struct GuardScope {
@@ -360,6 +370,14 @@ namespace ebmgen {
         // functions whose call can fail, with the reason
         std::unordered_map<const ast::Function*, std::string> failing_functions;
         bool current_function_can_fail = false;
+        // the function that is converted under an id
+        std::unordered_map<std::uint64_t, std::shared_ptr<ast::Function>> functions_by_id;
+        // whether the conditions around a node make its check unnecessary
+        std::map<std::pair<const ast::Node*, FunctionCheck>, bool> safe_in_function;
+        bool check_functions = true;
+        // functions that have a check, and are not marked yet, with the reason; without check_functions,
+        // the functions that would need one
+        std::map<std::shared_ptr<ast::Function>, std::string> functions_with_checks;
         // functions whose call changes something that the caller can see
         std::unordered_set<const ast::Function*> changing_functions;
         std::unordered_set<const ast::Node*> function_parameters;
@@ -970,6 +988,43 @@ namespace ebmgen {
             return found == failing_functions.end() ? nullptr : &found->second;
         }
 
+        void set_function_of_id(ebm::StatementRef id, const std::shared_ptr<ast::Function>& fn) {
+            functions_by_id[get_id(id)] = fn;
+        }
+
+        // the function of the .bgn whose body is converted; nullptr in an encode, a decode or an accessor
+        std::shared_ptr<ast::Function> get_current_function() const {
+            auto found = functions_by_id.find(get_id(current_function_id));
+            return current_generate_type == GenerateType::Normal && found != functions_by_id.end() ? found->second : nullptr;
+        }
+
+        // A node that is found twice is safe if it is in both places
+        void set_safe_in_function(const ast::Node* node, FunctionCheck check, bool safe) {
+            auto [found, added] = safe_in_function.try_emplace({node, check}, safe);
+            found->second = found->second && safe;
+        }
+
+        bool is_safe_in_function(const ast::Node* node, FunctionCheck check) const {
+            auto found = safe_in_function.find({node, check});
+            return current_generate_type == GenerateType::Normal && found != safe_in_function.end() && found->second;
+        }
+
+        void set_check_functions(bool value) {
+            check_functions = value;
+        }
+
+        bool is_check_functions() const {
+            return check_functions;
+        }
+
+        void add_function_with_check(const std::shared_ptr<ast::Function>& fn, std::string reason) {
+            functions_with_checks.try_emplace(fn, std::move(reason));
+        }
+
+        const auto& get_functions_with_checks() const {
+            return functions_with_checks;
+        }
+
         [[nodiscard]] auto set_current_function_can_fail(bool value) {
             auto old = current_function_can_fail;
             current_function_can_fail = value;
@@ -1329,8 +1384,18 @@ namespace ebmgen {
 
     // the function that `callee` of a call names, or nullptr
     std::shared_ptr<ast::Function> called_function(const std::shared_ptr<ast::Expr>& callee);
-    // marks the functions that can fail and names them on stderr
-    expected<void> find_failing_functions(ConverterContext& ctx, const std::shared_ptr<ast::Node>& root);
+    // The functions whose body has a check (ADR 0057), with the reason
+    using FunctionsWithChecks = std::map<std::shared_ptr<ast::Function>, std::string>;
+    // marks the functions that can fail
+    expected<void> find_failing_functions(ConverterContext& ctx, const std::shared_ptr<ast::Node>& root, const FunctionsWithChecks& with_checks);
+    // names them on stderr
+    void report_failing_functions(ConverterContext& ctx, const std::shared_ptr<ast::Node>& root);
+    // with --no-function-check: a warning for each function that reads what may not be there
+    void report_unchecked_functions(ConverterContext& ctx, const std::shared_ptr<ast::Node>& root);
+    // file:line, for the reason of a failure: without the directories
+    std::string position_of(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node);
+    // convert/known_condition.cpp: notes the places in functions that need no check
+    void find_known_conditions(ConverterContext& ctx, const std::shared_ptr<ast::Node>& root);
     bool has_failing_call(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node);
     // The condition of a branch that has fields: the accessors of the fields evaluate it too, and
     // have no way to report a failure

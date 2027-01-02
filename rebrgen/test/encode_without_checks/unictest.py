@@ -8,6 +8,8 @@ Usage (from rebrgen/, after the tools are built into tool/):
 
     python test/encode_without_checks/unictest.py -l go,cpp,ts:typescript-bigint,... [-j 2] [--every N] [--output DIR]
 
+With --ebmgen-option and --sources, test/function_checks runs --no-function-check this way.
+
 A language has its first option set, or the one after the `:`.
 """
 
@@ -28,14 +30,21 @@ def main() -> int:
     parser.add_argument("-j", "--jobs", type=int, default=2)
     parser.add_argument("--every", type=int, default=1, help="only each N-th .bgn")
     parser.add_argument("--output", type=pl.Path, help="a directory for the results (<language>.json, <language>.log)")
+    parser.add_argument("--ebmgen-option", default="--encode-without-checks", help="another option of ebmgen to test in the same way")
+    parser.add_argument("--sources", help="only these .bgn (names without .bgn), and all of their inputs that decode accepts")
     args = parser.parse_args()
 
     config = json.loads((WORK_DIR / "test" / "unictest.json").read_text(encoding="utf-8"))
-    first = {}
+    first, accepted = {}, []
+    sources = args.sources.split(",") if args.sources else []
     for entry in config["inputs"]:
         for item in json.loads(pl.Path(entry["file"].replace("$WORK_DIR", str(WORK_DIR))).read_text(encoding="utf-8")):
             first.setdefault(item["source"], item)
+            if pl.PurePosixPath(item["source"]).stem in sources and not item["failure_case"]:
+                accepted.append(item)
     inputs = [first[source] for source in sorted(first)][:: args.every]
+    if sources:
+        inputs = accepted
 
     failed = []
     with tempfile.TemporaryDirectory(prefix="encode_without_checks_") as tmp:
@@ -46,7 +55,7 @@ def main() -> int:
             option_sets = runner.get("option_sets") or [{"name": "default", "setup_options": [], "run_options": []}]
             runner["option_sets"] = [s for s in option_sets if s["name"] == wanted] if wanted else option_sets[:1]
             for option_set in runner["option_sets"]:
-                option_set["setup_options"] = [*option_set.get("setup_options", []), "ebmgen:--encode-without-checks"]
+                option_set["setup_options"] = [*option_set.get("setup_options", []), f"ebmgen:{args.ebmgen_option}"]
             runner_file, config_file = pl.Path(tmp) / f"{language}.runner.json", pl.Path(tmp) / f"{language}.config.json"
             runner_file.write_text(json.dumps(runner), encoding="utf-8")
             config_file.write_text(json.dumps({**config, "runners": [{"file": runner_file.as_posix()}], "inputs": inputs}), encoding="utf-8")
@@ -79,7 +88,7 @@ def main() -> int:
 
 
 def refuses(language: str, source: str, option_set: str | None, tmp: pl.Path) -> bool:
-    """does the generator refuse the .bgn without --encode-without-checks"""
+    """does the generator refuse the .bgn without the option that is tested"""
     ebm = tmp / "refused.ebm"
     runner = json.loads((WORK_DIR / "src" / "ebmcg" / f"ebm2{language}" / "unictest_runner.json").read_text(encoding="utf-8"))
     options = next((s.get("setup_options", []) for s in runner.get("option_sets", []) if s["name"] == option_set), [])

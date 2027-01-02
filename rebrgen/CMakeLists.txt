@@ -144,6 +144,7 @@ add_library(ebmgen_lib STATIC
     "src/ebmgen/convert/peek.cpp"
     "src/ebmgen/convert/union_property.cpp"
     "src/ebmgen/convert/failing_function.cpp"
+    "src/ebmgen/convert/known_condition.cpp"
     "src/ebmgen/convert/evaluation_order.cpp"
     "src/ebmgen/transform/transform.cpp"
     "src/ebmgen/transform/control_flow_graph.cpp"

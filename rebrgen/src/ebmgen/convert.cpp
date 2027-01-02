@@ -5,6 +5,7 @@
 #include <format>
 #include <functional>
 #include <map>
+#include <memory>
 #include <number/char_range.h>
 #include <set>
 #include <string>
@@ -252,13 +253,37 @@ namespace ebmgen {
     }
 
     expected<Output> convert_ast_to_ebm(std::shared_ptr<brgen::ast::Node>& ast_root, std::vector<std::string>&& file_names, ebm::ExtendedBinaryModule& ebm, Option opt) {
-        ConverterContext converter;
-        converter.state().set_source_files(file_names);
-        name_local_variables(converter, ast_root);
-        separate_module_names(converter, ast_root);
-        MAYBE_VOID(marked, find_failing_functions(converter, ast_root));
-        find_changing_functions(converter, ast_root);
-        MAYBE(s, converter.convert_statement(ast_root));
+        // A function with a check can fail, and so can what calls it. Where the checks are is only known
+        // after the conversion, so it is done again until no more functions are marked.
+        // Without those checks, a first conversion only finds the functions to warn about.
+        FunctionsWithChecks with_checks;
+        bool only_warn = !opt.function_checks;
+        std::unique_ptr<ConverterContext> converted;
+        for (;;) {
+            converted = std::make_unique<ConverterContext>();
+            auto& converter = *converted;
+            converter.state().set_source_files(file_names);
+            converter.state().set_check_functions(opt.function_checks);
+            name_local_variables(converter, ast_root);
+            separate_module_names(converter, ast_root);
+            MAYBE_VOID(marked, find_failing_functions(converter, ast_root, with_checks));
+            find_changing_functions(converter, ast_root);
+            if (opt.function_checks || only_warn) {
+                find_known_conditions(converter, ast_root);
+            }
+            MAYBE(s, converter.convert_statement(ast_root));
+            if (only_warn) {
+                report_unchecked_functions(converter, ast_root);
+                only_warn = false;
+                continue;
+            }
+            if (!opt.function_checks || converter.state().get_functions_with_checks().empty()) {
+                break;
+            }
+            with_checks.insert(converter.state().get_functions_with_checks().begin(), converter.state().get_functions_with_checks().end());
+        }
+        auto& converter = *converted;
+        report_failing_functions(converter, ast_root);
         warn_unconditional_recursion(converter, ast_root);
         if (opt.timer_cb) {
             opt.timer_cb("convert");

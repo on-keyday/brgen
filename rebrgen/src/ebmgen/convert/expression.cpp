@@ -695,6 +695,9 @@ namespace ebmgen {
 
     // a member of a union is read: the data must have it
     expected<void> add_union_guard(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& node) {
+        if (ctx.state().is_safe_in_function(node.get(), FunctionCheck::member)) {
+            return {};
+        }
         auto available = std::make_shared<ast::Available>();
         available->loc = node->loc;
         available->target = node;
@@ -779,7 +782,7 @@ namespace ebmgen {
 
     expected<void> add_index_guard(ConverterContext& ctx, const std::shared_ptr<ast::Index>& node, ebm::ExpressionRef base_ref, ebm::ExpressionRef index_ref) {
         auto array = ast::as<ast::ArrayType>(node->expr->expr_type);
-        if (!array) {
+        if (!array || ctx.state().is_safe_in_function(node.get(), FunctionCheck::index)) {
             return {};
         }
         if (auto lit = ast::as<ast::IntLiteral>(strip_paren(node->index)); lit && array->length_value) {
@@ -853,7 +856,7 @@ namespace ebmgen {
             }
             return {};
         }
-        if (!ctx.state().can_add_guard()) {
+        if (!ctx.state().can_add_guard() || ctx.state().is_safe_in_function(divisor.get(), FunctionCheck::divisor)) {
             return {};
         }
         if (may_read_stream(divisor)) {
@@ -871,7 +874,7 @@ namespace ebmgen {
     expected<void> add_quotient_guard(ConverterContext& ctx, const std::shared_ptr<ast::Binary>& node,
                                       ebm::ExpressionRef left_ref, ebm::ExpressionRef right_ref,
                                       ebm::ExpressionRef left, ebm::ExpressionRef right) {
-        if (!ctx.state().can_add_guard()) {
+        if (!ctx.state().can_add_guard() || ctx.state().is_safe_in_function(node.get(), FunctionCheck::quotient)) {
             return {};
         }
         MAYBE(left_expr, ctx.repository().get_expression(left));
@@ -917,7 +920,7 @@ namespace ebmgen {
             EBM_BINARY_OP(either, ebm::BinaryOp::logical_or, bool_type, cond, other_divisor);
             cond = either;
         }
-        ctx.state().add_guard(Guard{.cond = cond, .message = std::string(guard_message::quotient)});
+        ctx.state().add_guard(Guard{.cond = cond, .message = std::string(guard_message::quotient), .at = node});
         return {};
     }
 

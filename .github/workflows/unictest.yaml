@@ -241,6 +241,12 @@ jobs:
             deps: ebm2python ebm2go ebm2cpp ebm2ts
             tests: |
               encode_without_checks/unictest.py -l python,go,cpp,ts:typescript-bigint -j 4
+          # which functions can fail, and the code without that check
+          - name: function_checks
+            deps: ebm2python ebm2c ebm2cpp ebm2go ebm2ts
+            tests: |
+              function_checks/run.py
+              encode_without_checks/unictest.py -l python,c,cpp,go,ts -j 4 --ebmgen-option=--no-function-check --sources function_checks,index_checks,opus,websocket,redis_resp,ip
           - name: subrange_offset-1
             deps: ebm2python ebm2go ebm2ts ebm2rust ebm2zig ebm2llvm ebm2dart ebm2elixir ebm2php ebm2lua ebm2ruby
             tests: |

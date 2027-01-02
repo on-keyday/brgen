@@ -94,8 +94,9 @@ namespace ebmgen {
 
     std::shared_ptr<ast::Expr> loop_index_range_base(const std::shared_ptr<ast::Expr>& range, const std::shared_ptr<ast::Node>& body);
 
-    // `if !(cond) { error }` for each guard, in the order of evaluation. Only decode and encode
-    // can report an error; elsewhere (the body of a function) the guards are dropped.
+    // `if !(cond) { error }` for each guard, in the order of evaluation. Decode, encode
+    // and a function that can fail report an error. A function that is not marked yet is noted; elsewhere
+    // (an accessor, or with --no-function-check) the guards are dropped.
     // What was moved out of the expression is always kept.
     static ebm::StatementRef field_named_by_check(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& cond);
 
@@ -111,8 +112,27 @@ namespace ebmgen {
                 }
                 continue;
             }
+            // the field the guard is about names the error (ADR 0074)
+            auto about = g.available_target ? g.available_target : g.index_base ? g.index_base
+                                                                                : g.divisor;
             if (ctx.state().get_current_generate_type() == GenerateType::Normal) {
-                continue;
+                auto fn = ctx.state().get_current_function();
+                if (!fn) {
+                    continue;
+                }
+                if (!ctx.state().is_current_function_can_fail() || !ctx.state().is_check_functions()) {
+                    // it is marked, and everything is converted again (convert_ast_to_ebm); without the
+                    // checks of functions it is only reported
+                    std::shared_ptr<ast::Node> at = fn;
+                    if (g.at) {
+                        at = g.at;
+                    }
+                    else if (about) {
+                        at = about;
+                    }
+                    ctx.state().add_function_with_check(fn, std::format("{} at {}", g.message, position_of(ctx, at)));
+                    continue;
+                }
             }
             EBM_UNARY_OP(fails, ebm::UnaryOp::logical_not, bool_type, g.cond);
             MAYBE(cond, ctx.repository().get_expression(g.cond));
@@ -120,9 +140,6 @@ namespace ebmgen {
                 fails = *cond.body.operand();
             }
             EBMA_ADD_STRING(message, g.message);
-            // the field the guard is about names the error (ADR 0074)
-            auto about = g.available_target ? g.available_target : g.index_base ? g.index_base
-                                                                                : g.divisor;
             EBM_ERROR_REPORT(report, message, {}, ctx.state().failed_check_kind(), field_named_by_check(ctx, about));
             // in a block: ebm2c takes the body of an `if` as a scope of its own
             ebm::Block report_block;
@@ -2103,6 +2120,9 @@ namespace ebmgen {
         const auto _func = ctx.state().set_current_function_id(func_id, func_decl.return_type);
         const auto _mut = ctx.state().enter_function_has_modified_self();
         const auto _mut_decls = ctx.state().enter_mutated_decls();
+        if (typ == GenerateType::Normal) {
+            ctx.state().set_function_of_id(func_id, node);
+        }
         const auto* fail_reason = typ == GenerateType::Normal ? ctx.state().get_fail_reason(node.get()) : nullptr;
         const auto _can_fail = ctx.state().set_current_function_can_fail(fail_reason != nullptr);
         if (fail_reason) {

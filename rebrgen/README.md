@@ -53,6 +53,11 @@ Built executables go to `tool/`.
 # for tests (docs/decisions/0087-encode-without-checks.md). It may not end for a value that a check refuses,
 # where that check is what makes a loop of the .bgn end
 ./tool/ebmgen -i format.bgn -o format.ebm --encode-without-checks
+
+# a fn of the .bgn that may read an element or a field that is not there, or divide by 0, returns an error, which
+# changes its declaration in C, C++, Go, Rust and others (a note on stderr names it). This leaves the check out; then
+# C, C++ and LLVM read outside of the array (docs/decisions/0057-the-failure-of-a-function-goes-to-its-caller.md)
+./tool/ebmgen -i format.bgn -o format.ebm --no-function-check
 ```
 
 You can write `.bgn` files with the [Web Playground](https://on-keyday.github.io/brgen/).

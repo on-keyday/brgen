@@ -61,10 +61,10 @@ enum ProtocolNumber:
 
 fn checkSum(data :[]u8) -> u16:
     sum := u32(0)
-    for i in data.length / 2:
-        sum += u32(data[i*2]) << 8 | u32(data[i*2+1])
-    if data.length % 2 == 1:
-        sum += u32(data[data.length-1]) << 8
+    for i := u64(0); i < data.length; i += 2:
+        sum += u32(data[i]) << 8
+        if i + 1 < data.length:      # the last byte of an odd length is the upper half of a word
+            sum += u32(data[i + 1])
     for sum > 0xffff:
         sum = (sum & 0xffff) + (sum >> 16)
     return u16(!sum)
