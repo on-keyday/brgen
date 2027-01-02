@@ -220,6 +220,23 @@ jobs:
             tests: |
               cross_language/run.py
               cross_language/run.py -l go,nim --reuse -f recursive_function|generics_recursive|recursive_member
+          - name: encode_without_checks-1
+            deps: ebm2c ebm2cpp ebm2rust ebm2rattle ebm2zig ebm2llvm ebm2go ebm2hike ebm2ada
+            tests: |
+              encode_without_checks/run.py -l c,cpp,rust,rattle,zig,llvm,go,hike,ada
+          - name: encode_without_checks-2
+            deps: ebm2python ebm2ruby ebm2ts ebm2java ebm2csharp ebm2scala ebm2kotlin ebm2lua ebm2php ebm2dart
+            tests: |
+              encode_without_checks/run.py -l python,ruby,ts,java,csharp,scala,kotlin,lua,php,dart
+          - name: encode_without_checks-3
+            deps: ebm2swift ebm2elixir ebm2julia ebm2nim ebm2d ebm2ocaml ebm2odin
+            tests: |
+              encode_without_checks/run.py -l swift,elixir,julia,nim,d,ocaml,odin
+          # one input of each .bgn: does the code with the second encode compile
+          - name: encode_without_checks-unictest
+            deps: ebm2python ebm2go ebm2cpp ebm2ts
+            tests: |
+              encode_without_checks/unictest.py -l python,go,cpp,ts:typescript-bigint -j 4
           - name: subrange_offset-1
             deps: ebm2python ebm2go ebm2ts ebm2rust ebm2zig ebm2llvm ebm2dart ebm2elixir ebm2php ebm2lua ebm2ruby
             tests: |
