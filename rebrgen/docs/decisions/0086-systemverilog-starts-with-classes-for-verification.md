@@ -57,7 +57,7 @@ Verilator の注意 (確かめた): tagged union は `Unsupported`。`$fread` �
 | 共通の型が無い値の union | 型ごとの箱の class `bgn_box_<型>` (`BgnAny` の子、field `v`) に入れ、field は `BgnAny`。入れる時は `bgn_box_<型>_of(x)`、読む時は `bgn_as_bgn_box_<型>(u).v` |
 | property | getter `get_<name>()` を呼ぶ。SV の整数は `null` を持てないので、getter は pointer ではなく値を返し、property が無い時はその型の既定値 (class なら `null`)。IS_PRESENT は選ぶ側の field で調べる。値の getter には「無い」が無い: 無い事を知るには union の field が `null` か、どの腕か (`bgn_as_<Member>(u) != null`、ADR 0089 の HOLDS_ALTERNATIVE と同じ式) を見る |
 | subrange | `BgnReader` に `bounded` (その先を入力が足しても変わらない範囲。終わりは short input でなく invalid) と `base` (入力の始めからの位置) を持たせ、`take(n)` と `sub(offset, n)` で範囲の reader を作る。出力は新しい `BgnWriter` に書き、長さを調べて外の writer に足す |
-| 浮動小数 | f32 は `shortreal`、f64 は `real`、bit は `$bitstoshortreal` などで写す。f16 はまだ無い |
+| 浮動小数 | f32 も f64 も `real`。Verilator 5.054 は `shortreal` を `real` として持ち、`$bitstoshortreal` は 32 bit を `real` の bit として読む (`3f800000` が 0.0、-0.0 == 0.0 が偽、NaN == NaN が真) ので、f32 の bit は runtime の `bgn_f32_to_real` / `bgn_real_to_f32` (最も近い値、同じ距離は偶数) で写す。f32 の計算の途中は丸めない。f16 はまだ無い |
 | 自分を含む format | class の handle (無い事は `null`) |
 | 入力、出力 | `BgnReader` (`data[$]` と `pos`) と `BgnWriter` (`data[$]`) の handle。`function BgnError decode(BgnReader r)`、`function BgnError encode(BgnWriter w)` |
 

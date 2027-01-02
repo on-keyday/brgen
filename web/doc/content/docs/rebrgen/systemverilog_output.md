@@ -14,14 +14,14 @@ Verilator 5.054 (`verilator --binary`) で確かめている。`--binary` は Ve
 ```sh
 ebmgen -i frame.bgn -o frame.ebm
 ebm2systemverilog -i frame.ebm --package-name=frame > frame.sv
-verilator --binary -Wno-WIDTH -Wno-UNSIGNED -Wno-CMPCONST -Wno-SHORTREAL --top-module main frame.sv main.sv
+verilator --binary -Wno-WIDTH -Wno-UNSIGNED -Wno-CMPCONST --top-module main frame.sv main.sv
 ```
 
 1 つの .bgn が 1 つの `package` になる。名前は `--package-name=NAME`、無い時は .bgn の名前。import する .bgn も同じ package に入る。
 失敗の型 `BgnError`、入力と出力の `BgnReader` / `BgnWriter` などの runtime も package の中にある。
 利用者は `frame::Message` と書くか、`import frame::*;` する。
 
-Verilator の warning のうち、上の 4 つ (幅、符号無しの比較、定数の比較、shortreal) は生成した code に出るので外す。他は出ない。
+Verilator の warning のうち、上の 3 つ (幅、符号無しの比較、定数の比較) は生成した code に出るので外す。
 
 名前は次のように変わる。
 
@@ -91,7 +91,7 @@ endmodule
 |---|---|
 | 符号無し整数 | `bgn_u<n>` = `bit [n-1:0]` (u24 は 24 bit のまま)。2 値なので x と z は無い |
 | 符号付き整数 | `bgn_i<n>` = `bit signed [n-1:0]` |
-| 浮動小数点 | f32 は `shortreal`、f64 は `real`。f16 はまだ無い (生成の誤り) |
+| 浮動小数点 | f32 も f64 も `real` (Verilator の `shortreal` は値を正しく持たない)。f32 は読み書きの時に binary32 との間で写す。計算の途中は f32 に丸めない。f16 はまだ無い (生成の誤り) |
 | 固定長の配列 | unpacked の配列 `T x[N]` (代入で写る) |
 | 可変長の配列 | queue `T x[$]` (代入で写る) |
 | enum | `typedef enum` の型。名前の無い値も持てる (`Kind'(9)`。`name()` は空) |

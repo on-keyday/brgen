@@ -123,10 +123,12 @@ DEFINE_VISITOR(entry_before) {
 
     config.make_int_type = [&ctx](size_t bits) -> expected<Result> { return Result(sv_int_type(ctx, bits, true)); };
     config.make_uint_type = [&ctx](size_t bits) -> expected<Result> { return Result(sv_int_type(ctx, bits, false)); };
-    // floats of IEEE 754: shortreal and real
+    // floats of IEEE 754: both in a real (Verilator 5.054 holds a shortreal as a real, and its
+    // $bitstoshortreal reads the bits as those of a real): bgn_f32_to_real and bgn_real_to_f32
+    // convert the bits of 32
     config.make_float_type = [](size_t bits) -> expected<Result> {
         if (bits == 32) {
-            return Result("shortreal");
+            return Result("real");
         }
         if (bits == 64) {
             return Result("real");
@@ -271,14 +273,14 @@ DEFINE_VISITOR(entry_before) {
         if (ctx.type_cast_desc.cast_kind == ebm::CastType::INT_TO_FLOAT_BIT) {
             MAYBE(size, to.body.size());
             if (size.value() == 32) {
-                return CODE("$bitstoshortreal(32'(", source.to_writer(), "))");
+                return CODE("bgn_f32_to_real(32'(", source.to_writer(), "))");
             }
             return CODE("$bitstoreal(64'(", source.to_writer(), "))");
         }
         if (ctx.type_cast_desc.cast_kind == ebm::CastType::FLOAT_TO_INT_BIT) {
             MAYBE(type, ctx.visit(ctx.type));
             MAYBE(size, from.body.size());
-            return CODE(type.to_writer(), size.value() == 32 ? "'($shortrealtobits(" : "'($realtobits(", source.to_writer(), "))");
+            return CODE(type.to_writer(), size.value() == 32 ? "'(bgn_real_to_f32(" : "'($realtobits(", source.to_writer(), "))");
         }
         if (to.body.kind == ebm::TypeKind::BOOL) {
             return CODE("(", source.to_writer(), " != 0)");
@@ -581,7 +583,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("if (", e, " != null) return ", e, ";");
         if (io->kind == ebmcodegen::util::ScalarIO::Kind::float_) {
             // the bits of the float
-            w.writeln(target.to_writer(), " = ", io->bytes == 4 ? "$bitstoshortreal(32'(bgn_v))" : "$bitstoreal(bgn_v)", ";");
+            w.writeln(target.to_writer(), " = ", io->bytes == 4 ? "bgn_f32_to_real(32'(bgn_v))" : "$bitstoreal(bgn_v)", ";");
         }
         else {
             w.writeln(target.to_writer(), " = ", type.to_writer(), "'(bgn_v);");
@@ -599,7 +601,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(target, ctx.visit(ctx.write_data.target));
         std::string bits = "longint'(" + target.to_string() + ")";
         if (io->kind == ebmcodegen::util::ScalarIO::Kind::float_) {
-            bits = std::string(io->bytes == 4 ? "longint'($shortrealtobits(" : "longint'($realtobits(") + target.to_string() + "))";
+            bits = std::string(io->bytes == 4 ? "longint'(bgn_real_to_f32(" : "longint'($realtobits(") + target.to_string() + "))";
         }
         CodeWriter w;
         w.writeln(ctx.identifier(ctx.write_data.io_ref), ".write_uint(", std::to_string(io->bytes), ", ", io->order("1", "0", "1"), ", ", bits, ");");

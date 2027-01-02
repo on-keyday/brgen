@@ -31,6 +31,61 @@ function automatic longint bgn_index(longint i);
     return i;
 endfunction
 
+// A float of 32 bits is held in a real: Verilator 5.054 holds a shortreal as a real, and its
+// $bitstoshortreal and $shortrealtobits take the bits of a real. These convert the bits of
+// IEEE 754 binary32 (the payload of a NaN stays).
+function automatic real bgn_f32_to_real(bit [31:0] b);
+    bit [22:0] m;
+    int e;
+    int k;
+    m = b[22:0];
+    e = int'(b[30:23]);
+    if (e == 255) return $bitstoreal({b[31], 11'h7ff, m, 29'b0});
+    if (e == 0) begin
+        if (m == 0) return $bitstoreal({b[31], 63'b0});
+        // a subnormal: the highest 1 becomes the implicit bit
+        k = 0;
+        while (!m[22]) begin
+            m = m << 1;
+            k++;
+        end
+        m = m << 1;
+        return $bitstoreal({b[31], 11'(1023 - 127 - k), m, 29'b0});
+    end
+    return $bitstoreal({b[31], 11'(e - 127 + 1023), m, 29'b0});
+endfunction
+
+// The nearest binary32 (ties to even)
+function automatic bit [31:0] bgn_real_to_f32(real r);
+    bit [63:0] d;
+    int e;
+    int shift;
+    longint unsigned mant;
+    longint unsigned q;
+    longint unsigned rem;
+    longint unsigned half;
+    longint unsigned bits;
+    d = $realtobits(r);
+    e = int'(d[62:52]) - 1023 + 127;
+    if (d[62:52] == 11'h7ff) begin
+        if (d[51:0] == 0) return {d[63], 8'hff, 23'b0};
+        // a NaN keeps the high bits of its payload, and stays a NaN
+        return {d[63], 8'hff, d[51:29] == 0 ? 23'h1 : d[51:29]};
+    end
+    if (d[62:52] == 0) return {d[63], 31'b0};
+    mant = {11'b1, d[51:0]};
+    shift = 29 + (e <= 0 ? 1 - e : 0);
+    if (shift > 60) return {d[63], 31'b0};
+    q = mant >> shift;
+    rem = mant & ((64'd1 << shift) - 1);
+    half = 64'd1 << (shift - 1);
+    if (rem > half || (rem == half && q[0])) q++;
+    // the implicit bit of q adds 1 to the exponent (and a carry of the rounding 1 more)
+    bits = e <= 0 ? q : (longint'(e - 1) << 23) + q;
+    if (bits >= 64'h7f800000) return {d[63], 8'hff, 23'b0};
+    return {d[63], 31'(bits)};
+endfunction
+
 // The base of the classes of the formats: a union field holds one of them
 virtual class BgnAny;
 endclass
