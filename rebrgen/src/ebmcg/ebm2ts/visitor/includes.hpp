@@ -9,6 +9,7 @@
 /*license*/
 #pragma once
 #include <ebmcodegen/stub/util.hpp>
+#include <ebmcodegen/stub/state_flow.hpp>
 #include <vector>
 
 namespace ebm2ts {

@@ -9,6 +9,7 @@
 
 /*here to write the hook*/
 #include "ebm/extended_binary_module.hpp"
+#include <ebmcodegen/stub/state_flow.hpp>
 #include "ebmcodegen/stub/remaining_length.hpp"
 #include <format>
 #include <regex>
@@ -71,6 +72,16 @@ inline void go_base_name(std::string& name) {
 }
 
 namespace ebm2go {
+    // A union whose case a state chooses keeps which case it holds (caseOf), which its getter reads
+    // (HOLDS_ALTERNATIVE, ADR 0089). The fields of such unions, found once.
+    inline bool union_keeps_case(auto& ctx, std::uint64_t field_id) {
+        auto& fields = ctx.config().unions_with_case;
+        if (!fields) {
+            fields = ebmcodegen::util::union_fields_whose_case_reads_state(get_visitor(ctx).module_);
+        }
+        return fields->contains(field_id);
+    }
+
     // ---- the error of a file (ADR 0074) ----
     // Each generated file has one unexported error type, named after its first format
     // (errorOfDNSMessage), so that files of the same package do not collide. A user looks at it

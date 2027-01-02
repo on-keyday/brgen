@@ -1174,7 +1174,7 @@ DEFINE_VISITOR(entry_before) {
                 auto field = ctx.get_field<"member.body.id">(ictx.init_check.target_field);
                 const bool writes = ictx.init_check.init_check_type == ebm::InitCheckType::union_init_decode ||
                                     ictx.init_check.init_check_type == ebm::InitCheckType::union_set;
-                if (writes && field && ebmcodegen::util::unions_asked_which_case(ctx).contains(get_id(*field))) {
+                if (writes && field && ebm2go::union_keeps_case(ctx, get_id(*field))) {
                     MAYBE(target_expr, ictx.get(ictx.init_check.target_field));
                     MAYBE(index, get_struct_union_index(ictx, target_expr.body.type, type));
                     MAYBE(field_txt, ictx.visit(ictx.init_check.target_field));

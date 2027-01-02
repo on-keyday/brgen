@@ -9,10 +9,21 @@
 
 /*here to write the hook*/
 #include <format>
+#include <ebmcodegen/stub/state_flow.hpp>
 #include <string>
 #include "ebm/extended_binary_module.hpp"
 
 namespace ebm2hike {
+    // A union whose case a state chooses keeps which case it holds (caseOf), which its getter reads
+    // (HOLDS_ALTERNATIVE, ADR 0089). The fields of such unions, found once.
+    inline bool union_keeps_case(auto& ctx, std::uint64_t field_id) {
+        auto& fields = ctx.config().unions_with_case;
+        if (!fields) {
+            fields = ebmcodegen::util::union_fields_whose_case_reads_state(get_visitor(ctx).module_);
+        }
+        return fields->contains(field_id);
+    }
+
 
     // Hike (github.com/kanryu/hike-lang) has Go syntax but its standard library
     // is reached through hike.mod `replace` directives, so generated code must

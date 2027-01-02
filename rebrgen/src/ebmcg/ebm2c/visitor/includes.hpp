@@ -10,6 +10,7 @@
 /*here to write the hook*/
 #pragma once
 #include <algorithm>
+#include <ebmcodegen/stub/state_flow.hpp>
 #include <format>
 #include <optional>
 #include <ranges>

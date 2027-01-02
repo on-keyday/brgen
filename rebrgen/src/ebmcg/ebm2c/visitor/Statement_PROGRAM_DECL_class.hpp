@@ -566,7 +566,7 @@ static inline EBM_MAYBE_UNUSED int ebm_scratch_grow(EncoderInput* self, size_t s
             MAYBE_VOID(checked, ebm2c::check_from_bytes_without_union_tag(ctx));
             // a union whose case a state chooses keeps its tag: its getter, which is not given the
             // state, reads the case from the tag (ADR 0089)
-            auto asked = ebmcodegen::util::unions_asked_which_case(ctx);
+            auto asked = ebmcodegen::util::union_fields_whose_case_reads_state(get_visitor(ctx).module_);
             if (!asked.empty()) {
                 MAYBE(tags, collect_union_tags(ctx, u8_type, ctx.config().uint_prefix + "16" + ctx.config().uint_suffix, &asked));
                 ctx.config().union_tags = std::move(tags);

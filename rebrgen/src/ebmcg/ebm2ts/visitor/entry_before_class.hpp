@@ -320,7 +320,7 @@ type TracedReader = { offset: number; trace?: DecodeTrace; traceState?: DecodeTr
     inline bool ts_union_has_tag(auto& ctx, std::uint64_t field_id) {
         auto& asked = ctx.config().unions_with_tag;
         if (!asked) {
-            asked = ebmcodegen::util::unions_asked_which_case(ctx);
+            asked = ebmcodegen::util::union_fields_whose_case_reads_state(get_visitor(ctx).module_);
         }
         return asked->contains(field_id);
     }

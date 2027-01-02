@@ -60,8 +60,9 @@ func (l *LongPacketHeader) Initial() *InitialPacketHeader
   - Go、Java、Kotlin、Scala、C#、Dart、Swift、Python、PHP、Ruby、Lua、Elixir: 型の判定。
   - C、Wuffs: `case_of_* == 定数`。C++: `std::holds_alternative`。Rust: `matches!`。Zig: tag の比較。OCaml: `match`。Odin: 型の表明 (ok を返す手続きの中)。
   - D、Julia、Nim、Ada: `kind` の比較。
-  - LLVM: 枝を表す byte を struct に足した後 (別の作業) に書く。それまでは、この式が出る format を拒む。
+  - LLVM: union が持つ、どの枝かを表す byte (`--omit-union-tag` でも、state で枝が決まる union には残る) の比較。
 - 枝を見分けられない形の union は、state で枝が決まる物だけ、どの枝かを持つ。他の union は 1 byte も変わらない。
+  - 「state で枝が決まる」の判定は 1 つ: `ebmcodegen::util::union_case_reads_state` (`stub/state_flow.hpp`。その union の枝の条件が state を読むか)。field の一覧は `union_fields_whose_case_reads_state`。
   - C の `--omit-union-tag`: その union の `case_of_*` は残す。文書と `--help` に書く。
   - TypeScript: union は object の `A | B` で、どの枝かを持たない。それを持つ struct に `case_of_<union>?: number` を足し、decode とセッターが書く (k 番目の枝は k、無ければ未設定)。
   - Go の `config.go.union = "noheap"` と Hike: 全ての枝を並べた struct に `caseOf` を足す (k 番目の枝は k、無ければ 0)。

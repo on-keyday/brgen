@@ -870,4 +870,22 @@ namespace ebmcodegen::util {
         return found;
     }
 
+    // The fields of the unions (not state variables) whose case a state chooses (union_case_reads_state).
+    // Their getters ask which case the union holds (HOLDS_ALTERNATIVE, ADR 0089), so a language whose
+    // union does not tell its case by itself keeps a tag for these unions only.
+    inline std::unordered_set<std::uint64_t> union_fields_whose_case_reads_state(const ebmgen::MappingTable& mapping) {
+        std::unordered_set<std::uint64_t> fields;
+        for (auto& stmt : mapping.module().statements) {
+            auto field = stmt.body.field_decl();
+            if (!field || field->is_state_variable()) {
+                continue;
+            }
+            auto type = mapping.get_type(field->field_type);
+            if (type && type->body.kind == ebm::TypeKind::STRUCT_UNION && union_case_reads_state(mapping, *type)) {
+                fields.insert(get_id(stmt.id));
+            }
+        }
+        return fields;
+    }
+
 }  // namespace ebmcodegen::util

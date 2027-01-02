@@ -728,7 +728,7 @@ DEFINE_VISITOR(entry_before) {
             ictx.init_check.init_check_type == ebm::InitCheckType::union_set) {
             // the case of a union that a getter asks for (Statement_FIELD_DECL_before, ADR 0089)
             auto field = ictx.get_field<"member.body.id">(ictx.init_check.target_field);
-            if (!field || !ebmcodegen::util::unions_asked_which_case(ictx).contains(get_id(*field))) {
+            if (!field || !ebm2hike::union_keeps_case(ictx, get_id(*field))) {
                 return CodeWriter{};
             }
             MAYBE(target_expr, ictx.get(ictx.init_check.target_field));

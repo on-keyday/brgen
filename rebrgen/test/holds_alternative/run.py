@@ -12,12 +12,12 @@ The getter takes no state. Each language:
 - decodes [2] with x = 0 (no branch): none.
 
 Each decode is into a new object. Besides the default form, it checks the forms of a union that does not tell
-which branch it holds by itself: C with --omit-union-tag keeps case_of_* for this union, TypeScript has
+which branch it holds by itself: C and LLVM with --omit-union-tag keep the tag of this union, TypeScript has
 case_of_<union>, and Go with config.go.union = "noheap" has caseOf.
 
 Usage (from rebrgen/, after the tools are built into tool/):
 
-    python test/holds_alternative/run.py [-l c,c-omit,go,go-noheap,rust,python,ts,zig] [-j N] [--keep] [--ebmgen PATH]
+    python test/holds_alternative/run.py [-l c,c-omit,llvm,llvm-omit,go,go-noheap,rust,python,ts,zig] [-j N] [--keep] [--ebmgen PATH]
 """
 
 import argparse
@@ -61,6 +61,24 @@ def program_c():
              dec(4) + " }",
              "    return 0;", "}"]
     return "probe.h", {"main.c": lines}, [["clang", "-std=gnu17", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-unused-function", "-Werror", "main.c", "-o", "main"], ["./main"]]
+
+
+def program_llvm():
+    def dec(i):
+        data, x = DECODES[i]
+        return (f"    {{ static uint8_t b[] = {{{', '.join(map(str, data))}}}; _Alignas(16) unsigned char v[64]; memset(v, 0, sizeof v); uint8_t s = {x};"
+                f" Stream in = {{b, sizeof b, 0}}; if (H_decode_impl(v, &in, &s) != 0) {{ printf(\"decode failed\\n\"); return 1; }} SHOW({i}, v);")
+    lines = ['#include <stdio.h>', '#include <string.h>', '#include <stdbool.h>', '#include <stdint.h>', '#include <stddef.h>',
+             'typedef struct { uint8_t* data; size_t limit; size_t offset; } Stream;',
+             'int H_decode_impl(void*, Stream*, void*); bool H_get_a(void*, uint16_t*);',
+             '#define SHOW(i, v) do { uint16_t g; if (H_get_a(v, &g)) printf("CASE %d %d\\n", i, (int)g); else printf("CASE %d none\\n", i); } while (0)',
+             'int main(void) {',
+             '    { _Alignas(16) unsigned char v[64]; memset(v, 0, sizeof v); SHOW(0, v); }',
+             dec(1) + " v[0] = 1; SHOW(2, v); }",  # kind is the first slot of H
+             dec(3) + " }",
+             dec(4) + " }",
+             "    return 0;", "}"]
+    return "probe.ll", {"main.c": lines}, [["clang", "-O0", "-w", "probe.ll", "main.c", "-o", "main"], ["./main"]]
 
 
 def program_go():
@@ -130,6 +148,8 @@ def program_zig():
 PROGRAMS = {
     "c": ("c", [], "probe.bgn", program_c),
     "c-omit": ("c", ["--omit-union-tag"], "probe.bgn", program_c),
+    "llvm": ("llvm", [], "probe.bgn", program_llvm),
+    "llvm-omit": ("llvm", ["--omit-union-tag"], "probe.bgn", program_llvm),
     "go": ("go", [], "probe.bgn", program_go),
     "go-noheap": ("go", [], "probe_noheap.bgn", program_go),
     "rust": ("rust", [], "probe.bgn", program_rust),
