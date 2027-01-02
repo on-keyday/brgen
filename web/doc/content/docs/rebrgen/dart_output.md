@@ -29,6 +29,18 @@ final out = m.encode();
 入力も出力も `Uint8List` で、自前の reader や writer の型は公開しない。中で使う物は `_BgnReader` のように `_` で始まり、
 その file (library) の外からは見えない (ADR 0079)。公開の名前は、format の型、`BgnException`、`BgnErrorKind` だけになる。
 
+```dart
+import 'frame.dart';
+import 'other.dart';  // --runtime-import=frame.dart で作った
+
+try {
+  final (m, next) = Message.decode(bytes);
+  final (o, _) = Other.decode(bytes, next);
+} on BgnException catch (e) {  // どちらの decode の失敗もここに来る
+  print('${e.kind.name} at ${e.offset}');
+}
+```
+
 `--runtime-import` を付けずに作った file は、それぞれが自分の `BgnException` を持つ。両方を import して
 `BgnException` を名指しすると名前がぶつかるので、並べて使う時は上のように共有する。`--no-runtime` は
 import も書かない (自分で足す人のための物)。
@@ -73,3 +85,11 @@ try {
 今までの `on BgnException catch (e)` と `e.message`、`BgnException('...')` はそのまま使える。
 
 Dart の名前は ASCII だけなので、ASCII でない名前を持つ `.bgn` (`format サンタ:` など) は、今はまだ Dart にできない。
+
+## 利用者が直す事 (ADR 0079 より前の生成物から)
+
+- `BgnReader`、`BgnWriter`、`Bgn` は無くなった。`decode(Uint8List, [offset])` と `encode()` を使う。次の位置は `decode` の 2 つ目の値、
+  失敗の位置は `BgnException.offset`。
+- `BgnException` の `of()`、`missing()`、`placedIn()`、`inRange()`、`inWholeInput()`、`inEncode()` は無くなった。自分で作る時は
+  `BgnException('...', kind: BgnErrorKind.invalid, path: 'Message.body', offset: 3)`。`BgnException('...')` は今までと同じ。
+- `--no-runtime` で作った file に 1 つ目の import を手で足していたら、`--runtime-import` に替えられる。

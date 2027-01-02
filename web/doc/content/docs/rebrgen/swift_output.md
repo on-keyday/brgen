@@ -65,3 +65,9 @@ do {
 ```
 
 今までの `catch let e as BgnError` と `e.message`、`BgnError("...")` はそのまま使える。
+
+## 利用者が直す事 (ADR 0079 より前の生成物から)
+
+- `BgnReader`、`BgnWriter`、`Bgn` は無くなった。`decode([UInt8], at:)` と `encode()` を使う。次の位置は結果の `next`、失敗の位置は
+  `BgnError.offset`。
+- 前の版と今の版で作った file を同じ module に混ぜると compile できない。全部を作り直す。
