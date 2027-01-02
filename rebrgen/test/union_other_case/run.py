@@ -17,8 +17,8 @@ Usage (from rebrgen/, after the tools are built into tool/):
 
     python test/union_other_case/run.py [-l go,llvm,ts,hike] [--keep] [--ebmgen PATH]
 
-Without -l: go and llvm (ts and hike do not notice the other case yet). hike needs hikec (HIKEC,
-or HIKE_ROOT with hikec at its root). The exit code is 1 when a case fails.
+Without -l: go and llvm. hike needs hikec (HIKEC, or HIKE_ROOT with hikec at its root); ts does not
+notice the other case yet. The exit code is 1 when a case fails.
 """
 
 import argparse

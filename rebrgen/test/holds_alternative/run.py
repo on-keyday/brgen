@@ -17,7 +17,7 @@ case_of_<union>, and Go with config.go.union = "noheap" has caseOf.
 
 Usage (from rebrgen/, after the tools are built into tool/):
 
-    python test/holds_alternative/run.py [-l c,c-omit,llvm,llvm-omit,go,go-noheap,rust,python,ts,zig] [-j N] [--keep] [--ebmgen PATH]
+    python test/holds_alternative/run.py [-l c,c-omit,llvm,llvm-omit,go,go-noheap,rust,python,ts,zig,hike,hike-omit] [-j N] [--keep] [--ebmgen PATH]
 """
 
 import argparse
@@ -144,6 +144,37 @@ def program_zig():
     return "probe.zig", {"main.zig": lines}, [["zig", "build-exe", "main.zig", "--cache-dir", "zig-cache", "--global-cache-dir", "zig-cache"], ["./main"]]
 
 
+def hikec():
+    if os.environ.get("HIKEC"):
+        return os.environ["HIKEC"]
+    root = os.environ.get("HIKE_ROOT")
+    if root and (pl.Path(root) / "hikec").exists():
+        return str(pl.Path(root) / "hikec")
+    return shutil.which("hikec") or str(WORK_DIR / "src" / "ebmcg" / "ebm2hike" / ".hike-lang" / "hikec")
+
+
+def program_hike():
+    # no printf in hike: each step writes 3 bytes (1 and the value, or 0), printed by the last command
+    def dec(i):
+        data, x = DECODES[i]
+        sets = "".join(f"\tb{i}[{k}] = {v}\n" for k, v in enumerate(data))
+        return (f"\tb{i} := make([]byte, {len(data)})\n{sets}\tvar d{i} ebmDecoder = ebmNewDecoder(b{i})\n"
+                f"\tvar s{i} HoldsState\n\ts{i}.X = {x}\n\tvar h{i} HType\n\th{i}.DecodeImpl(&d{i}, &s{i})\n")
+    lines = ["package main", "",
+             "func fopen(filename string, mode string) *byte", "func fclose(stream *byte) int",
+             "func fwrite(ptr *byte, size int, nmemb int, stream *byte) int", "",
+             "func show(fp *byte, g *uint16) {", "\tvar b [3]byte", "\tif g != nil {", "\t\tb[0] = 1", "\t\tb[1] = byte(*g >> 8)", "\t\tb[2] = byte(*g)", "\t}",
+             "\tfwrite(&b[0], 1, 3, fp)", "}", "",
+             "func main() int {", '\tfp := fopen("out.bin", "wb")', "\tvar h0 HType", "\tshow(fp, h0.A())",
+             dec(1) + "\tshow(fp, h1.A())\n\th1.Kind = 1\n\tshow(fp, h1.A())",
+             dec(3) + "\tshow(fp, h3.A())", dec(4) + "\tshow(fp, h4.A())",
+             "\tfclose(fp)", "\treturn 0", "}"]
+    show = ("import sys\nb = open('out.bin', 'rb').read()\n"
+            "for i, at in enumerate(range(0, len(b), 3)):\n"
+            "    print('CASE', i, (b[at + 1] << 8 | b[at + 2]) if b[at] else 'none')\n")
+    return "generated.hike", {"main.hike": lines}, [[hikec(), "build", "-o", "main", "generated.hike", "main.hike"], ["./main"], [sys.executable, "-c", show]]
+
+
 # language -> (generator, its options, the .bgn, the program)
 PROGRAMS = {
     "c": ("c", [], "probe.bgn", program_c),
@@ -156,6 +187,9 @@ PROGRAMS = {
     "python": ("python", [], "probe.bgn", program_python),
     "ts": ("ts", [], "probe.bgn", program_ts),
     "zig": ("zig", [], "probe.bgn", program_zig),
+    "hike": ("hike", [], "probe.bgn", program_hike),
+    # the union whose case a state chooses keeps caseOf
+    "hike-omit": ("hike", ["--omit-union-tag"], "probe.bgn", program_hike),
 }
 
 

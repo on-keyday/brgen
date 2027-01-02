@@ -165,7 +165,7 @@ jobs:
               two_formats/run.py
               setter_bounds/run.py
               setter_arm_range/run.py
-              holds_alternative/run.py
+              holds_alternative/run.py -l c,c-omit,llvm,llvm-omit,go,go-noheap,rust,python,ts,zig
               subrange_length/run.py
               encode_range/run.py
               union_tag/run.py
@@ -226,6 +226,8 @@ jobs:
             deps: ebm2c ebm2cpp ebm2rust ebm2rattle ebm2zig ebm2llvm ebm2go ebm2hike ebm2ada
             tests: |
               encode_without_checks/run.py -l c,cpp,rust,rattle,zig,llvm,go,hike,ada
+              holds_alternative/run.py -l hike,hike-omit
+              union_other_case/run.py -l hike
           - name: encode_without_checks-2
             deps: ebm2python ebm2ruby ebm2ts ebm2java ebm2csharp ebm2scala ebm2kotlin ebm2lua ebm2php ebm2dart
             tests: |

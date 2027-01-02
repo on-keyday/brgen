@@ -57,10 +57,9 @@ DEFINE_VISITOR(Statement_FIELD_DECL_before) {
                 auto field_name = type_name;  // the field of a case is named after its struct (ADR 0083)
                 w.writeln(field_name, " ", type_name);
             }
-            // A state chooses the case of this union, and its getter is not given the state: the
-            // struct keeps which case decode or a setter wrote (k for the k-th case, 0 for none),
-            // which the getter reads (ADR 0089)
-            if (ebm2hike::union_keeps_case(ctx, get_id(ctx.item_id))) {
+            // the case that decode or a setter wrote (k for the k-th case, 0 for none), which
+            // encode and the getters read (union_has_case_byte)
+            if (union_has_case_byte(ctx, ctx.item_id)) {
                 w.writeln("caseOf ", struct_members.size() > 255 ? "uint16" : "uint8");
             }
         }

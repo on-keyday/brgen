@@ -65,7 +65,8 @@ func (l *LongPacketHeader) Initial() *InitialPacketHeader
   - 「state で枝が決まる」の判定は 1 つ: `ebmcodegen::util::union_case_reads_state` (`stub/state_flow.hpp`。その union の枝の条件が state を読むか)。field の一覧は `union_fields_whose_case_reads_state`。
   - C の `--omit-union-tag`: その union の `case_of_*` は残す。文書と `--help` に書く。
   - TypeScript: union は object の `A | B` で、どの枝かを持たない。それを持つ struct に `case_of_<union>?: number` を足し、decode とセッターが書く (k 番目の枝は k、無ければ未設定)。
-  - Go の `config.go.union = "noheap"` と Hike: 全ての枝を並べた struct に `caseOf` を足す (k 番目の枝は k、無ければ 0)。
+  - Go の `config.go.union = "noheap"`: 全ての枝を並べた struct に `caseOf` を足す (k 番目の枝は k、無ければ 0)。
+  - Hike: 全ての枝を並べた struct に `caseOf` を足す (k 番目の枝は k、無ければ 0)。LLVM と同じく、枝に field が有る union には全て有り、encode とゲッターもそれを見る (他の枝の値を書かない)。`--omit-union-tag` では state で枝が決まる union にだけ残る。
   - Z3: どの枝を持つかを形にしないので、それぞれの `HOLDS_ALTERNATIVE` を名前の付いた `z3.Bool` にする。
   - 整数の bit の中の union (Go、Rust) は、どの枝かを持てないので、この式が出る所で error にする。今の .bgn には無い。
 
