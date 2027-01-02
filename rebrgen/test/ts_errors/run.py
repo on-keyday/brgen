@@ -13,6 +13,7 @@ Usage (from rebrgen/, after the tools are built into tool/; node 22.18 or newer 
 """
 
 import argparse
+import json
 import os
 import pathlib as pl
 import shutil
@@ -139,15 +140,19 @@ def main() -> int:
         sys.exit("no node in PATH")
     cases = []
     calls = []
+    # the name in the code of each format (a letter that is not ASCII is u<hex>, ADR 0044): ebm2ts lists
+    # them in its test info, read below
+    names = {}
+    named = lambda mod, format: names.get(mod, {}).get(format, format)
     for format, data, kind, offset, needed, message, *at in DECODE:
         at = at[0] if at else 0
         mod = MODULE.get(format, "probe")
         cases.append((f"{format} {data}", f"{kind} {offset} {needed} " + (message + (f" (at offset {offset})" if offset >= 0 else "") if message else "")))
-        calls.append(f'show(() => {mod}.{format}_decode(io(hex("{data.replace(" ", "")}"), {at})));')
+        calls.append(lambda mod=mod, format=format, data=data, at=at: f'show(() => {mod}.{named(mod, format)}_decode(io(hex("{data.replace(" ", "")}"), {at})));')
     for format, value, size, kind, needed, message in ENCODE:
         mod = MODULE.get(format, "probe")
         cases.append((f"{format} {value} into {size} bytes", f"{kind} -1 {needed} {message}"))
-        calls.append(f"show(() => {mod}.{format}_encode(out({size}), {value}));")
+        calls.append(lambda mod=mod, format=format, value=value, size=size: f"show(() => {mod}.{named(mod, format)}_encode(out({size}), {value}));")
     # a field from the bytes of another is written into a room that grows
     cases.append(("Body decode and encode", "OK -1 0 "))
     calls.append('show(() => { const x = probe.Body_decode(io(hex("aa05040102030405"), 0)); const w = out(8); probe.Body_encode(w, x);'
@@ -166,10 +171,12 @@ def main() -> int:
             sp.run([WORK_DIR / "tool" / "ebmgen", "-i", WORK_DIR / source, "-o", work / f"{name}.ebm"], check=True, capture_output=True)
         for ext, flags in (("ts", []), ("js", ["--javascript"])):
             for name in SOURCES:
-                out = sp.run([WORK_DIR / "tool" / "ebm2ts", "-i", work / f"{name}.ebm", *flags], check=True, capture_output=True).stdout
+                info = work / f"{name}.{ext}.info.json"
+                out = sp.run([WORK_DIR / "tool" / "ebm2ts", "-i", work / f"{name}.ebm", "--test-info", info, *flags], check=True, capture_output=True).stdout
                 (work / f"{name}.{ext}").write_bytes(out)
+                names[name] = json.loads(info.read_text(encoding="utf-8")).get("type_names", {})
             main_file = work / f"main_{ext}.mjs"
-            main_file.write_text(MAIN.replace("EXT", ext) + "\n".join(calls) + "\n", encoding="utf-8")
+            main_file.write_text(MAIN.replace("EXT", ext) + "\n".join(call() if callable(call) else call for call in calls) + "\n", encoding="utf-8")
             r = sp.run([node, main_file], cwd=work, capture_output=True, text=True, encoding="utf-8")
             got = [line[5:] for line in r.stdout.splitlines() if line.startswith("CASE ")]
             for i, (case, want) in enumerate(cases):
