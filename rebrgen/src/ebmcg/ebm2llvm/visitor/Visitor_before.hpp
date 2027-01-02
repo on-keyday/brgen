@@ -69,3 +69,8 @@ bool returns_status = false;
 // function definitions produced while emitting a type (variant arm structs
 // visited from emit_union_type); flushed at the module tail
 CodeWriter deferred_funcs;
+
+// in a function that can fail (ADR 0057): it returns a status, and its result goes to %bgn_result
+bool in_failing_function = false;
+// the call of a FALLIBLE_CALL that is being written
+std::uint64_t fallible_call_expression = 0;

@@ -60,6 +60,7 @@ format A:
 | lua、ruby、php、ts、dart、java、csharp、kotlin、scala、swift | 変わらない (swift の fn は元から `throws`) | `tmp = half(a)` (例外が伝わる) |
 | cpp | `Error<> half(uint8_t n, uint8_t& bgn_result)` | `if (auto bgn_err = half(a, tmp)) { return bgn_err; }` |
 | hike | `func half(n uint8) (uint8, int)` | `tmp, st = half(a)`、`if st != 0 { return st }` |
+| llvm | `define i32 @half(i8 %n, ptr %bgn_result)` | `br` で分け、失敗なら `ret i32 %st` |
 
 他の言語は、この形を持つまで、印の付いた fn のある .bgn を生成時の error にする。
 
