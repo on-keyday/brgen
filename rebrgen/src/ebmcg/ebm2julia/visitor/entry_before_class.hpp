@@ -707,6 +707,21 @@ DEFINE_VISITOR(entry_before) {
                 }
                 w.writeln("end");
                 w.writeln();
+                w.writeln("\"\"\"");
+                w.writeln("    decode!(self::", name, ", data, pos = firstindex(data)) -> next");
+                w.writeln();
+                w.writeln("Decodes the bytes of data from the index pos into self, and returns the index where the next one starts.");
+                w.writeln("After a failure self has the fields read before it.");
+                w.writeln("\"\"\"");
+                w.writeln("function decode!(self::", name, ", data::Base.AbstractVector{Core.UInt8}, pos::Core.Integer = Base.firstindex(data)", extra.first, ")");
+                {
+                    auto scope2 = w.indent_scope();
+                    w.writeln("bgnr = bgnreader(data, Core.Int64(pos - Base.firstindex(data)))");
+                    w.writeln(ctx.identifier(decode->fn), "(self, bgnr", extra.second, ")");
+                    w.writeln("Core.Int64(Base.firstindex(data) + bgnr.pos)");
+                }
+                w.writeln("end");
+                w.writeln();
             }
             if (auto& encode = entries.encode) {
                 MAYBE(extra, public_codec_extra_params(ctx, *encode));

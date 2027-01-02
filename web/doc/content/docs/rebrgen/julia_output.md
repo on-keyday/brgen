@@ -37,7 +37,7 @@ ebm2julia --runtime-module ..Frame -i other.ebm --module-name Other -o other.jl
 - 付けた後に他の名前と重なる時は、生成の時に 2 つの名前と行を挙げた error になる (番号を付けて逃げない、ADR 0044)。
 - enum の member は `Kind_text` (型の名前と `_` と member の名前) の定数になる。
 - ASCII でない名前は、そのまま使える (絵文字も Julia の識別子になる)。
-- `bgn` `Bgn` で始まる型と関数 (`BgnReader`、`bgnkeep` など) は runtime の物で、変わりうる。使うのは下の表の物と `bgncopy` だけにする。
+- `bgn` `Bgn` で始まる型と関数 (`BgnReader`、`bgnkeep` など) は runtime の物 (中の物) で、変わりうる。使うのは下の表の物と `bgncopy` だけにする。`BgnReader` と `BgnWriter` を取る `decode` と `encode` の method も中の物 (Julia には隠す手段が無いので、文書でそう決める。ADR 0079)。
 
 ## decode と encode
 
@@ -64,6 +64,7 @@ format Message:
 |---|---|
 | `Message()` / `Message(kind = Kind_text, length = 5, body = b)` | 既定の値の struct / 名前付きの引数で作った struct |
 | `decode(Message, data, pos = firstindex(data))` | `(値, 次の位置)`。`data` は `AbstractVector{UInt8}` (`Vector`、`view`、`codeunits(s)`)。`pos` は読み始める位置 |
+| `decode!(value, data, pos = firstindex(data))` | 今ある `value` へ読み、次の位置を返す |
 | `encode(value)` | `Vector{UInt8}` |
 | `encode!(buf, value)` | `buf` (`Vector{UInt8}`) の後ろに書き、`buf` を返す |
 
@@ -193,5 +194,10 @@ copied = Frame.bgncopy(m)   # m.body と copied.body は別の memory
 他に:
 
 - 入力を写さずに指す形はまだ無い (decode は読んだ byte を写す)。
-- decode の途中の状態は取り出せない。失敗した時、それまでに読めた field は返らない。
+- `decode` は、失敗した時、それまでに読めた field を返さない。`decode!` は、失敗した時、`value` に失敗より前に読めた field が入っている (残りは前の値のまま)。
 - 入力は byte の列 1 つ。`IO` から少しずつ読む口は無い (上の `feed!` の形にする)。
+
+## 利用者が直す事 (ADR 0079 より前の生成物から)
+
+- 今ある値へ読むのに `r = bgnreader(data, pos); decode(value, r)` と書いていたら、`next = decode!(value, data, pos)` にする
+  (`pos` と `next` は Julia の添字。`bgnreader` の位置は 0 始まりだった)。`BgnReader` と `BgnWriter` を取る method は、今は呼べるが中の物になった。
