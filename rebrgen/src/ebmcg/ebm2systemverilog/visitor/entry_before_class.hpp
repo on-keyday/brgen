@@ -63,23 +63,9 @@ DEFINE_VISITOR(entry_before) {
                 ctor.writeln(ctx.identifier(f), " = new;");
             }
             else if (type.body.kind == ebm::TypeKind::ARRAY) {
-                // each class of an array of fixed length (of arrays): `foreach (f[i0, i1]) f[i0][i1] = new;`
-                size_t depth = 0;
-                auto elem_ref = type.id;
-                while (ctx.is(ebm::TypeKind::ARRAY, elem_ref)) {
-                    MAYBE(t, ctx.get(elem_ref));
-                    MAYBE(e, t.body.element_type());
-                    elem_ref = e;
-                    depth++;
-                }
-                if (ctx.is(ebm::TypeKind::STRUCT, elem_ref) || ctx.is(ebm::TypeKind::RECURSIVE_STRUCT, elem_ref)) {
-                    std::string vars, index;
-                    for (size_t i = 0; i < depth; i++) {
-                        vars += std::format("{}i{}", i ? ", " : "", i);
-                        index += std::format("[i{}]", i);
-                    }
-                    auto name = std::string(ctx.identifier(f));
-                    ctor.writeln("foreach (", name, "[", vars, "]) ", name, index, " = new;");
+                MAYBE(news, sv_new_elements(ctx, std::string(ctx.identifier(f)), field.field_type));
+                if (!news.empty()) {
+                    ctor.writeln(news);
                 }
             }
         }
@@ -109,7 +95,7 @@ DEFINE_VISITOR(entry_before) {
     config.setter_status_ok = "1'b1";
     config.setter_status_failure = "1'b0";
     config.append_function = "push_back";
-    config.usize_type_name = "longint";
+    config.usize_type_name = "bgn_usize";
     // the length of a queue is size(); that of an array of fixed length is its length
     config.array_size_visitor = [](Context_Expression_ARRAY_SIZE& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -413,6 +399,11 @@ DEFINE_VISITOR(entry_before) {
     // A local is declared at the start of the function; here it gets its first value
     config.variable_decl_custom = [](Context_Statement_VARIABLE_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        // a reference is the place itself (the default names it so): a queue or an array in a
+        // local would be a copy
+        if (ctx.var_decl.is_reference()) {
+            return pass;
+        }
         MAYBE(type, ctx.visit(ctx.var_decl.var_type));
         auto name = std::string(ctx.identifier());
         if (ctx.config().functions.empty()) {
@@ -432,7 +423,13 @@ DEFINE_VISITOR(entry_before) {
             if (d.to_string().empty()) {
                 return Result{};
             }
-            return CODELINE(name, " = ", d.to_writer(), ";");
+            MAYBE(news, sv_new_elements(ctx, name, ctx.var_decl.var_type));
+            CodeWriter w;
+            w.writeln(name, " = ", d.to_writer(), ";");
+            if (!news.empty()) {
+                w.writeln(news);
+            }
+            return w;
         }
         // the statements that the value writes (a read, a conditional) come first
         CodeWriter w;
@@ -442,6 +439,12 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(got, ctx.get_writer());
             w.merge(std::move(got.get()));
             w.writeln(name, " = ", init.to_writer(), ";");
+        }
+        if (ctx.is(ebm::ExpressionKind::DEFAULT_VALUE, ctx.var_decl.initial_value)) {
+            MAYBE(news, sv_new_elements(ctx, name, ctx.var_decl.var_type));
+            if (!news.empty()) {
+                w.writeln(news);
+            }
         }
         return w;
     };
@@ -461,8 +464,25 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(t, ctx.visit(ctx.type));
                 return CODE(t.to_writer(), "'(0)");
             }
-            case ebm::TypeKind::ARRAY:
-                return Result("'{default: 0}");
+            case ebm::TypeKind::ARRAY: {
+                // each element has the default of its type; a class is made by the constructor
+                MAYBE(elem_ref, type.body.element_type());
+                MAYBE(elem, ctx.get(elem_ref));
+                switch (elem.body.kind) {
+                    case ebm::TypeKind::STRUCT:
+                    case ebm::TypeKind::RECURSIVE_STRUCT:
+                    case ebm::TypeKind::STRUCT_UNION:
+                        return Result("'{default: null}");
+                    case ebm::TypeKind::VECTOR:
+                        return Result("'{default: '{}}");
+                    case ebm::TypeKind::ARRAY: {
+                        MAYBE(inner, as_DEFAULT_VALUE(ctx, elem_ref));
+                        return CODE("'{default: ", inner.to_writer(), "}");
+                    }
+                    default:
+                        return Result("'{default: 0}");
+                }
+            }
             case ebm::TypeKind::STRUCT:
             case ebm::TypeKind::RECURSIVE_STRUCT:
                 // a new one of the class: the default is where a value is assigned

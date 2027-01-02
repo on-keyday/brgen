@@ -16,6 +16,9 @@ typedef enum int {
     BGN_UNSUPPORTED
 } bgn_error_kind;
 
+// A size or an index of .bgn (usize): unsigned, as a length of 2^64 - 1 is one
+typedef longint unsigned bgn_usize;
+
 // "s" after a count that is not 1 (a `?:` of strings would give a byte of 0 for "")
 function automatic string bgn_plural(longint n);
     if (n == 1) return "";

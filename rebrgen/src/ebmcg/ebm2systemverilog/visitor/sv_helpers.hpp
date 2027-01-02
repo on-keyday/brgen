@@ -213,4 +213,26 @@ namespace CODEGEN_NAMESPACE {
         return box;
     }
 
+    // `foreach (f[i0, i1]) f[i0][i1] = new;` for an array of fixed length (of arrays) of classes,
+    // or empty
+    inline ebmgen::expected<std::string> sv_new_elements(auto&& ctx, const std::string& name, ebm::TypeRef type) {
+        size_t depth = 0;
+        auto elem_ref = type;
+        while (ctx.is(ebm::TypeKind::ARRAY, elem_ref)) {
+            MAYBE(t, ctx.get(elem_ref));
+            MAYBE(e, t.body.element_type());
+            elem_ref = e;
+            depth++;
+        }
+        if (depth == 0 || !(ctx.is(ebm::TypeKind::STRUCT, elem_ref) || ctx.is(ebm::TypeKind::RECURSIVE_STRUCT, elem_ref))) {
+            return std::string();
+        }
+        std::string vars, index;
+        for (size_t i = 0; i < depth; i++) {
+            vars += std::format("{}i{}", i ? ", " : "", i);
+            index += std::format("[i{}]", i);
+        }
+        return std::format("foreach ({}[{}]) {}{} = new;", name, vars, name, index);
+    }
+
 }  // namespace CODEGEN_NAMESPACE
