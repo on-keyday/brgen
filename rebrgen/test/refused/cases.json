@@ -361,8 +361,7 @@
         "source": "cases/failing_function_language.bgn",
         "tool": [
             "ebm2p4",
-            "ebm2z3",
-            "ebm2zig"
+            "ebm2z3"
         ],
         "message": "can fail (assert at failing_function_language.bgn:3); a function that can fail is not supported for this language yet"
     },

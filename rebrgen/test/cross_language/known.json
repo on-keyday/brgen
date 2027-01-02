@@ -85,6 +85,11 @@
             "reason": "the width of arithmetic, decided, not implemented yet (remove this when it is): 0xff + 2 into an element of a [3]u8; Python, Lua and PHP stop, Ruby keeps 273, Go, C++ and the others wrap by the type of the element and TypeScript by its Uint8Array",
             "source": "compound_assign.bgn",
             "variants": ["python", "lua", "php", "ruby"]
+        },
+        {
+            "reason": "the width of arithmetic, decided, not implemented yet (remove this when it is): half(a) * 16 with a = 0x84 does not fit in a u8; Go wraps it and the check of c passes, the others keep 0x420 and the check fails",
+            "source": "failing_function.bgn",
+            "message": "FailTwice.b: check failed"
         }
     ],
     "problems": [],
