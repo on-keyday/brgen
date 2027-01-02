@@ -1662,7 +1662,7 @@ DEFINE_VISITOR(entry_before) {
         CodeWriter w;
         // The error of the generated code (ADR 0074): the kind is the variant, and what failed,
         // where, and how many bytes were missing are in BgnFailure.
-        w.write_unformatted(R"RS(/// What kind of failure an error is (ADR 0074).
+        w.write_unformatted(R"RS(/// What kind of failure an error is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BgnErrorKind {

@@ -12,7 +12,7 @@ local string, table, math, error, type, tostring, setmetatable, getmetatable = s
 
 local _bgn = {}
 
--- An error of a decode or an encode (ADR 0074): kind ("SHORT_INPUT", "INVALID", "VALUE",
+-- An error of a decode or an encode: kind ("SHORT_INPUT", "INVALID", "VALUE",
 -- "SHORT_OUTPUT", "UNSUPPORTED", "UNSPECIFIED"), path (the names of the .bgn, or ""), what, offset
 -- (from the start of the input, or nil) and needed (the bytes that are missing, or 0).
 -- tostring gives "<path>: <what>".

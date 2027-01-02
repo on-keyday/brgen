@@ -26,8 +26,9 @@ WORK_DIR = HERE.parent.parent
 EXAMPLE = WORK_DIR.parent / "example"
 
 # the comment syntax of each output: line comment markers, and whether /* */ is a comment
-HASH = {"python", "ruby", "z3"}
-LINE_COMMENT = {"lua": ["--"], "llvm": [";"]}
+HASH = {"python", "ruby", "z3", "nim", "julia", "elixir"}
+LINE_COMMENT = {"lua": ["--"], "ada": ["--"], "llvm": [";"]}
+BLOCK = {"ocaml": ("(*", "*)")}  # the others: /* */
 
 FORBIDDEN = [
     (re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uff00-\uffef]"), "Japanese"),
@@ -49,19 +50,22 @@ def comments(lang, text):
     """The text of each comment of the output (whole line, trailing, or in a block)."""
     markers = ["#"] if lang in HASH else LINE_COMMENT.get(lang, ["//"])
     block = lang not in HASH and lang not in LINE_COMMENT
+    begin, finish = BLOCK.get(lang, ("/*", "*/"))
+    if lang in BLOCK:
+        markers = []
     in_block = False
     for line in text.split("\n"):
         if in_block:
-            end = line.find("*/")
+            end = line.find(finish)
             yield line if end < 0 else line[:end]
             if end < 0:
                 continue
             in_block = False
             line = line[end + 2:]
         code = STRING.sub('""', line)
-        if block and "/*" in code:
-            start = code.find("/*")
-            end = code.find("*/", start + 2)
+        if block and begin in code:
+            start = code.find(begin)
+            end = code.find(finish, start + 2)
             yield code[start + 2:end] if end >= 0 else code[start + 2:]
             in_block = end < 0
             code = code[:start]
@@ -103,8 +107,15 @@ def main():
             ebms = [e for e in ex.map(to_ebm, sources) if e]
             for found in ex.map(check, [(l, e) for l in langs for e in ebms]):
                 errors.extend(found)
-    for e in errors[:50]:
-        print(e)
+    # every language and kind, so that one with many does not hide the others
+    shown = {}
+    for e in errors:
+        lang, _, rest = e.partition(" ")
+        shown.setdefault((lang, rest.split(": ")[1]), []).append(e)
+    for (lang, why), found in shown.items():
+        print(f"{lang}: {why}: {len(found)} comments")
+        for text in list(dict.fromkeys(found))[:5]:
+            print("    " + text)
     print(f"{len(ebms)} .bgn, {len(langs)} languages: {len(errors)} comments to fix")
     return 1 if errors else 0
 

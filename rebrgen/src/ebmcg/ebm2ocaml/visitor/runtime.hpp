@@ -8,7 +8,7 @@ namespace CODEGEN_NAMESPACE {
     // two files in one program do not share it. The modules of the standard library are named
     // from Stdlib, as a format of the file can have the name of one.
     constexpr std::string_view ocaml_runtime = R"OCAML(module Bgn = struct
-  (* The kinds of a failure (ADR 0074). A program tells failures apart by the kind; the text can change.
+  (* The kinds of a failure. A program tells failures apart by the kind; the text can change.
      `Short_input: the input ends too early; `Invalid: the input is wrong, or ends inside a range of
      a known length; `Value: a value cannot be written; `Short_output: there is no room to write to
      (not here: the output grows); `Unsupported: the generated code cannot do it *)
@@ -69,7 +69,7 @@ namespace CODEGEN_NAMESPACE {
 
   let no_input : input = { buf = ""; pos = 0; limit = 0 }
 
-  (* the whole input, from where the public decode started (ADR 0061) *)
+  (* the whole input, from where the public decode started *)
   let whole_of (i : input) : input = { buf = i.buf; pos = i.pos; limit = i.limit }
 
   (* the bytes of the whole input from off, n of them or up to its end *)
@@ -270,14 +270,14 @@ namespace CODEGEN_NAMESPACE {
     else if Stdlib.Int64.compare v (Stdlib.Int64.of_int Stdlib.min_int) < 0 then Stdlib.min_int
     else Stdlib.Int64.to_int v
 
-  (* the nearest f32 (ADR 0058); a finite value that becomes infinite fails *)
+  (* the nearest f32; a finite value that becomes infinite fails *)
   let to_f32 (x : float) : float =
     let r = Stdlib.Int32.float_of_bits (Stdlib.Int32.bits_of_float x) in
     if Stdlib.Float.is_finite x && not (Stdlib.Float.is_finite r) then
       fail `Invalid "" (Stdlib.Printf.sprintf "%h is out of the range of f32" x)
     else r
 
-  (* the bits of an f32 that is written: a finite value that becomes infinite fails (ADR 0058) *)
+  (* the bits of an f32 that is written: a finite value that becomes infinite fails *)
   let f32_bits (x : float) : int = Stdlib.Int32.to_int (Stdlib.Int32.bits_of_float (to_f32 x)) land 0xffffffff
 
   (* f16, which OCaml does not have: the value of the bits, and the bits of the nearest value

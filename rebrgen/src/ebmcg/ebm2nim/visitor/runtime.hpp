@@ -30,7 +30,7 @@ namespace CODEGEN_NAMESPACE {
   BgnWriter* = object
     data*: seq[byte]
 
-## msg is the whole text: `<path>: <what>` (ADR 0074)
+## msg is the whole text: `<path>: <what>`
 proc newBgnError*(kind: BgnErrorKind, msg: string, offset: int64 = -1, needed: int64 = 0, path: string = ""): ref BgnError =
   result = newException(BgnError, msg)
   result.kind = kind
@@ -52,7 +52,7 @@ proc bgnReader*(data: openArray[byte], pos: int64 = 0): BgnReader =
   result.pos = pos
 
 ## the reader of bytes that were read (`x :T(input = data)`): bounded when more input cannot
-## change them (ADR 0074)
+## change them
 proc bgnRangeReader*(data: openArray[byte], bounded: bool): BgnReader =
   result = bgnReader(data)
   result.bounded = bounded
@@ -105,7 +105,7 @@ proc bgnNeed(r: BgnReader, n: int64, path: string) =
       raise bgnFail(bekInvalid, path, "the range ends early: " & bgnBytes(n) & " needed, " & $left & " left", r.pos)
     raise bgnFail(bekShortInput, path, "input ends: " & bgnBytes(n) & " needed, " & $left & " left", r.pos, n - left)
 
-## the rest of the input as a reader of its own (ADR 0061), which ends where r ends
+## the rest of the input as a reader of its own, which ends where r ends
 proc bgnRest*(r: BgnReader): BgnReader = r.bgnSub(0, r.bgnRemaining(), "", r.bounded)
 proc bgnBounded*(r: BgnReader): bool = r.bounded
 
