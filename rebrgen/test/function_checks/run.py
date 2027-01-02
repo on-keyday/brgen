@@ -3,8 +3,9 @@
 what may be 0 (ADR 0057). What the generated code does is tested by the inputs of src/test/function_checks.bgn.
 
 - In src/test/function_checks.bgn, each function fails_... is marked, and no function safe_... is.
-- No other .bgn of example/ and src/test has such a function: marking one changes its declaration, so a new one
-  is either written so that ebmgen sees it is safe, or listed in MARKED.
+- No other .bgn of example/, src/test and sample_app has such a function: marking one changes its declaration, so a
+  new one is either written so that ebmgen sees it is safe, or listed in MARKED.
+- In test/, only the .bgn of CALLED have one. What calls its functions by hand has to be changed with them.
 - With --no-function-check none of them is marked, and each has a warning instead.
 
 Usage (from rebrgen/, after ebmgen is built into tool/):
@@ -26,6 +27,8 @@ NOTE = re.compile(r"([^/\s]+\.bgn):\d+: note: fn (\S+) can fail \((.*)\); a call
 WARNING = re.compile(r"([^/\s]+\.bgn):\d+: warning: fn (\S+) is not checked \(--no-function-check\): (.*)")
 REASONS = ("index out of range", "not present", "division by zero", "the quotient does not fit", "the float does not fit")
 MARKED: set[tuple[str, str]] = set()  # (source, function)
+CALLED = {"ada_preconditions/needs.bgn", "ada_runtime/itself.bgn", "array_copy/failing.bgn", "array_copy/probe.bgn",
+          "array_copy/read_only.bgn", "eval_order/order.bgn"}
 
 
 def ebmgen(source: pl.Path, *options: str) -> tuple[int, str]:
@@ -54,7 +57,11 @@ def main() -> int:
     if code != 0 or NOTE.findall(text) or warned != own:
         problems.append(f"{TEST.name} --no-function-check: exit code {code}, without a warning: {sorted(own - warned)}, with one: {sorted(warned - own)}\n{text}")
 
-    sources = [f for d in (WORK_DIR.parent / "example", WORK_DIR / "src" / "test") for f in sorted(d.rglob("*.bgn")) if f != TEST]
+    tests = WORK_DIR / "test"
+    called = {tests / name for name in CALLED}
+    directories = (WORK_DIR.parent / "example", WORK_DIR / "src" / "test", WORK_DIR / "sample_app", tests)
+    sources = [f for d in directories for f in sorted(d.rglob("*.bgn"))
+               if f != TEST and f not in called and tests / "refused" not in f.parents]
     found = set()
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         for code, text in pool.map(ebmgen, sources):
