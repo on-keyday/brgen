@@ -59,7 +59,7 @@ namespace CODEGEN_NAMESPACE {
             "wait_order", "wand", "weak", "weak0", "weak1", "while", "wildcard", "wire", "with", "within", "wor",
             "xnor", "xor",
             // the runtime
-            "BgnError", "BgnReader", "BgnWriter", "bgn_error_kind",
+            "BgnAny", "BgnError", "BgnReader", "BgnWriter", "bgn_error_kind",
         };
         return reserved.contains(name) || name.starts_with("bgn_") || name.starts_with("BGN_");
     }

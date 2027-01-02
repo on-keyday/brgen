@@ -16,6 +16,10 @@ typedef enum int {
     BGN_UNSUPPORTED
 } bgn_error_kind;
 
+// The base of the classes of the formats: a union field holds one of them
+virtual class BgnAny;
+endclass
+
 // The failure of decode or encode.
 // - kind: a bgn_error_kind
 // - msg: the whole text, `<path>: <what>`
@@ -49,13 +53,68 @@ class BgnError;
     endfunction
 endclass
 
-// The reader of the input: pos counts the bytes from the start of data
+// The reader of the input: pos counts the bytes from the start of data.
+// - bounded: more input cannot give the bytes after data (a range of a known length): its end is
+//   wrong data, not a short input
+// - base: where data starts in the input (for the offset of an error)
 class BgnReader;
     byte unsigned data[$];
     longint pos;
+    bit bounded;
+    longint base;
 
     function new();
         pos = 0;
+        bounded = 0;
+        base = 0;
+    endfunction
+
+    // The reader of bytes that were read (`x :T(input = data)`)
+    static function BgnReader of_bytes(byte unsigned bytes[$], bit bounded);
+        BgnReader r;
+        r = new;
+        r.data = bytes;
+        r.bounded = bounded;
+        return r;
+    endfunction
+
+    // The reader of n bytes at offset from the position
+    function BgnError sub(longint offset, longint n, string path, bit bounded, output BgnReader s);
+        BgnError e;
+        longint left;
+        s = null;
+        left = offset > remaining() ? 0 : remaining() - offset;
+        if (offset < 0 || n < 0) begin
+            e = new(BGN_INVALID, path, $sformatf("a length is negative: %0d", n), base + pos);
+            return e;
+        end
+        if (offset > remaining() || n > left) begin
+            if (this.bounded) e = new(BGN_INVALID, path, $sformatf("input ends: the range needs %0d byte%s, %0d left", n, n == 1 ? "" : "s", left), base + pos + offset);
+            else e = new(BGN_SHORT_INPUT, path, $sformatf("input ends: the range needs %0d byte%s, %0d left", n, n == 1 ? "" : "s", left), base + pos + offset, n - left);
+            return e;
+        end
+        s = new;
+        for (longint i = 0; i < n; i++) s.data.push_back(data[pos + offset + i]);
+        s.bounded = bounded;
+        s.base = base + pos + offset;
+        return null;
+    endfunction
+
+    // The reader of the next n bytes; this one goes after them
+    function BgnError take(longint n, string path, output BgnReader s);
+        BgnError e;
+        e = sub(0, n, path, 1, s);
+        if (e != null) return e;
+        pos += n;
+        return null;
+    endfunction
+
+    // The reader of the rest
+    function BgnReader rest();
+        BgnReader s;
+        BgnError e;
+        e = sub(0, remaining(), "", bounded, s);
+        return s;
     endfunction
 
     function longint remaining();
@@ -68,11 +127,12 @@ class BgnReader;
         longint left;
         left = remaining();
         if (n < 0) begin
-            e = new(BGN_INVALID, path, $sformatf("a length is negative: %0d", n), pos);
+            e = new(BGN_INVALID, path, $sformatf("a length is negative: %0d", n), base + pos);
             return e;
         end
         if (n > left) begin
-            e = new(BGN_SHORT_INPUT, path, $sformatf("input ends: %0d byte%s needed, %0d left", n, n == 1 ? "" : "s", left), pos, n - left);
+            if (bounded) e = new(BGN_INVALID, path, $sformatf("the range ends early: %0d byte%s needed, %0d left", n, n == 1 ? "" : "s", left), base + pos);
+            else e = new(BGN_SHORT_INPUT, path, $sformatf("input ends: %0d byte%s needed, %0d left", n, n == 1 ? "" : "s", left), base + pos, n - left);
             return e;
         end
         return null;

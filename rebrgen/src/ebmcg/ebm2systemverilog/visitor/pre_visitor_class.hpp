@@ -40,6 +40,15 @@ DEFINE_VISITOR(pre_visitor) {
                     default:
                         break;
                 }
+                // the accessor of a member of a union is in the format that has the union:
+                // `<Member>_get_<name>` (relocate_anon_inner_properties)
+                if (auto prop_ref = fd->property()) {
+                    if (auto prop_stmt = module_->get_statement(prop_ref->id)) {
+                        if (auto prop = prop_stmt->body.property_decl(); prop && get_id(prop->parent_struct) != get_id(fd->parent_format)) {
+                            name = module_->get_associated_identifier(prop->parent_struct) + "_" + name;
+                        }
+                    }
+                }
             }
         }
         name = sv_fix_name(std::move(name));

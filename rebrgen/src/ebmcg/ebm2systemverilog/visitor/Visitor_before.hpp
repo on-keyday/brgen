@@ -28,3 +28,8 @@ CodeWriter enum_section;
 int in_program = 0;
 // the variables of the file: variables of the package, before the classes
 CodeWriter global_section;
+// the classes of the members of the unions: classes of the package too
+CodeWriter union_section;
+// the classes that a union can hold: each gets `bgn_as_<Class>` and `bgn_new_<Class>`
+std::vector<std::string> union_arms;
+std::set<std::string> union_arm_names;

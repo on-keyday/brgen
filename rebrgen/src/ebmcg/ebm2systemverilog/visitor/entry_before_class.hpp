@@ -140,6 +140,17 @@ DEFINE_VISITOR(entry_before) {
         return Result(name);
     };
 
+    // a union of formats is the base of the classes; a union of values of one type is that type
+    config.struct_union_type_custom = [](Context_Type_STRUCT_UNION&) -> expected<Result> {
+        return Result("BgnAny");
+    };
+    config.variant_type_custom = [](Context_Type_VARIANT& ctx) -> expected<Result> {
+        if (is_nil(ctx.variant_desc.common_type)) {
+            return unexpect_error("ebm2systemverilog: a union of values without a common type is not supported yet");
+        }
+        return pass;
+    };
+
     // `T'(x)`: a cast of SystemVerilog to a type of one name
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -148,6 +159,17 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(to, ctx.get(ctx.type));
         MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
+        MAYBE(from_expr, ctx.get(ctx.type_cast_desc.source_expr));
+        MAYBE(from, ctx.get(from_expr.body.type));
+        if (to.body.kind == ebm::TypeKind::STRUCT_UNION) {
+            // a class is a BgnAny
+            return source;
+        }
+        if (from.body.kind == ebm::TypeKind::STRUCT_UNION) {
+            // the member out of the union: null when the union holds another one
+            MAYBE(type, ctx.visit(ctx.type));
+            return CODE("bgn_as_", type.to_writer(), "(", source.to_writer(), ")");
+        }
         if (to.body.kind == ebm::TypeKind::BOOL) {
             return CODE("(", source.to_writer(), " != 0)");
         }
@@ -184,13 +206,26 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         auto name = std::string(ctx.identifier());
         ctx.config().class_names.push_back(name);
-        return CODELINE("class ", name, ";");
+        // every class is a BgnAny: a union field holds one of them
+        return CODELINE("class ", name, " extends BgnAny;");
     };
 
     config.field_decl_custom = [](Context_Statement_FIELD_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.field_decl.is_state_variable()) {
             return Result{};
+        }
+        if (is_whole_input_field(ctx, ctx.item_id)) {
+            return CODELINE("BgnReader ", ctx.identifier(), ";");
+        }
+        // the classes of the members of a union field are classes of the package
+        MAYBE(members, struct_union_members(ctx, ctx.field_decl.field_type));
+        for (auto& m : members) {
+            ctx.config().union_section.write(m.second.to_writer());
+            auto arm = std::string(ctx.identifier(m.first));
+            if (ctx.config().union_arm_names.insert(arm).second) {
+                ctx.config().union_arms.push_back(arm);
+            }
         }
         MAYBE(type, ctx.visit(ctx.field_decl.field_type));
         if (is_nil(ctx.field_decl.parent_struct)) {
@@ -269,8 +304,16 @@ DEFINE_VISITOR(entry_before) {
             }
             return CODELINE(name, " = ", d.to_writer(), ";");
         }
-        MAYBE(init, ctx.visit(ctx.var_decl.initial_value));
-        return CODELINE(name, " = ", init.to_writer(), ";");
+        // the statements that the value writes (a read, a conditional) come first
+        CodeWriter w;
+        {
+            auto add = ctx.add_writer();
+            MAYBE(init, ctx.visit(ctx.var_decl.initial_value));
+            MAYBE(got, ctx.get_writer());
+            w.merge(std::move(got.get()));
+            w.writeln(name, " = ", init.to_writer(), ";");
+        }
+        return w;
     };
 
     config.default_value_custom = [](Context_Expression_DEFAULT_VALUE& ctx) -> expected<Result> {
@@ -293,6 +336,9 @@ DEFINE_VISITOR(entry_before) {
                 return Result("new");
             case ebm::TypeKind::VECTOR:
                 return Result("{}");
+            case ebm::TypeKind::STRUCT_UNION:
+                // a union holds no member until one is chosen
+                return Result("null");
             case ebm::TypeKind::ENCODER_RETURN:
             case ebm::TypeKind::DECODER_RETURN:
                 return Result("null");
@@ -304,8 +350,8 @@ DEFINE_VISITOR(entry_before) {
     // Integers and enums of whole bytes: the reader and the writer of the runtime
     config.read_data_custom = [](Context_Statement_READ_DATA& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        if (ctx.read_data.attribute.is_peek()) {
-            return unexpect_error("ebm2systemverilog: peek is not supported yet");
+        if (ctx.read_data.attribute.is_peek() && (ctx.read_data.lowered_statement() || !is_bytes_type(ctx, ctx.read_data.data_type))) {
+            return unexpect_error("ebm2systemverilog: peek is supported only for a byte array of fixed size");
         }
         if (is_bytes_type(ctx, ctx.read_data.data_type)) return pass;
         if (!whole_bytes_lowering(ctx.read_data.lowered_statement())) return pass;
@@ -342,9 +388,8 @@ DEFINE_VISITOR(entry_before) {
     config.read_data_bytes_io_wrapper = [](Context_Statement_READ_DATA& ctx, BytesType cand, Result target, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.read_data.lowered_statement()) return pass;
-        if (ctx.read_data.attribute.is_peek()) {
-            return unexpect_error("ebm2systemverilog: peek is not supported yet");
-        }
+        // a peek reads the bytes and goes back to where it was
+        const bool peek = ctx.read_data.attribute.is_peek();
         std::string size;
         if (auto dyn = ctx.read_data.size.ref(); dyn && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
             size = io_ + ".remaining()";
@@ -357,6 +402,10 @@ DEFINE_VISITOR(entry_before) {
         MAYBE_VOID(declared, sv_declare_local(ctx, "longint", "bgn_n"));
         MAYBE(path, ebmcodegen::util::io_error_path(ctx, from_weak(ctx.read_data.field)));
         CodeWriter w;
+        if (peek) {
+            MAYBE_VOID(declared_p, sv_declare_local(ctx, "longint", "bgn_p"));
+            w.writeln("bgn_p = ", io_, ".pos;");
+        }
         w.writeln("bgn_n = ", size, ";");
         w.writeln(e, " = ", io_, ".need(bgn_n, ", sv_string_literal(path), ");");
         w.writeln("if (", e, " != null) return ", e, ";");
@@ -366,6 +415,10 @@ DEFINE_VISITOR(entry_before) {
         }
         else {
             w.writeln("for (longint bgn_i = 0; bgn_i < bgn_n; bgn_i++) ", target.to_writer(), "[bgn_i] = ", io_, ".next();");
+        }
+        if (peek) {
+            w.writeln(io_, ".pos = bgn_p;");
+            return w;
         }
         ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, "bgn_n");
         return w;
@@ -381,6 +434,114 @@ DEFINE_VISITOR(entry_before) {
         ebmcodegen::util::append_runtime_offset(ctx, ctx.write_data.io_ref, w, "bgn_n");
         return w;
     };
+    // Subranges: a reader of the bytes of the range, or a writer whose bytes go to the output after.
+    // The locals have the id of the statement: a range can be in another one
+    config.subrange_offset_is_followed = true;
+    config.whole_input_type = "BgnReader";
+    config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        return CODELINE(runtime_state.to_writer(), ".whole_input = ", io_, ".rest();");
+    };
+    // `x :T(input = data)`: the reader of the bytes. An end inside them is wrong data, unless they
+    // are the rest of an input that can grow (util::range_end)
+    config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result bytes, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
+            MAYBE_VOID(declared, sv_declare_local(ctx, "BgnReader", io_));
+            std::string bounded = "1";
+            if (ebmcodegen::util::range_end(ctx, ctx.sub_byte_range) != ebmcodegen::util::RangeEnd::fixed) {
+                bounded = is_nil(ctx.sub_byte_range.parent_io_ref) ? "0" : std::string(ctx.identifier(ctx.sub_byte_range.parent_io_ref)) + ".bounded";
+            }
+            w.writeln(io_, " = BgnReader::of_bytes(", bytes.to_writer(), ", ", bounded, ");");
+            w.write(do_io.to_writer());
+        }
+        else {
+            MAYBE_VOID(declared, sv_declare_local(ctx, "BgnWriter", io_));
+            w.writeln(io_, " = new;");
+            w.write(do_io.to_writer());
+            w.writeln(bytes.to_writer(), " = ", io_, ".data;");
+        }
+        return w;
+    };
+    // a range at an offset of the whole input (ADR 0061)
+    config.sub_byte_range_at_offset_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, Result offset, std::optional<Result> length, Result do_io) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto id = std::to_string(get_id(ctx.item_id));
+        auto off = "bgn_sub_offset_" + id, len = "bgn_sub_len_" + id, start = "bgn_rs_start_" + id;
+        MAYBE_VOID(d1, sv_declare_local(ctx, "BgnReader", io_));
+        MAYBE_VOID(d2, sv_declare_local(ctx, "BgnReader", "bgn_whole"));
+        MAYBE_VOID(d3, sv_declare_local(ctx, "longint", off));
+        MAYBE_VOID(d4, sv_declare_local(ctx, "longint", len));
+        MAYBE_VOID(d5, sv_declare_local(ctx, "longint", start));
+        MAYBE(e, sv_error_var(ctx));
+        CodeWriter w;
+        w.writeln("bgn_whole = runtime_state.whole_input;");
+        w.writeln(off, " = longint'(", offset.to_writer(), ");");
+        if (length) {
+            w.writeln(len, " = longint'(", length->to_writer(), ");");
+        }
+        else {
+            w.writeln(len, " = bgn_whole.remaining() - ", off, ";");
+        }
+        w.writeln("if (", off, " < 0 || ", len, " < 0 || ", off, " > bgn_whole.remaining() || ", len, " > bgn_whole.remaining() - ", off, ") begin");
+        w.indent_writeln(e, " = new(BGN_SHORT_INPUT, \"\", $sformatf(\"subrange out of the input: %0d bytes at offset %0d, but the input has %0d\", ", len, ", ", off, ", bgn_whole.remaining()), ", off, ", ", len, ");");
+        w.indent_writeln("return ", e, ";");
+        w.writeln("end");
+        // a range of a known length ends where it ends; one up to the end of the input ends there
+        w.writeln(e, " = bgn_whole.sub(", off, ", ", len, ", \"\", ", length ? "1" : "bgn_whole.bounded", ", ", io_, ");");
+        w.writeln("if (", e, " != null) return ", e, ";");
+        w.writeln(start, " = runtime_state.offset;");
+        w.writeln("runtime_state.offset = ", off, ";");
+        w.write(do_io.to_writer());
+        w.writeln("runtime_state.offset = ", start, ";");
+        return w;
+    };
+    // `x :T(input.subrange(n))`: the reader of the next n bytes, or a writer whose bytes must be n
+    config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length, Result do_io, bool track_offset) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        const bool input = ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT;
+        auto id = std::to_string(get_id(ctx.item_id));
+        auto len = "bgn_sub_len_" + id, start = "bgn_rs_start_" + id;
+        MAYBE_VOID(d1, sv_declare_local(ctx, input ? "BgnReader" : "BgnWriter", io_));
+        MAYBE_VOID(d2, sv_declare_local(ctx, "longint", len));
+        MAYBE(e, sv_error_var(ctx));
+        CodeWriter w;
+        w.writeln(len, " = longint'(", length.to_writer(), ");");
+        if (input) {
+            w.writeln(e, " = ", parent_io_, ".take(", len, ", \"\", ", io_, ");");
+            w.writeln("if (", e, " != null) return ", e, ";");
+        }
+        else {
+            w.writeln(io_, " = new;");
+        }
+        if (track_offset) {
+            MAYBE_VOID(d3, sv_declare_local(ctx, "longint", start));
+            w.writeln(start, " = runtime_state.offset;");
+        }
+        w.write(do_io.to_writer());
+        if (track_offset) {
+            w.writeln("runtime_state.offset = ", start, " + ", len, ";");
+        }
+        if (!input) {
+            w.writeln("if (longint'(", io_, ".data.size()) != ", len, ") begin");
+            w.indent_writeln(e, " = new(BGN_VALUE, \"\", \"length mismatch\");");
+            w.indent_writeln("return ", e, ";");
+            w.writeln("end");
+            w.writeln(parent_io_, ".data = {", parent_io_, ".data, ", io_, ".data};");
+        }
+        return w;
+    };
+
+    // the input has n bytes more
+    config.can_read_stream_visitor = [](Context_Expression_CAN_READ_STREAM& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(size_str, get_size_str(ctx, ctx.num_bytes));
+        return CODE("(", ctx.identifier(ctx.io_ref), ".remaining() >= longint'(", size_str, "))");
+    };
+    // the native order is little, as the reader takes it (read_uint)
+    config.native_endian_check = "1'b1";
+
     config.get_remaining_bytes_custom = [](Context_Expression_GET_REMAINING_BYTES& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         return CODE(ctx.identifier(ctx.io_ref), ".remaining()");
@@ -457,7 +618,67 @@ DEFINE_VISITOR(entry_before) {
             ctx.init_check.init_check_type == ebm::InitCheckType::field_init_decode) {
             return Result{};
         }
-        return unexpect_error("ebm2systemverilog: a union field is not supported yet");
+        // the union holds the member of the case: `bgn_as_<Member>(u)` is null when it holds another
+        MAYBE(field, ctx.visit(ctx.init_check.target_field));
+        MAYBE(expect_expr, ctx.get(ctx.init_check.expect_value));
+        MAYBE(target_expr, ctx.get(ctx.init_check.target_field));
+        if (!ctx.is(ebm::TypeKind::STRUCT_UNION, target_expr.body.type)) {
+            return unexpect_error("ebm2systemverilog: a union of values without a common type is not supported yet");
+        }
+        MAYBE(arm, ctx.visit(expect_expr.body.type));
+        CodeWriter w;
+        w.writeln("if (bgn_as_", arm.to_writer(), "(", field.to_writer(), ") == null) begin");
+        {
+            auto scope = w.indent_scope();
+            switch (ctx.init_check.init_check_type) {
+                case ebm::InitCheckType::union_init_encode: {
+                    MAYBE(path, union_error_path(ctx, ctx.init_check));
+                    MAYBE(e, sv_error_var(ctx));
+                    w.writeln(e, " = new(BGN_VALUE, ", sv_string_literal(path), ", ", sv_string_literal(union_error_text), ");");
+                    w.writeln("return ", e, ";");
+                    break;
+                }
+                case ebm::InitCheckType::union_get: {
+                    MAYBE(func_decl, ctx.get_field<"id.func_decl">(ctx.init_check.related_function));
+                    MAYBE(default_, as_DEFAULT_VALUE(ctx, func_decl.return_type));
+                    w.writeln("return ", default_.to_writer(), ";");
+                    break;
+                }
+                default:
+                    w.writeln(field.to_writer(), " = bgn_new_", arm.to_writer(), "();");
+                    break;
+            }
+        }
+        w.writeln("end");
+        return w;
+    };
+
+    // the accessor of a member of a union is a function of the format that has the union; a field
+    // of a member is taken out of the union with `bgn_as_<Member>(u)`
+    config.relocate_anon_inner_properties = true;
+    config.member_access_custom = [](Context_Expression_MEMBER_ACCESS& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(prop_info, analyze_property_member_access(ctx, ctx.member, false));
+        if (prop_info) {
+            if (!prop_info->inner_anon || !prop_info->getter || is_nil(prop_info->getter->parent_format)) {
+                return pass;
+            }
+            return CODE("this.", ctx.identifier(prop_info->getter_ref), "(", prop_info->getter_params.state_args, ")");
+        }
+        auto member_stmt = ctx.template get_field<"member.body.id.instance">();
+        if (!member_stmt || member_stmt->body.kind != ebm::StatementKind::FIELD_DECL) {
+            return pass;
+        }
+        auto fd = member_stmt->body.field_decl();
+        if (!fd || fd->is_state_variable() || is_nil(fd->parent_struct)) {
+            return pass;
+        }
+        MAYBE(base_expr, ctx.get(ctx.base));
+        if (!ctx.is(ebm::TypeKind::STRUCT_UNION, base_expr.body.type)) {
+            return pass;
+        }
+        MAYBE(base, ctx.visit(ctx.base));
+        return CODE("bgn_as_", ctx.identifier(fd->parent_struct), "(", base.to_writer(), ").", ctx.identifier(member_stmt->id));
     };
 
     // The file is a package: the runtime, the typedefs, the enums and the classes
@@ -515,6 +736,20 @@ DEFINE_VISITOR(entry_before) {
             w.write(c.global_section);
             w.writeln();
         }
+        // the members of the unions: a cast of the base to one, and a new one as the base
+        for (auto& arm : c.union_arms) {
+            w.writeln("function automatic ", arm, " bgn_as_", arm, "(BgnAny a);");
+            w.indent_writeln(arm, " m;");
+            w.indent_writeln("if (!$cast(m, a)) return null;");
+            w.indent_writeln("return m;");
+            w.writeln("endfunction");
+            w.writeln("function automatic BgnAny bgn_new_", arm, "();");
+            w.indent_writeln(arm, " m = new;");
+            w.indent_writeln("return m;");
+            w.writeln("endfunction");
+            w.writeln();
+        }
+        w.write(c.union_section);
         w.write(body.to_writer());
         w.writeln("endpackage");
         return w;
