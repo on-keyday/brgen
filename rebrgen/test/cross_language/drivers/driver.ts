@@ -41,7 +41,8 @@ function dump(v: any): string {
 function members(v: any): string[] {
     const out: string[] = [];
     for (const [name, x] of Object.entries(v)) {
-        if (x === null || x === undefined) {
+        // $kind is the tag of an arm of a union (docs/decisions/0089)
+        if (x === null || x === undefined || name.startsWith("$")) {
             continue;
         }
         if (ANONYMOUS.test(name) && typeof x === "object" && !Array.isArray(x) && !ArrayBuffer.isView(x)) {

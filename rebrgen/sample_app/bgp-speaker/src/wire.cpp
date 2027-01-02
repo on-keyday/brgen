@@ -373,8 +373,8 @@ struct UpdateDecoder {
                         return;
                     }
                     Segment seg{static_cast<SegmentType>(t), {}};
-                    if (const auto* d4 = sg.data4(st)) seg.as.assign(d4->begin(), d4->end());
-                    else if (const auto* d2 = sg.data(st)) seg.as.assign(d2->begin(), d2->end());
+                    if (const auto* d4 = sg.data4()) seg.as.assign(d4->begin(), d4->end());
+                    else if (const auto* d2 = sg.data()) seg.as.assign(d2->begin(), d2->end());
                     if (seg.as.empty()) {
                         attr_error(code, name + ": an empty segment", attr, attr_len);  // RFC 7606 7.2
                         return;
@@ -401,7 +401,7 @@ struct UpdateDecoder {
                 }
                 std::array<std::uint8_t, 4> addr;
                 std::copy_n(ag->addr.begin(), 4, addr.begin());
-                std::uint32_t as = ag->as4(st) ? *ag->as4(st) : *ag->as(st);
+                std::uint32_t as = ag->as4() ? *ag->as4() : *ag->as();
                 a.aggregator = std::make_pair(as, addr);
                 break;
             }

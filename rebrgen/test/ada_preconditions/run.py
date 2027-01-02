@@ -73,13 +73,13 @@ EMPTY = {
         {"Has_Program_Headers (E)": "FALSE"},
     ),
     "http3": (
-        "D : DataFrame; F : FrameBody; Output : Bgn.Byte_Vector; State : FrameHeaderState;",
+        "D : DataFrame; F : FrameBody; Output : Bgn.Byte_Vector;",
         {
             "Encode (D, Output, St)": "BAD_VALUE DataFrame: a value of the state that it needs is not there",
             "Decode (D, Data, Input, St)": "INVALID DataFrame: a value of the state that it needs is not there",
             "Encode (F, Output, St)": "BAD_VALUE FrameBody: a value of the state that it needs is not there",
             "Decode (F, Data, Input, St)": "INVALID FrameBody: a value of the state that it needs is not there",
-            "Has_Data (F, State)": "FALSE",
+            "Has_Data (F)": "FALSE",
         },
     ),
 }

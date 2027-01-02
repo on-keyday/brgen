@@ -249,6 +249,7 @@
   "rebrgen/src/test/own_codec_tail.bgn InsideKnownLength": "format Own has its own fn decode, and a .wspec cannot run statements",
   "rebrgen/src/test/own_codec_with_state.bgn Holder": "an assignment in a format: a .wspec has no state",
   "rebrgen/src/test/parameter_store.bgn ParameterStore": "fn next assigns to a variable, and a value of a .wspec cannot change",
+  "rebrgen/src/test/peek_recursive.bgn PeekNode": "a named argument of this field is not supported by nast2wirespec",
   "rebrgen/src/test/peek_remaining.bgn PeekRemaining": "an array without a length, followed by something else: a .wspec cannot leave bytes for what follows",
   "rebrgen/src/test/peek_terminator.bgn PeekCrlf": "an array without a length, followed by something else: a .wspec cannot leave bytes for what follows",
   "rebrgen/src/test/peek_terminator.bgn PeekMark": "an array without a length, followed by something else: a .wspec cannot leave bytes for what follows",
