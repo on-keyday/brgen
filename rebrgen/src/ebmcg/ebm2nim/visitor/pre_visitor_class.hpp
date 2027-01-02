@@ -20,6 +20,7 @@
 #include "nim_helpers.hpp"
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
+    ebmcodegen::util::name_encode_without_checks(ctx, "encodeWithoutChecks");
     nim_set_identifier_modifier<InitialContext>(ctx);
     return pass;
 }

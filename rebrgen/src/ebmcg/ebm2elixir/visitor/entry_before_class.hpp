@@ -319,7 +319,7 @@ namespace CODEGEN_NAMESPACE {
         // the public form: a binary in and out, and an error as a value
         ebmcodegen::util::PublicCodecEntries entries;
         {
-            auto entry_of = [&](const ebm::StatementRef* fn) -> expected<std::optional<ebmcodegen::util::PublicCodecEntry>> {
+            auto entry_of = [&](std::string_view name, const ebm::StatementRef* fn) -> expected<std::optional<ebmcodegen::util::PublicCodecEntry>> {
                 if (!fn || is_nil(*fn)) {
                     return std::nullopt;
                 }
@@ -329,14 +329,19 @@ namespace CODEGEN_NAMESPACE {
                     target = *wrapper;
                 }
                 MAYBE(fn_decl, ctx.template get_field<"func_decl">(target));
-                ebmcodegen::util::PublicCodecEntry entry{.fn = target};
+                ebmcodegen::util::PublicCodecEntry entry{.name = name, .fn = target};
                 entry.extra_params.assign(fn_decl.params.container.begin() + 1, fn_decl.params.container.end());
                 return entry;
             };
-            MAYBE(decode_entry, entry_of(decl.decode_fn()));
-            MAYBE(encode_entry, entry_of(decl.encode_fn()));
+            MAYBE(decode_entry, entry_of("decode", decl.decode_fn()));
             entries.decode = std::move(decode_entry);
-            entries.encode = std::move(encode_entry);
+            MAYBE(encode_entry, entry_of("encode", decl.encode_fn()));
+            MAYBE(without_checks, entry_of(ctx.config().without_checks_name, encode_without_checks_of(ctx, decl)));
+            for (auto entry : {&encode_entry, &without_checks}) {
+                if (*entry) {
+                    entries.encodes.push_back(std::move(**entry));
+                }
+            }
         }
         auto extra = [&](const ebmcodegen::util::PublicCodecEntry& entry) {
             std::string result;
@@ -354,20 +359,20 @@ namespace CODEGEN_NAMESPACE {
             const auto call = std::format("{}(new(), data{})", ctx.identifier(entries.decode->fn), params);
             text += std::format("def decode(data{}) when is_binary(data) do\n  Runtime.decode(data, fn ->\n{}\n  end)\nend\n\n", params, results.size() == 2 ? "    " + call : std::format("    {} = {}\n    {{this, rest}}", code::tuple(results), call));
         }
-        if (entries.encode) {
-            MAYBE(shape, shape_of(ctx, entries.encode->fn));
+        for (auto& encode : entries.encodes) {
+            MAYBE(shape, shape_of(ctx, encode.fn));
             std::vector<std::string> results;
             if (shape.self) {
                 results.push_back("_");
             }
             results.push_back("data");
             results.resize(shape.size(), "_");
-            const auto params = extra(*entries.encode);
+            const auto params = extra(encode);
             text += "@doc \"Gives {:ok, binary} or {:error, error}\"\n";
-            text += std::format("def encode(this{0}) do\n  with {{:ok, data}} <- encode_to_iodata(this{0}), do: {{:ok, IO.iodata_to_binary(data)}}\nend\n\n", params);
-            text += "@doc \"As encode, but the bytes are an iodata\"\n";
-            const auto call = std::format("{}(this, []{})", ctx.identifier(entries.encode->fn), params);
-            text += std::format("def encode_to_iodata(%__MODULE__{{}} = this{}) do\n  Runtime.encode(fn ->\n{}\n  end)\nend\n\n", params, results.size() == 1 ? "    " + call : std::format("    {} = {}\n    data", code::tuple(results), call));
+            text += std::format("def {1}(this{0}) do\n  with {{:ok, data}} <- {1}_to_iodata(this{0}), do: {{:ok, IO.iodata_to_binary(data)}}\nend\n\n", params, encode.name);
+            text += std::format("@doc \"As {}, but the bytes are an iodata\"\n", encode.name);
+            const auto call = std::format("{}(this, []{})", ctx.identifier(encode.fn), params);
+            text += std::format("def {}_to_iodata(%__MODULE__{{}} = this{}) do\n  Runtime.encode(fn ->\n{}\n  end)\nend\n\n", encode.name, params, results.size() == 1 ? "    " + call : std::format("    {} = {}\n    data", code::tuple(results), call));
         }
         text += functions;
         while (text.ends_with("\n\n")) {

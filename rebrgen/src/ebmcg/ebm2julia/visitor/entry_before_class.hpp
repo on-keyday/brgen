@@ -726,27 +726,27 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("end");
                 w.writeln();
             }
-            if (auto& encode = entries.encode) {
-                MAYBE(extra, public_codec_extra_params(ctx, *encode));
+            for (auto& encode : entries.encodes) {
+                MAYBE(extra, public_codec_extra_params(ctx, encode));
                 w.writeln("\"the bytes of the value after those of buf\"");
-                w.writeln("function encode!(buf::Base.Vector{Core.UInt8}, self::", name, extra.first, ")");
+                w.writeln("function ", encode.name, "!(buf::Base.Vector{Core.UInt8}, self::", name, extra.first, ")");
                 {
                     auto scope2 = w.indent_scope();
                     w.writeln("bgnw = BgnWriter(buf)");
                     // an encode that changes the value (a field written from the bytes of another)
                     // changes a copy
-                    if (ctx.config().flow->changes_self(encode->fn)) {
-                        w.writeln(ctx.identifier(encode->fn), "(bgncopy(self), bgnw", extra.second, ")");
+                    if (ctx.config().flow->changes_self(encode.fn)) {
+                        w.writeln(ctx.identifier(encode.fn), "(bgncopy(self), bgnw", extra.second, ")");
                     }
                     else {
-                        w.writeln(ctx.identifier(encode->fn), "(self, bgnw", extra.second, ")");
+                        w.writeln(ctx.identifier(encode.fn), "(self, bgnw", extra.second, ")");
                     }
                     w.writeln("buf");
                 }
                 w.writeln("end");
                 w.writeln();
                 w.writeln("\"the bytes of the value\"");
-                w.writeln("encode(self::", name, extra.first, ") = encode!(Core.UInt8[], self", extra.second, ")");
+                w.writeln(encode.name, "(self::", name, extra.first, ") = ", encode.name, "!(Core.UInt8[], self", extra.second, ")");
                 w.writeln();
             }
         }

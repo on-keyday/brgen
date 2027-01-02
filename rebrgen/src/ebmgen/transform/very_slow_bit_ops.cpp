@@ -9,6 +9,7 @@
 #include "../convert/helper.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "ebmgen/common.hpp"
+#include "function_cloner.hpp"
 #include "transform.hpp"
 
 // very_slow_bit_ops (ADR 0046): derive bit-stream variants of ENCODE/DECODE functions.
@@ -42,38 +43,14 @@ namespace ebmgen {
 
     namespace {
 
-        bool is_decl_boundary(ebm::StatementKind k) {
-            switch (k) {
-                case ebm::StatementKind::FUNCTION_DECL:
-                case ebm::StatementKind::FIELD_DECL:
-                case ebm::StatementKind::COMPOSITE_FIELD_DECL:
-                case ebm::StatementKind::ENUM_DECL:
-                case ebm::StatementKind::ENUM_MEMBER_DECL:
-                case ebm::StatementKind::STRUCT_DECL:
-                case ebm::StatementKind::UNION_DECL:
-                case ebm::StatementKind::UNION_MEMBER_DECL:
-                case ebm::StatementKind::PROGRAM_DECL:
-                case ebm::StatementKind::PROPERTY_DECL:
-                case ebm::StatementKind::PROPERTY_MEMBER_DECL:
-                case ebm::StatementKind::METADATA:
-                case ebm::StatementKind::IMPORT_MODULE:
-                case ebm::StatementKind::ENDIAN_VARIABLE:  // shared endian state; may live outside the function body
-                    return true;
-                default:
-                    return false;
-            }
-        }
+        struct VerySlowDeriver : FunctionCloner {
+            VerySlowDeriver(TransformContext& tctx)
+                : FunctionCloner(tctx, "very_slow_bit_ops") {}
 
-        struct VerySlowDeriver {
-            TransformContext& tctx;
-            ConverterContext& ctx;
+            expected<ebm::StatementRef> clone_stmt(ebm::StatementRef ref) override;
+            expected<ebm::ExpressionRef> clone_expr(ebm::ExpressionRef ref) override;
 
-            std::unordered_map<std::uint64_t, ebm::StatementRef> stmt_map;
-            std::unordered_map<std::uint64_t, ebm::ExpressionRef> expr_map;
             std::unordered_set<std::uint64_t> variant_funcs;  // new ids of derived variant functions
-            std::vector<ebm::StatementRef> cloned_stmts;
-            std::vector<ebm::ExpressionRef> cloned_exprs;
-
             // bit-stream state lives in the RuntimeState companion (ADR 0039):
             // current_bit (0-7) + current_byte, threaded like the offset fields.
             // companion_binding: orig fn id -> param decl to bind call args to.
@@ -97,102 +74,8 @@ namespace ebmgen {
 
             size_t fallback_count = 0;  // terminals kept in byte-IO form
 
-            expected<ebm::StatementRef> clone_stmt(ebm::StatementRef ref);
-            expected<ebm::ExpressionRef> clone_expr(ebm::ExpressionRef ref);
-
-            template <class Body>
-            expected<void> rewrite_refs(Body& body) {
-                std::optional<Error> deferred;
-                body.visit([&](auto&& visitor, const char* name, auto&& val) -> void {
-                    if (deferred) {
-                        return;
-                    }
-                    using U = std::decay_t<decltype(val)>;
-                    if constexpr (std::is_same_v<U, ebm::WeakStatementRef>) {
-                        // deferred to fix_weak_refs (identity if target not cloned)
-                    }
-                    else if constexpr (std::is_same_v<U, ebm::LoweredStatementRef>) {
-                        auto r = clone_stmt(val.id);
-                        if (!r) {
-                            deferred = std::move(r.error());
-                            return;
-                        }
-                        val.id = *r;
-                    }
-                    else if constexpr (std::is_same_v<U, ebm::LoweredExpressionRef>) {
-                        auto r = clone_expr(val.id);
-                        if (!r) {
-                            deferred = std::move(r.error());
-                            return;
-                        }
-                        val.id = *r;
-                    }
-                    else if constexpr (std::is_same_v<U, ebm::StatementRef>) {
-                        auto r = clone_stmt(val);
-                        if (!r) {
-                            deferred = std::move(r.error());
-                            return;
-                        }
-                        val = *r;
-                    }
-                    else if constexpr (std::is_same_v<U, ebm::ExpressionRef>) {
-                        auto r = clone_expr(val);
-                        if (!r) {
-                            deferred = std::move(r.error());
-                            return;
-                        }
-                        val = *r;
-                    }
-                    else if constexpr (std::is_same_v<U, ebm::TypeRef> || std::is_same_v<U, ebm::IdentifierRef> ||
-                                       std::is_same_v<U, ebm::StringRef> || std::is_same_v<U, ebm::AnyRef>) {
-                        // shared tables; keep as-is
-                    }
-                    else
-                        VISITOR_RECURSE_CONTAINER(visitor, name, val)
-                    else VISITOR_RECURSE(visitor, name, val)
-                });
-                if (deferred) {
-                    return unexpect_error(std::move(*deferred));
-                }
-                return {};
-            }
-
-            template <class Body>
-            void rewrite_weak(Body& body) {
-                body.visit([&](auto&& visitor, const char* name, auto&& val) -> void {
-                    using U = std::decay_t<decltype(val)>;
-                    if constexpr (std::is_same_v<U, ebm::WeakStatementRef>) {
-                        if (auto it = stmt_map.find(get_id(val.id)); it != stmt_map.end()) {
-                            val.id = it->second;
-                        }
-                    }
-                    else if constexpr (std::is_same_v<U, ebm::StatementRef> || std::is_same_v<U, ebm::ExpressionRef> ||
-                                       std::is_same_v<U, ebm::LoweredStatementRef> || std::is_same_v<U, ebm::LoweredExpressionRef> ||
-                                       std::is_same_v<U, ebm::TypeRef> || std::is_same_v<U, ebm::IdentifierRef> ||
-                                       std::is_same_v<U, ebm::StringRef> || std::is_same_v<U, ebm::AnyRef>) {
-                        // already final
-                    }
-                    else
-                        VISITOR_RECURSE_CONTAINER(visitor, name, val)
-                    else VISITOR_RECURSE(visitor, name, val)
-                });
-            }
-
             expected<void> fix_weak_refs() {
-                for (auto& ref : cloned_stmts) {
-                    auto* s = ctx.repository().get_statement(ref);
-                    if (!s) {
-                        return unexpect_error("very_slow_bit_ops: cloned statement {} not found", get_id(ref));
-                    }
-                    rewrite_weak(s->body);
-                }
-                for (auto& ref : cloned_exprs) {
-                    auto* e = ctx.repository().get_expression(ref);
-                    if (!e) {
-                        return unexpect_error("very_slow_bit_ops: cloned expression {} not found", get_id(ref));
-                    }
-                    rewrite_weak(e->body);
-                }
+                MAYBE_VOID(rebound, rebind_weak_refs());
                 // RESERVE_DATA pairs with a terminal WRITE_DATA via weak ref. In slice
                 // backends the reserve doubles as buffer materialization (re-slicing the
                 // buffer into the output window). When the paired write was replaced by
@@ -860,32 +743,6 @@ namespace ebmgen {
                 return {};
             }
 
-            expected<void> register_method(ebm::WeakStatementRef parent_format, ebm::StatementRef variant) {
-                auto format_ref = from_weak(parent_format);
-                if (is_nil(format_ref)) {
-                    print_if_verbose("very_slow_bit_ops: variant ", get_id(variant), " has no parent format; it may be removed as unused\n");
-                    return {};
-                }
-                auto* fmt = ctx.repository().get_statement(format_ref);
-                if (!fmt) {
-                    return unexpect_error("very_slow_bit_ops: parent format {} not found", get_id(format_ref));
-                }
-                auto struct_decl = fmt->body.struct_decl();
-                if (!struct_decl) {
-                    return unexpect_error("very_slow_bit_ops: parent format {} is not a struct decl but {}", get_id(format_ref), to_string(fmt->body.kind));
-                }
-                if (struct_decl->has_functions()) {
-                    append(*struct_decl->methods(), variant);
-                }
-                else {
-                    struct_decl->has_functions(true);
-                    ebm::Block methods;
-                    append(methods, variant);
-                    struct_decl->methods(std::move(methods));
-                }
-                return {};
-            }
-
             expected<void> derive_one(ebm::StatementRef orig_ref, ebm::StatementRef variant_ref) {
                 auto* orig_stmt = ctx.repository().get_statement(orig_ref);
                 if (!orig_stmt) {
@@ -1061,7 +918,7 @@ namespace ebmgen {
             if (!stmt) {
                 return unexpect_error("very_slow_bit_ops: statement {} not found", get_id(ref));
             }
-            if (is_decl_boundary(stmt->body.kind)) {
+            if (is_shared_declaration(stmt->body)) {
                 return ref;
             }
             MAYBE(new_id, ctx.repository().new_statement_id());
@@ -1158,7 +1015,7 @@ namespace ebmgen {
             }
         }
 
-        VerySlowDeriver deriver{tctx, ctx};
+        VerySlowDeriver deriver{tctx};
         if (targets.empty()) {
             return {};
         }

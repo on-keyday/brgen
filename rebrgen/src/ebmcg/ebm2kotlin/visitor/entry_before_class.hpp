@@ -605,14 +605,14 @@ DEFINE_VISITOR(entry_before) {
                     }
                     w.writeln("}");
                 }
-                if (auto& encode = entries.encode) {
-                    MAYBE(extra, public_codec_extra_params(ctx, *encode));
+                for (auto& encode : entries.encodes) {
+                    MAYBE(extra, public_codec_extra_params(ctx, encode));
                     w.writeln();
-                    w.writeln("fun encode(", extra.first.empty() ? "" : extra.first.substr(2), "): ByteArray {");
+                    w.writeln("fun ", encode.name, "(", extra.first.empty() ? "" : extra.first.substr(2), "): ByteArray {");
                     {
                         auto scope2 = w.indent_scope();
                         w.writeln("val w = BgnWriter()");
-                        w.writeln("this.", ctx.identifier(encode->fn), "(w", extra.second, ")");
+                        w.writeln("this.", ctx.identifier(encode.fn), "(w", extra.second, ")");
                         w.writeln("return w.data()");
                     }
                     w.writeln("}");

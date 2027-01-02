@@ -124,7 +124,7 @@ namespace CODEGEN_NAMESPACE {
             if (fn->kind == ebm::FunctionKind::ENCODE || fn->kind == ebm::FunctionKind::DECODE) {
                 // one name for all of the formats, told apart by the type of Self; the two of a
                 // format with state variables are told apart by their parameters
-                name = fn->kind == ebm::FunctionKind::ENCODE ? "Encode" : "Decode";
+                name = fn->kind == ebm::FunctionKind::DECODE ? "Decode" : is_encode_without_checks(ctx, *fn) ? "Encode_Without_Checks" : "Encode";
                 used.insert(ada_lower(name));
                 config.method_names.insert(ada_lower(name));
                 set_ada_name(ctx, stmt.id, name);

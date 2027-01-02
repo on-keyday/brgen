@@ -1,0 +1,7 @@
+# A union holds the case that decode or a setter wrote. When the condition chooses another case
+# (t was changed afterwards), encode fails: the union holds another case than its condition chooses.
+format P:
+    t :u8
+    match t:
+        1 => x :u8
+        2 => y :u16

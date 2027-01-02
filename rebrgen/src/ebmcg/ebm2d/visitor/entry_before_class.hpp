@@ -634,38 +634,42 @@ DEFINE_VISITOR(entry_before) {
                     w.writeln("}");
                     w.writeln();
                 }
-                if (auto& encode = entries.encode) {
-                    MAYBE(extra, public_codec_extra_params(ctx, *encode));
+                for (auto& encode : entries.encodes) {
+                    MAYBE(extra, public_codec_extra_params(ctx, encode));
                     w.writeln("/// the bytes of the value after those of buf");
-                    w.writeln("void encodeTo(ref ubyte[] buf", extra.first, ") const {");
+                    const auto to = std::string(encode.name) + "To";
+                    w.writeln("void ", to, "(ref ubyte[] buf", extra.first, ") const {");
                     {
                         auto scope2 = w.indent_scope();
                         w.writeln("auto bgnW = BgnWriter(buf);");
                         w.writeln("scope (exit) buf = bgnW.data;");
                         // an encode that changes the value (a field written from the bytes of
                         // another) changes a copy
-                        if (ctx.config().flow->changes_self(encode->fn)) {
+                        if (ctx.config().flow->changes_self(encode.fn)) {
                             w.writeln("auto bgnObj = bgnCopy(this);");
-                            w.writeln("bgnObj.", ctx.identifier(encode->fn), "(bgnW", extra.second, ");");
+                            w.writeln("bgnObj.", ctx.identifier(encode.fn), "(bgnW", extra.second, ");");
                         }
                         else {
                             // the one @trusted of the file (ADR 0082): this encode does not change
                             // the value (StateFlow), and the methods are not const
                             w.writeln("auto bgnSelf = () @trusted { return cast(", name, "*) &this; }();");
-                            w.writeln("bgnSelf.", ctx.identifier(encode->fn), "(bgnW", extra.second, ");");
+                            w.writeln("bgnSelf.", ctx.identifier(encode.fn), "(bgnW", extra.second, ");");
                         }
                     }
                     w.writeln("}");
                     w.writeln();
                     w.writeln("/// the bytes of the value");
-                    w.writeln("ubyte[] encode(", extra.first.empty() ? "" : extra.first.substr(2), ") const {");
+                    w.writeln("ubyte[] ", encode.name, "(", extra.first.empty() ? "" : extra.first.substr(2), ") const {");
                     {
                         auto scope2 = w.indent_scope();
                         w.writeln("ubyte[] bgnBuf;");
-                        w.writeln("encodeTo(bgnBuf", extra.second, ");");
+                        w.writeln(to, "(bgnBuf", extra.second, ");");
                         w.writeln("return bgnBuf;");
                     }
                     w.writeln("}");
+                    if (&encode != &entries.encodes.back()) {
+                        w.writeln();
+                    }
                 }
             }
         }

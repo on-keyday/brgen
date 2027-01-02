@@ -1,0 +1,2 @@
+# ExecTapRecord: the arm exec_ended with exit_code = -2^31
+03 b2 52 03 af f3 8a 3c 23 00 80 00 00 00

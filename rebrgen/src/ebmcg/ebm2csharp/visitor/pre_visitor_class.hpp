@@ -42,6 +42,7 @@ inline bool is_csharp_reserved(const std::string& name) {
 
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
+    ebmcodegen::util::name_encode_without_checks(ctx, "encodeWithoutChecks");
     // C# puts fields and methods in a single declaration space: a property
     // accessor named after its backing public field (e.g. the constrained
     // vector setter `data(...)` next to field `data`) is CS0102. Prefix all

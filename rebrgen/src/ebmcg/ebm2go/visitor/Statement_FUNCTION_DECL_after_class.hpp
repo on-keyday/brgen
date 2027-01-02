@@ -44,5 +44,13 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL_after) {
     /*here to write the hook*/
     auto name = ctx.identifier(ctx.item_id);
     ctx.flags().debug_timing(name.c_str());
+    if (auto& saved = ctx.config().io_before_without_checks; saved && saved->function == get_id(ctx.item_id)) {
+        ctx.config().io_strategy = saved->io_strategy;
+        ctx.config().encoder_input_type = saved->encoder_input_type;
+        ctx.config().encoder_return_type = saved->encoder_return_type;
+        ctx.config().encode_fn_name = saved->encode_fn_name;
+        ctx.config().expression_memoization_config.memoized_items.clear();
+        saved.reset();
+    }
     return pass;
 }

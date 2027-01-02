@@ -460,15 +460,15 @@ DEFINE_VISITOR(entry_before) {
                     }
                     w.writeln("}");
                 }
-                if (auto& encode = entries.encode) {
-                    const bool more = !encode->extra_params.empty();
+                for (auto& encode : entries.encodes) {
+                    const bool more = !encode.extra_params.empty();
                     w.writeln();
-                    w.writeln("public function encode(", more ? "mixed ...$args" : "", "): string");
+                    w.writeln("public function ", encode.name, "(", more ? "mixed ...$args" : "", "): string");
                     w.writeln("{");
                     {
                         auto scope2 = w.indent_scope();
                         w.writeln("$w = new BgnWriter();");
-                        w.writeln("$this->", ctx.identifier(encode->fn), "($w", more ? ", ...$args" : "", ");");
+                        w.writeln("$this->", ctx.identifier(encode.fn), "($w", more ? ", ...$args" : "", ");");
                         w.writeln("return $w->data;");
                     }
                     w.writeln("}");

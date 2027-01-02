@@ -18,6 +18,7 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
+    ebmcodegen::util::name_encode_without_checks(ctx, "encodeWithoutChecks");
     // A word of Kotlin is a name with `_` after it. The encode and decode of a format take a reader
     // or a writer of this file: the public ones of the same names take and give a ByteArray.
     // A type and a function outside of a format must not be a type of Kotlin or of the runtime.

@@ -2319,20 +2319,62 @@ namespace ebmcodegen::util {
     // calls: the wrapper that gives the state variables their first values, if there is one, and
     // the parameters after its reader or writer (the state variables).
     struct PublicCodecEntry {
+        std::string_view name;  // of the public one: decode, encode or encode_without_checks
         ebm::StatementRef fn;
         std::vector<ebm::StatementRef> extra_params;
     };
 
     struct PublicCodecEntries {
         std::optional<PublicCodecEntry> decode;
-        std::optional<PublicCodecEntry> encode;
+        // encode, and encode_without_checks with the option of ebmgen (ADR 0087)
+        std::vector<PublicCodecEntry> encodes;
     };
+
+    // For a language that writes the names of its own in another way: encodeWithoutChecks. Once, before any
+    // name is asked for.
+    void name_encode_without_checks(auto&& ctx, std::string name) {
+        auto& current = ctx.config().without_checks_name;
+        for (auto& ident : ctx.ebm.identifiers) {
+            // also encode_without_checks_impl and the like
+            if (ident.body.data.starts_with(current)) {
+                ident.body.data.replace(0, current.size(), name);
+            }
+        }
+        current = std::move(name);
+    }
+
+    // Is it made by ebmgen --encode-without-checks (ADR 0087): also the one that writes at a bit offset (ADR 0046)
+    bool is_any_encode_without_checks(auto&& ctx, const ebm::FunctionDecl& func) {
+        if (func.kind != ebm::FunctionKind::ENCODE) {
+            return false;
+        }
+        auto name = ctx.module().get_identifier(func.name);
+        return name && name->body.data.starts_with(ctx.config().without_checks_name);
+    }
+
+    // Is it the encode that ebmgen --encode-without-checks adds, or the one under its wrapper
+    bool is_encode_without_checks(auto&& ctx, const ebm::FunctionDecl& func) {
+        return !func.attribute.is_very_slow() && is_any_encode_without_checks(ctx, func);
+    }
+
+    // The one of a struct (the one under its wrapper, if there is a wrapper), or nullptr
+    const ebm::StatementRef* encode_without_checks_of(auto&& ctx, const ebm::StructDecl& decl) {
+        if (auto methods = decl.methods()) {
+            for (auto& ref : methods->container) {
+                auto func = ctx.template get_field<"func_decl">(ref);
+                if (func && is_encode_without_checks(ctx, *func)) {
+                    return &ref;
+                }
+            }
+        }
+        return nullptr;
+    }
 
     // The public decode and encode of the format of a STRUCT_DECL (ctx), each if the format has
     // one. A member of a union field (has_related_variant) is left to the caller.
     ebmgen::expected<PublicCodecEntries> public_codec_entries(auto&& ctx) {
         PublicCodecEntries entries;
-        auto entry_of = [&](auto fn_) -> ebmgen::expected<std::optional<PublicCodecEntry>> {
+        auto entry_of = [&](std::string_view name, const ebm::StatementRef* fn_) -> ebmgen::expected<std::optional<PublicCodecEntry>> {
             if (!fn_ || is_nil(*fn_)) {
                 return std::nullopt;
             }
@@ -2342,7 +2384,7 @@ namespace ebmcodegen::util {
                 fn = wrapper;
             }
             MAYBE(decl, ctx.template get_field<"func_decl">(*fn));
-            PublicCodecEntry entry{.fn = *fn};
+            PublicCodecEntry entry{.name = name, .fn = *fn};
             bool first = true;
             for (auto& p : decl.params.container) {
                 if (first) {
@@ -2353,10 +2395,15 @@ namespace ebmcodegen::util {
             }
             return entry;
         };
-        MAYBE(decode, entry_of(ctx.struct_decl.decode_fn()));
-        MAYBE(encode, entry_of(ctx.struct_decl.encode_fn()));
+        MAYBE(decode, entry_of("decode", ctx.struct_decl.decode_fn()));
         entries.decode = std::move(decode);
-        entries.encode = std::move(encode);
+        MAYBE(encode, entry_of("encode", ctx.struct_decl.encode_fn()));
+        MAYBE(without_checks, entry_of(ctx.config().without_checks_name, encode_without_checks_of(ctx, ctx.struct_decl)));
+        for (auto entry : {&encode, &without_checks}) {
+            if (*entry) {
+                entries.encodes.push_back(std::move(**entry));
+            }
+        }
         return entries;
     }
 
@@ -3397,6 +3444,14 @@ namespace ebmcodegen::util {
     ebmgen::expected<void> emit_struct_user_methods(auto&& ctx, CodeWriter& w) {
         if (auto methods = ctx.struct_decl.methods()) {
             for (const auto& method_ref : methods->container) {
+                if (ctx.config().struct_encode_without_checks_wrapper) {
+                    MAYBE(func, ctx.template get_field<"func_decl">(method_ref));
+                    if (is_encode_without_checks(ctx, func)) {
+                        MAYBE(encode, ctx.config().struct_encode_without_checks_wrapper(ctx, method_ref));
+                        w.writeln(encode.to_writer());
+                        continue;
+                    }
+                }
                 MAYBE(method, ctx.visit(method_ref));
                 w.writeln(method.to_writer());
             }

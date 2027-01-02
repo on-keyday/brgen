@@ -106,7 +106,7 @@ namespace ebmgen {
         return {};
     }
 
-    expected<void> transform(TransformContext& ctx, bool debug, std::function<void(const char*)> timer, bool very_slow_bit_ops) {
+    expected<void> transform(TransformContext& ctx, bool debug, std::function<void(const char*)> timer, bool very_slow_bit_ops, bool encode_without_checks) {
         MAYBE_VOID(format_casts, check_format_casts(ctx));
         // before the transforms that copy the flag to the functions they make
         MAYBE_VOID(mutable_functions, propagate_mutable(ctx));
@@ -165,6 +165,12 @@ namespace ebmgen {
         MAYBE_VOID(runtime_state, lower_runtime_state(ctx));
         if (timer) {
             timer("lower runtime state");
+        }
+        if (encode_without_checks) {
+            MAYBE_VOID(without_checks, derive_encode_without_checks(ctx));
+            if (timer) {
+                timer("derive encode without checks");
+            }
         }
         if (very_slow_bit_ops) {
             MAYBE_VOID(very_slow, derive_very_slow_bit_ops(ctx));

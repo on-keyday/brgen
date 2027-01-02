@@ -138,6 +138,22 @@ namespace ebmgen {
         return {};
     }
 
+    // Does the statement of an encode only check: an assert, error(...), or a call of a function that
+    // changes nothing (what it returns is not used). encode_without_checks leaves it out with its guards (ADR 0087).
+    static bool is_only_check(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node) {
+        if (ctx.state().get_current_generate_type() != GenerateType::Encode) {
+            return false;
+        }
+        if (auto scoped = ast::as<ast::ScopedStatement>(node)) {
+            return is_only_check(ctx, scoped->statement);
+        }
+        if (ast::as<ast::Assert>(node) || ast::as<ast::ExplicitError>(node)) {
+            return true;
+        }
+        auto call = ast::as<ast::Call>(node);
+        return call && !has_changing_call(ctx, node);
+    }
+
     // A statement that is not an element of a block (else, the body of a match branch), with
     // the checks of its own expressions in a block before it.
     expected<ebm::StatementRef> convert_guarded_statement(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node) {
@@ -151,10 +167,14 @@ namespace ebmgen {
         }
         ebm::Block block;
         MAYBE_VOID(ok, append_guard_checks(ctx, scope, block));
-        if (block.container.empty()) {
+        const bool only_check = is_only_check(ctx, node);
+        append(block, *ref);
+        if (only_check) {
+            ctx.state().mark_encode_checks(block);
+        }
+        if (block.container.size() == 1) {
             return *ref;
         }
-        append(block, *ref);
         EBM_BLOCK(block_ref, std::move(block));
         return block_ref;
     }
@@ -715,6 +735,9 @@ namespace ebmgen {
                 const auto type = target.body.type;
                 EBM_DEFINE_ANONYMOUS_VARIABLE(once, type, target_ref);
                 ctx.state().hoist(once_def, {});
+                if (!has_changing_call(ctx, node->cond)) {
+                    ctx.state().add_encode_call_for_value(once_def, {});
+                }
                 target_ref = once;
             }
             match_stmt.target = target_ref;
@@ -1411,7 +1434,9 @@ namespace ebmgen {
                 if (generate_type == GenerateType::Encode) {
                     for (auto& plan : from_bytes) {
                         if (plan.at == index) {
+                            const auto begin = block_body.container.size();
                             MAYBE_VOID(written, encode_from_bytes(ctx, block_body, plan));
+                            ctx.state().mark_encode_checks(block_body, begin);
                         }
                     }
                 }
@@ -1462,8 +1487,12 @@ namespace ebmgen {
                     return unexpect_error(std::move(converted.error()));
                 }
                 // not in a block of their own: the statement may define a variable for the rest
+                const auto begin = block_body.container.size();
                 MAYBE_VOID(checked, append_guard_checks(ctx, guards, block_body));
                 append(block_body, *converted);
+                if (is_only_check(ctx, element)) {
+                    ctx.state().mark_encode_checks(block_body, begin);
+                }
             }
             return {};
         };
@@ -2983,6 +3012,7 @@ namespace ebmgen {
             }
             if (is_enc && assert_stmt) {
                 append(with_assert, *assert_stmt);
+                ctx.state().mark_encode_checks(with_assert, with_assert.container.size() - 1);
             }
             append(with_assert, inner);
             if (!is_enc && assert_stmt) {

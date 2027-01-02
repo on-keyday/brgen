@@ -16,7 +16,7 @@ jobs:
       shards: ${{ steps.list.outputs.shards }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: List shards
         id: list
         working-directory: rebrgen
@@ -42,15 +42,15 @@ jobs:
       - name: CI/CD runtime sensor
         uses: cicd-sensor/cicd-sensor-action@2b76335ff1c2dd298e983961f7a200d3fe9076c2 # v0.0.36
       - name: Timeline
-        uses: Kesin11/actions-timeline@7bf79990b7c09f5dfb570ac30b814ca597bd538e # v3.1
+        uses: Kesin11/actions-timeline@d547cc51bd6e8016ac50219eeb29a9eb385a2546 # v4.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Checkout repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Ninja
         uses: seanmiddleditch/gha-setup-ninja@7e868db0f3406270dd46e1dac26c65f621456723 # master
       - name: Set up Clang
-        uses: egor-tensin/setup-clang@23bc15cd4207e45f1566447deb48f4ff3ef932cb # v2.3
+        uses: egor-tensin/setup-clang@c806e5e95b4f097c34622c07201b4aac45d8c897 # v2.3
         with:
           version: latest
           platform: x64
@@ -72,19 +72,19 @@ jobs:
           working_directory: ${{ steps.runner.outputs.path }}
           install: false
       - name: Download rebrgen tool
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rebrgen-native-tool
           path: rebrgen/tool
       - name: Download brgen tool
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: brgen-linux-llvm
           path: .
       # nast2go / nast2ts and the libfutils.so they were linked with.
       - name: Download nast tool
         if: startsWith(matrix.shard.runner, 'nast2')
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nast-native-tool
           path: nast-tool
@@ -142,7 +142,7 @@ jobs:
 
   # The checks of rebrgen/test/ that unictest does not do: what the generators refuse,
   # the same EBM from the JSON AST as from the .bgn, comments, two formats in one program, values out of range, subranges, what an encode
-  # of `input = data` does to data, and the results of different languages for the same
+  # of `input = data` does to data, an encode of a union that holds another case, and the results of different languages for the same
   # bytes. Each test exits with 1 only
   # for a result that is not known (its known.json, or every case passed). Times on
   # 6 cores, without the setup: generate about 5 minutes, cross_language about 7,
@@ -168,6 +168,7 @@ jobs:
               subrange_length/run.py
               encode_range/run.py
               union_tag/run.py
+              union_other_case/run.py
               input_from_bytes/run.py
               c_split/run.py
               c_free_contract/run.py
@@ -220,6 +221,23 @@ jobs:
             tests: |
               cross_language/run.py
               cross_language/run.py -l go,nim --reuse -f recursive_function|generics_recursive|recursive_member
+          - name: encode_without_checks-1
+            deps: ebm2c ebm2cpp ebm2rust ebm2rattle ebm2zig ebm2llvm ebm2go ebm2hike ebm2ada
+            tests: |
+              encode_without_checks/run.py -l c,cpp,rust,rattle,zig,llvm,go,hike,ada
+          - name: encode_without_checks-2
+            deps: ebm2python ebm2ruby ebm2ts ebm2java ebm2csharp ebm2scala ebm2kotlin ebm2lua ebm2php ebm2dart
+            tests: |
+              encode_without_checks/run.py -l python,ruby,ts,java,csharp,scala,kotlin,lua,php,dart
+          - name: encode_without_checks-3
+            deps: ebm2swift ebm2elixir ebm2julia ebm2nim ebm2d ebm2ocaml ebm2odin
+            tests: |
+              encode_without_checks/run.py -l swift,elixir,julia,nim,d,ocaml,odin
+          # one input of each .bgn: does the code with the second encode compile
+          - name: encode_without_checks-unictest
+            deps: ebm2python ebm2go ebm2cpp ebm2ts
+            tests: |
+              encode_without_checks/unictest.py -l python,go,cpp,ts:typescript-bigint -j 4
           - name: subrange_offset-1
             deps: ebm2python ebm2go ebm2ts ebm2rust ebm2zig ebm2llvm ebm2dart ebm2elixir ebm2php ebm2lua ebm2ruby
             tests: |
@@ -280,11 +298,11 @@ jobs:
               range_short/failing_reader.py -l go
     steps:
       - name: Checkout repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Ninja
         uses: seanmiddleditch/gha-setup-ninja@7e868db0f3406270dd46e1dac26c65f621456723 # master
       - name: Set up Clang
-        uses: egor-tensin/setup-clang@23bc15cd4207e45f1566447deb48f4ff3ef932cb # v2.3
+        uses: egor-tensin/setup-clang@c806e5e95b4f097c34622c07201b4aac45d8c897 # v2.3
         with:
           version: latest
           platform: x64
@@ -292,7 +310,7 @@ jobs:
         run: sudo apt-get install libc++-dev libc++abi-dev -y
       # TypeScript runs .ts files with node (22.18 or later)
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
       - name: Install mise
@@ -300,12 +318,12 @@ jobs:
         with:
           install: false
       - name: Download rebrgen tool
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rebrgen-native-tool
           path: rebrgen/tool
       - name: Download brgen tool
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: brgen-linux-llvm
           path: .
@@ -356,23 +374,23 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install mise
         uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
         with:
           install: false
       - name: Download rebrgen tool
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rebrgen-native-tool
           path: rebrgen/tool
       - name: Download brgen tool
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: brgen-linux-llvm
           path: .
       - name: Download nast tool
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nast-native-tool
           path: nast-tool
@@ -419,23 +437,23 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install mise
         uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
         with:
           install: false
       - name: Download rebrgen tool
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rebrgen-native-tool
           path: rebrgen/tool
       - name: Download brgen tool
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: brgen-linux-llvm
           path: .
       - name: Download nast tool
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nast-native-tool
           path: nast-tool
@@ -503,7 +521,7 @@ jobs:
             deps: ebm2go
     steps:
       - name: Checkout repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install libc++-dev and libc++abi-dev
         run: sudo apt-get update && sudo apt-get install libc++-dev libc++abi-dev -y
       - name: Install mise
@@ -511,12 +529,12 @@ jobs:
         with:
           install: false
       - name: Download rebrgen tool
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rebrgen-native-tool
           path: rebrgen/tool
       - name: Download brgen tool
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: brgen-linux-llvm
           path: .
@@ -549,13 +567,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Timeline
-        uses: Kesin11/actions-timeline@7bf79990b7c09f5dfb570ac30b814ca597bd538e # v3.1
+        uses: Kesin11/actions-timeline@d547cc51bd6e8016ac50219eeb29a9eb385a2546 # v4.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Checkout repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Download shard results
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: unictest-shard-*
           path: shards

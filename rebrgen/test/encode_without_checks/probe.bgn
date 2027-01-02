@@ -1,0 +1,102 @@
+# What encode refuses and encode_without_checks writes (ADR 0087). run.py sets the fields, writes with
+# encode_without_checks, compares the bytes, and sees that encode and decode both refuse them.
+
+format Assert:
+    x :u8
+    x < 10
+
+format Fixed:
+    x :u8(3)
+    y :u8
+
+format Magic:
+    magic :"PNG"
+    x :u8
+
+# the number of the elements is not n
+format RawBytes:
+    n :u8
+    data :[n]u8
+
+format Words:
+    n :u8
+    data :[n]u16
+
+# the value of a bit group
+format Bits:
+    version :u4(4)
+    low :u4
+
+# an array of a fixed length that the language can hold with another length
+format FixedArray:
+    data :[4]u8
+    x :u8
+
+format Inner:
+    v :u8(7)
+
+# the check is in the format inside
+format Outer:
+    a :u8
+    inner :Inner
+
+# the elements too
+format Table:
+    n :u8
+    items :[n]Inner
+
+# the format inside has n bytes
+format Sub:
+    n :u8
+    inner :Inner(input = input.subrange(n))
+    x :u8
+
+# data is made from the format on top of it by encode, and written as it is here
+format Body:
+    b :u8
+
+format Top:
+    n :u8
+    data :[n]u8
+    body :Body(input = data)
+
+# a check in an arm, and error(...)
+format Arm:
+    kind :u8
+    x :u8
+    match kind:
+        1 => x < 10
+        2 => two :u8
+        .. => error("unknown kind")
+
+# the encode that the .bgn has
+format Own:
+    x :u8
+
+    fn encode():
+        x < 10
+        output.put(x)
+
+    fn decode():
+        x = input.get()
+        x < 10
+
+# a check that encode does not have either (ADR 0026): both write what is there
+format Sum:
+    x :u8
+    sum :u8
+
+    fn is_right() -> bool:
+        return sum == x
+
+# the length comes from a function that can fail: encode_without_checks does not call it. And a constant of the
+# format, which the two encodes share
+fn half(x :u8) -> u8:
+    x % 2 == 0
+    return x / 2
+
+format Halves:
+    LIMIT ::= 9
+    n :u8
+    n < LIMIT
+    data :[half(n)]u8

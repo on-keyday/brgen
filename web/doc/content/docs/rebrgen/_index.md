@@ -44,4 +44,5 @@ EBM (Extended Binary Module) はグラフベースの中間表現 (IR) で、ス
 | [Odin の出力を使う]({{< relref "odin_output" >}}) | ebm2odin が書く code の使い方 |
 | [Python と Ruby の出力を使う]({{< relref "python_ruby_output" >}}) | 失敗の扱い (`BgnError`) |
 | [Ada の出力を使う]({{< relref "ada_output" >}}) | `ebm2ada` の使い方、`Status`、証明の範囲、できない事 |
+| [LLVM の出力を使う]({{< relref "llvm_output" >}}) | `ebm2llvm` の呼び方、union の tag と `--omit-union-tag` |
 | [Current Status]({{< relref "status" >}}) | 開発状況・各言語ジェネレーターの成熟度 |

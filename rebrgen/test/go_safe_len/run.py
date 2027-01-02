@@ -11,6 +11,9 @@ and `go test` is run. It checks that:
 - a length over the limit is refused in a nested format and in an element of an array;
 - what the limit is not for: elements wider than a byte, a string up to a terminator, and the
   slice API.
+- a vector whose count comes from the input is made with room for a bounded count: a short input
+  with the largest count (also nested) allocates less than 2 MB, with both APIs, and the
+  elements and an empty vector (not nil) are as before.
 
 The exit code is 1 when a test fails.
 

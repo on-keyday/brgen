@@ -658,26 +658,27 @@ DEFINE_VISITOR(entry_before) {
                 }
                 w.writeln();
             }
-            if (auto& encode = entries.encode) {
-                MAYBE(extra, public_codec_extra_params(ctx, *encode));
-                w.writeln("proc encodeTo*(self: ", name, ", buf: var seq[byte]", extra.first, ") =");
+            for (auto& encode : entries.encodes) {
+                MAYBE(extra, public_codec_extra_params(ctx, encode));
+                const auto to = std::string(encode.name) + "To";
+                w.writeln("proc ", to, "*(self: ", name, ", buf: var seq[byte]", extra.first, ") =");
                 {
                     auto scope = w.indent_scope();
                     w.writeln("var w = BgnWriter(data: move(buf))");
                     // an encode that changes the object (a field written from the bytes of
                     // another) changes a copy
-                    const bool changes = ctx.config().flow->changes_self(encode->fn);
+                    const bool changes = ctx.config().flow->changes_self(encode.fn);
                     if (changes) {
                         w.writeln("var obj = self");
                     }
                     w.writeln("try:");
-                    w.indent_writeln(changes ? "obj." : "self.", ctx.identifier(encode->fn), "(w", extra.second, ")");
+                    w.indent_writeln(changes ? "obj." : "self.", ctx.identifier(encode.fn), "(w", extra.second, ")");
                     w.writeln("finally:");
                     w.indent_writeln("buf = move(w.data)");
                 }
                 w.writeln();
-                w.writeln("proc encode*(self: ", name, extra.first, "): seq[byte] =");
-                w.indent_writeln("self.encodeTo(result", extra.second, ")");
+                w.writeln("proc ", encode.name, "*(self: ", name, extra.first, "): seq[byte] =");
+                w.indent_writeln("self.", to, "(result", extra.second, ")");
                 w.writeln();
             }
         }

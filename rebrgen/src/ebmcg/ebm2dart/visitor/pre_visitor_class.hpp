@@ -19,6 +19,7 @@
 #include "dart_helpers.hpp"
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
+    ebmcodegen::util::name_encode_without_checks(ctx, "encodeWithoutChecks");
     // A word of Dart is a name with `_` after it. The encode and decode of a format take a reader
     // or a writer of this file: the public ones of the same names take and give a Uint8List.
     // A type and a function outside of a format must not be a type of Dart or of the runtime.

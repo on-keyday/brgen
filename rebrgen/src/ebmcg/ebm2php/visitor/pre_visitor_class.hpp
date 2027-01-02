@@ -18,6 +18,7 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
+    ebmcodegen::util::name_encode_without_checks(ctx, "encodeWithoutChecks");
     // A variable and a parameter are `$name`. The encode and decode of a format take a reader or
     // a writer of this file: the public ones of the same names take and give a string.
     // A class, an enum and a function outside of a format must not be a word of PHP or a class

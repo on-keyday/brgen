@@ -439,6 +439,9 @@ DEFINE_VISITOR(Statement_READ_DATA) {
         return w;
     }
     if (auto lw = rctx.read_data.lowered_statement()) {
+        if (lw->lowering_type == ebm::LoweringIOType::ARRAY_FOR_EACH) {
+            MAYBE_VOID(cap, note_vector_capacity(rctx, rctx.read_data.io_ref, lw->io_statement.id));
+        }
         MAYBE(read, rctx.visit(lw->io_statement.id));
         CodeWriter w;
         w.write(read.to_writer());

@@ -242,7 +242,10 @@ namespace CODEGEN_NAMESPACE {
                     const bool decode = decl->kind == ebm::FunctionKind::DECODE;
                     const std::string_view word = decode ? "decode" : "encode";
                     if (name.starts_with(word)) {
-                        name.insert(word.size(), decode ? "_from" : "_to");
+                        // encode_without_checks_to next to encode_to (ADR 0087)
+                        const auto& without_checks = ctx.config().without_checks_name;
+                        const auto length = name.starts_with(without_checks) ? without_checks.size() : word.size();
+                        name.insert(length, decode ? "_from" : "_to");
                     }
                     module.directly_map_statement_identifier(stmt.id, std::move(name));
                     continue;
