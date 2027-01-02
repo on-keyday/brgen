@@ -1,5 +1,6 @@
 #pragma once
 
+#include "convert/peek.hpp"
 #include "common.hpp"
 #include <core/ast/ast.h>
 #include <ebm/extended_binary_module.hpp>
@@ -332,6 +333,10 @@ namespace ebmgen {
         size_t bit_base = 0;
         size_t bit_position = 0;
         bool on_function = false;
+        // The checks in front of a field that can come next after one with (input.peek = true)
+        std::unordered_map<const ast::Field*, std::vector<PeekCheck>> peek_checks;
+        // The byte order that encode writes the integer of a field in
+        std::unordered_map<std::uint64_t, ebm::IOAttribute> written_orders;
         std::shared_ptr<ast::Node> current_node;
         GenerateType current_generate_type = GenerateType::Normal;
         std::vector<std::string> source_files;
@@ -669,6 +674,24 @@ namespace ebmgen {
 
         bool is_on_function() const {
             return on_function;
+        }
+
+        void add_peek_check(PeekCheck&& check) {
+            auto next = check.next[0].get();
+            peek_checks[next].push_back(std::move(check));
+        }
+
+        const std::vector<PeekCheck>& get_peek_checks(const ast::Field* next) {
+            return peek_checks[next];
+        }
+
+        void set_written_order(ebm::StatementRef field, const ebm::IOAttribute& order) {
+            written_orders[get_id(field)] = order;
+        }
+
+        const ebm::IOAttribute* get_written_order(ebm::StatementRef field) const {
+            auto found = written_orders.find(get_id(field));
+            return found == written_orders.end() ? nullptr : &found->second;
         }
 
         void set_on_function(bool value) {
@@ -1481,6 +1504,8 @@ namespace ebmgen {
 
     struct DecoderConverter {
         ConverterContext& ctx;
+        // for a field with (input.peek = true): reads `type` into base_ref and does not move on
+        expected<ebm::StatementBody> decode_peeked_field(const std::shared_ptr<ast::IntType>& type, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, ebm::StatementRef field_ref);
         expected<ebm::StatementBody> decode_field_type(const std::shared_ptr<ast::Type>& typ, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, ebm::StatementRef field_ref);
         expected<ebm::StatementRef> decode_multi_byte_int_with_fixed_array(ebm::StatementRef io_ref, ebm::StatementRef field_ref, size_t n, ebm::IOAttribute endian, ebm::ExpressionRef to, ebm::TypeRef cast_to);
 

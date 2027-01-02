@@ -1,0 +1,7 @@
+config.export("PeekLoop")
+input.endian = config.endian.big
+
+format PeekLoop:
+    next :u8(input.peek = true)
+    i := 0
+    x :u8

@@ -155,6 +155,7 @@ namespace ebmgen {
 
     expected<void> EncoderConverter::encode_int_type(ebm::IOData& io_desc, const std::shared_ptr<ast::IntType>& ity, ebm::ExpressionRef base_ref) {
         MAYBE(attr, ctx.state().get_io_attribute(ebm::Endian(ity->endian), ity->is_signed, *ity->bit_size));
+        ctx.state().set_written_order(from_weak(io_desc.field), attr);
         io_desc.attribute = attr;
         io_desc.size = get_size(*ity->bit_size);
         if (io_desc.size.unit == ebm::SizeUnit::BYTE_FIXED) {

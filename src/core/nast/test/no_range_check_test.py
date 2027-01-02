@@ -94,6 +94,27 @@ def check_native_float_cast(lang, tool, d):
     return problems
 
 
+def check_no_peek_check(lang, tool, d):
+    """input.peek の値と次に書く値の検査を外す設定。読む順は同じで、外すと次の値をそのまま書く。"""
+    body = "format Ahead:\n    next :u8(input.peek = true)\n    a :u8\n    a < 9\n"
+    name, flag = f"config.{lang}.no_peek_check", "--no-peek-check"
+    code = {
+        "ts": "import * as m from './gen.ts';\nconst v = m.decodeAheadExact(Buffer.from('05', 'hex')); v.a = 7;\nlet s = '';\ntry { s = Buffer.from(m.encodeAhead(v)).toString('hex'); } catch (e) { s = (e as Error).message; }\nconsole.log(JSON.stringify(s));\n",
+        "go": 'package main\nimport ("encoding/hex"; "encoding/json"; "os")\nfunc main() {\n\tv := Ahead{Next: 5, A: 7}\n\tb, err := v.Append(nil)\n\ts := hex.EncodeToString(b)\n\tif err != nil { s = err.Error() }\n\tjson.NewEncoder(os.Stdout).Encode(s)\n}\n',
+    }[lang]
+    problems = []
+    for label, text, flags, checked in (("default", body, [], True), ("flag", body, [flag], False), ("true", f"{name} = true\n{body}", [], False), ("false over the flag", f"{name} = false\n{body}", [flag], True)):
+        _, out, err = generate(tool, d, text, *flags)
+        (d / f"gen.{lang}").write_text(out, encoding="utf-8")
+        (d / f"main.{lang}").write_text(code, encoding="utf-8")
+        (d / "go.mod").write_text("module opt\n\ngo 1.21\n", encoding="utf-8")
+        r = subprocess.run(["node", "main.ts"] if lang == "ts" else ["go", "run", "gen.go", "main.go"], cwd=d, capture_output=True, text=True, encoding="utf-8")
+        got = json.loads(r.stdout) if r.returncode == 0 else r.stderr
+        if ("next == " not in got) if checked else got != "07":
+            problems.append(f"no_peek_check, {label}: {got} {err}")
+    return problems
+
+
 def main():
     lang, tool = sys.argv[1], pathlib.Path(sys.argv[2]).resolve()
     key = f"config.{lang}.no_encode_range_check"
@@ -127,6 +148,7 @@ def main():
         if code or "does not fit in" not in out or "in an imported file has no effect" not in err:
             problems.append(f"imported: exit {code}, {err!r}")
         problems += check_native_float_cast(lang, tool, d)
+        problems += check_no_peek_check(lang, tool, d)
     if problems:
         sys.exit("\n".join(problems))
 

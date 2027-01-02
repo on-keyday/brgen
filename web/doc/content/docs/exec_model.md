@@ -341,6 +341,14 @@ f32 と f16 の field も同じで、有限の値が field の幅では無限大
 
 この検査は速さのために外せる。`.bgn` に `config.<lang>.no_encode_range_check = true` (例: `config.python.no_encode_range_check = true`) と書くか、ジェネレーターに `--no-encode-range-check` を渡す。両方ある時は `.bgn` の方が先で、どちらも無ければ検査する。外した時、幅に入らない値は失敗にならない。多くの言語 (Ruby、TypeScript、Java、Scala、C#、C++) では上位の bit が消えた値が書かれ、Python の 1 byte の field (`u8` や `u8` の enum) では言語の側の `ValueError` になる。Lua と PHP では、値を書く関数 (Lua の `string.pack` と実行時の関数、PHP の実行時の関数) が幅に入らない値を拒む (例: `8 does not fit in u3`)。ビットフィールドでは、値は field の幅に切られて書かれるか、Lua や PHP の bit だけの format のように、書かれずに失敗する。どちらの場合も、隣の field の bit は変わらない。外せるのは値の範囲の検査だけで、配列や長さの検査など壊れた入力から守る検査と、ビットフィールドの setter の検査はそのまま残る。
 
+# 先読みの値の検査
+
+`next :u8(input.peek = true)` の encode は、next を書かず、次に書くフィールドの値が next と同じかを調べ、違えば失敗する([ビルトイン](./builtin.md))。
+
+この検査は速さのために外せる。`.bgn` に `config.<lang>.no_peek_check = true` (例: `config.python.no_peek_check = true`) と書くか、ジェネレーターに `--no-peek-check` を渡す。両方ある時は `.bgn` の方が先で、どちらも無ければ検査する。
+
+外した時は、encode したバイト列を decode すると元のオブジェクトに戻ることが保証されない。next の値は捨てられ、次のフィールドの値がそのまま書かれる。`if next == 1:` のように next で何を書くかを決めている時は、next の値で選んだ物が書かれるので、そのバイト列を読むと別の分岐になったり、decode が失敗したりする。next が正しい値なら、外しても外さなくても、書かれるバイト列は同じである。外れるのはこの検査だけで、decode の動きは変わらない。
+
 # 項目が入力のどこにあるか (`--trace`)
 
 ジェネレーターに `--trace` を付けると、デコードが、読んだフィールドと配列の要素の入力の中の位置を、呼ぶ側が渡した object に知らせる。今は TypeScript (`ebm2ts`) だけにあり、他のジェネレーターは `--trace` を断る。付けない時の生成コードは変わらない。生成したファイルの `DecodeTrace` を実装した object を `T_decode({ view, offset: 0, trace })` のように渡すと、フォーマットの始めと終わりに `enter` と `leave`、フィールドと要素の始めと終わりに `begin` と `end` が呼ばれる。位置は byte と、その byte の中で既に読んだ bit の数で、`input.subrange` の中でも入力の先頭から数える。`end` には読んだ値が渡る。名前の無いフィールドの名前は `""` になる。デコードが失敗した時は、読んでいる途中だった物の `end` と `leave` は呼ばれないので、残った `begin` の列が失敗した場所を表す。`trace` を渡さない時は何も呼ばないが、フィールドごとに有無を見る分だけ遅くなる。

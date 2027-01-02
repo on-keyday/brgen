@@ -1,0 +1,6 @@
+config.export("PeekArray")
+input.endian = config.endian.big
+
+format PeekArray:
+    next :u8(input.peek = true)
+    data :[4]u8

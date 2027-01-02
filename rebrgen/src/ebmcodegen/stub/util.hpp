@@ -3309,6 +3309,12 @@ namespace ebmcodegen::util {
         return read_bool_config(visitor, "no_encode_range_check", get_visitor(visitor).flags.no_encode_range_check);
     }
 
+    // Whether the PEEK_VALUE checks are left out (ADR 0088), for speed: encode writes the next field
+    // also when the value of the peeked one is another.
+    ebmgen::expected<bool> no_peek_check(auto&& visitor) {
+        return read_bool_config(visitor, "no_peek_check", get_visitor(visitor).flags.no_peek_check);
+    }
+
     // Whether f32(x) and f16(x) are written as the plain conversion of the language (ADR 0058):
     // no check that a finite number stays finite, and no rounding to a width that the language
     // does not have. The check of u32(f) and the like stays.

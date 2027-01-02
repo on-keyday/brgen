@@ -72,12 +72,14 @@ struct GoConfig {
     // 分岐の中の field の持ち方の既定 (.bgn の config.go.union が勝つ)。
     std::string_view union_mode = "interface";
     bool no_encode_range_check = false;
+    bool no_peek_check = false;
     bool native_float_cast = false;
 
     void bind(futils::cmdline::option::Context& ctx) {
         ctx.VarString<true>(&package, "package", "package name of the generated file", "NAME");
         ctx.VarString<true>(&union_mode, "union", "how to hold the fields inside a branch when config.go.union does not say: interface or noheap", "MODE");
         ctx.VarBool(&no_encode_range_check, "no-encode-range-check", "do not check that an integer fits its field before encode writes it (faster; a value that does not fit loses its upper bits) when config.go.no_encode_range_check does not say");
+        ctx.VarBool(&no_peek_check, "no-peek-check", "do not check that the value of a field with (input.peek = true) is the one that encode writes next (faster; such an object encodes into bytes that decode to another one). config.<lang>.no_peek_check in the .bgn comes first");
         ctx.VarBool(&native_float_cast, "native-float-cast", "convert with f32(x) and f16(x) the way the language does (faster; a finite value that is too large gives an infinity and does not fail, and f16(x) is only rounded to f32) when config.go.native_float_cast does not say");
         ctx.VarString<true>(&test_output, "test-output", "also write the test blocks of the input as a Go test (name it *_test.go)", "FILE");
     }
@@ -3314,6 +3316,34 @@ namespace {
             return unexpect_loc_error(f, "array without length followed by a variable-width field");
         }
 
+        // `input.peek = true`: n byte 先を見て、位置は元のまま (lowering/peek)。reader は読んだ
+        // byte を r の前に戻す。読むのは [n]byte なので、scalar は slice の口で読ませる。
+        expected<void> peeked(Node<Field> f, std::size_t n, auto&& read) {
+            auto at = p.names.of(derived_name("peekOff", f));
+            w.writeln("{");
+            ind.enter();
+            auto saved = mode;
+            if (mode == Mode::reader) {
+                auto bytes = p.names.of(derived_name("peek", f));
+                w.writeln("var ", bytes, " [", std::to_string(n), "]byte");
+                block(std::format("if _, err := io.ReadFull(r, {}[:]); err != nil", bytes), "return " + read_err());
+                w.writeln("r = io.MultiReader(bytes.NewReader(", bytes, "[:]), r)");
+                w.writeln("buf := ", bytes, "[:]");
+                w.writeln(at, " := 0");
+                mode = Mode::slice;
+            }
+            else {
+                w.writeln(at, " := *off");
+            }
+            w.writeln("off := &", at);
+            w.writeln("_ = off");
+            auto r = read();
+            mode = saved;
+            ind.leave();
+            w.writeln("}");
+            return r;
+        }
+
         // `input.align`: 次の境界までの padding を読む / 書く。unit はバイト。
         // field は []uint8 で、読んだ padding の長さを持つ。書くときは field の先頭から
         // padding の長さだけ書き、足りない分は 0 で埋める (呼ぶ側は padding の長さを
@@ -4841,7 +4871,7 @@ namespace {
         }
     }
 
-    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const LocalNames::Set& globals, const UnionTables& unions, bool no_range_check, bool native_float_cast) {
+    expected<Emitted> emit_format(Arena& a, SideTables& tables, Node<Format> fmt, const LocalNames::Set& globals, const UnionTables& unions, bool no_range_check, bool no_peek_check, bool native_float_cast) {
         GoPrinter p{.a = a, .tables = tables, .lc = lowering::Context{a, tables}, .self_format = fmt, .unions = &unions, .native_float_cast = native_float_cast};
         auto* state = tables.table<FormatState>().get(fmt);
         Node<Function> custom_decode = state && state->decode_kind == FormatKind::custom ? state->decode_custom : nullref;
@@ -4889,6 +4919,7 @@ namespace {
             p.arm_vars.clear();
             GoCodec g{p, w, mode};
             g.no_range_check = no_range_check;
+            g.no_peek_check = no_peek_check;
             g.native_float_cast = native_float_cast;
             p.stream_position = [&g] { return g.position(); };
             struct Leave {
@@ -5281,6 +5312,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
             // 呼ばれないので外した fn。言語内テストが使うなら、そちらの file に出す。
             std::optional<Emitted> unused = {};
         };
+        bool no_peek_check = false;
         bool no_range_check = false;  // 下で、modules を集めてから決める
         bool native_float_cast = false;
         std::vector<Decl> decls;
@@ -5396,7 +5428,7 @@ NAST_BACKEND_ENTRY(GoConfig) {
                 }
                 Decl d{.name = decl_name(name), .at = at(s)};
                 if (f) {
-                    auto r = emit_format(a, tables, f, globals, unions, no_range_check, native_float_cast);
+                    auto r = emit_format(a, tables, f, globals, unions, no_range_check, no_peek_check, native_float_cast);
                     if (r) {
                         d.out = std::move(*r);
                     }
@@ -5463,6 +5495,8 @@ NAST_BACKEND_ENTRY(GoConfig) {
         std::vector<std::string> ignored;
         MAYBE(range_opt_out, check_setting(a, modules, "config.go.no_encode_range_check", c.lang_config().no_encode_range_check, ignored));
         no_range_check = range_opt_out;
+        MAYBE(peek_opt_out, check_setting(a, modules, "config.go.no_peek_check", c.lang_config().no_peek_check, ignored));
+        no_peek_check = peek_opt_out;
         MAYBE(float_opt_out, check_setting(a, modules, "config.go.native_float_cast", c.lang_config().native_float_cast, ignored));
         native_float_cast = float_opt_out;
         for (auto& msg : ignored) {

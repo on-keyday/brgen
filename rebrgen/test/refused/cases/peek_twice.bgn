@@ -1,0 +1,7 @@
+config.export("PeekTwice")
+input.endian = config.endian.big
+
+format PeekTwice:
+    next :u8(input.peek = true)
+    again :u8(input.peek = true)
+    x :u8

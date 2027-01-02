@@ -26,6 +26,13 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_LENGTH_CHECK) {
     using namespace CODEGEN_NAMESPACE;
+    if (ctx.length_check.length_check_type == ebm::LengthCheckType::PEEK_VALUE) {
+        MAYBE(no_check, ebmcodegen::util::no_peek_check(ctx));
+        if (no_check) {
+            return {};
+        }
+        return ctx.visit(ctx.length_check.lowered_statement.id);
+    }
     // The other checks are of encode: a field is held in the width that is written.
     if (ctx.length_check.length_check_type != ebm::LengthCheckType::FLOAT_CAST_RANGE) {
         return {};

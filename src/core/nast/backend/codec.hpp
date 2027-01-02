@@ -7,6 +7,7 @@
 #include "../lowering/from_bytes.hpp"
 #include "../lowering/match_to_if.hpp"
 #include "../lowering/offset_range.hpp"
+#include "../lowering/peek.hpp"
 #include "../lowering/self_ref.hpp"
 #include "../node/build.h"
 #include "../node/error.h"
@@ -732,6 +733,7 @@ namespace brgen::nast::backend::codec {
 
         // 値が field の幅に入るかの検査を出さない (backend/range_check.hpp)
         bool no_range_check = false;
+        bool no_peek_check = false;
         // f32(x) / f16(x) で有限の値が範囲を超えるかの検査を出さない (同上)
         bool native_float_cast = false;
         std::set<std::uint32_t> hoisted;  // この文でもう呼んだ、失敗しうる fn の呼び出し
@@ -776,6 +778,15 @@ namespace brgen::nast::backend::codec {
                     return unexpect_loc_error(found.error().where, "{}", found.error().message);
                 }
                 plans = std::move(*found);
+            }
+            if (!decode) {
+                auto found = lowering::peek_checks(lc, b);
+                if (!found) {
+                    return unexpect_loc_error(found.error().where, "{}", found.error().message);
+                }
+                for (auto& check : *found) {
+                    peek_checks[check.next.id()].push_back(check.holds);
+                }
             }
             for (std::size_t i = 0; i < stmts.size(); i++) {
                 cur_body = b;
@@ -901,10 +912,71 @@ namespace brgen::nast::backend::codec {
                 }
                 return from_other_bytes(f, [&] { return d().bytes_range(f, bytes, [&] { return field_here(f); }); });
             }
+            auto peek = lowering::is_peek(lc, f);
+            if (!peek) {
+                return unexpect_loc_error(peek.error().where, "{}", peek.error().message);
+            }
+            if (*peek) {
+                return peeked_field(f);
+            }
+            if (auto r = check_peeked(f); !r) {
+                return r;
+            }
             if (counting && made_data.contains(f.id())) {
                 return d().count_made(f);
             }
             return field_here(f);
+        }
+
+        // `next :u8(input.peek = true)` の次に書く field の前の検査 (lowering/peek)。
+        std::map<std::uint32_t, std::vector<Node<Expr>>> peek_checks;
+
+        expected<void> check_peeked(Node<Field> f) {
+            auto it = peek_checks.find(f.id());
+            if (decode || no_peek_check || it == peek_checks.end()) {
+                return {};
+            }
+            for (auto& holds : it->second) {
+                hoisted.clear();
+                auto check = builder(holds).assert_(holds);
+                auto r = check_reads(check);
+                if (r) {
+                    r = d().emit_statement(check);
+                }
+                if (!r) {
+                    return r;
+                }
+            }
+            return {};
+        }
+
+        // 読むが位置を進めない field。encode は引数の値だけを見て、何も書かない。
+        expected<void> peeked_field(Node<Field> f) {
+            if (!current_fn.empty()) {
+                return unexpect_loc_error(f, "a field with input.peek is not supported in a fn");
+            }
+            auto args = field_args(a, f);
+            if (!decode) {
+                if (!args.expected) {
+                    return {};
+                }
+                auto b = builder(f);
+                auto check = b.assert_(b.bin(BinaryOp::equal, lowering::field_ref(lc, f), args.expected, b.bool_type()));
+                auto r = check_reads(check);
+                return r ? d().emit_statement(check) : r;
+            }
+            auto shape = lowering::scalar_shape(lc, f, f.ref(a)->type);
+            if (!shape || shape->kind == lowering::ScalarShape::Kind::float_) {
+                return unexpect_loc_error(f, "input.peek of this field is not supported here: its type is not an integer of whole bytes");
+            }
+            if (args.named != 1) {
+                return unexpect_loc_error(f, "input.peek of this field is not supported here: it has another argument that changes how it is read");
+            }
+            if (auto* pl = layout.find(f); pl && pl->kind != lowering::BitPlace::Kind::flat) {
+                return unexpect_loc_error(f, "input.peek of this field is not supported here: it does not start at a byte");
+            }
+            auto r = check_field_reads(f);
+            return r ? d().peeked(f, shape->bytes, [&] { return d().scalar(f, *shape, target_of(f)); }) : r;
         }
 
         // encode: x を別の byte 列に書き、data とその長さに入れる。数える時は大きさだけを覚える。
@@ -1080,6 +1152,9 @@ namespace brgen::nast::backend::codec {
             }
             if (lowering::byte_map(lc, f) && n > 0) {
                 n--;  // input = input.map(..) は配列の口が受け持つ
+            }
+            if (lowering::has_peek_argument(lc, f) && n > 0) {
+                n--;  // input.peek = false (true は peeked_field)
             }
             n -= lowering::state_assignments(lc, f).size();  // field の前に文として出している
             return n;

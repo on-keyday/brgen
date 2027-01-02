@@ -1234,6 +1234,7 @@ namespace ebm::zc {
         ENCODE_INT_RANGE = 2,
         ENCODE_FLOAT_RANGE = 3,
         FLOAT_CAST_RANGE = 4,
+        PEEK_VALUE = 5,
     };
     constexpr const char* to_string(LengthCheckType e, bool origin_form = false) {
         switch(e) {
@@ -1242,6 +1243,7 @@ namespace ebm::zc {
             case LengthCheckType::ENCODE_INT_RANGE: return origin_form ? "ENCODE_INT_RANGE":"ENCODE_INT_RANGE" ;
             case LengthCheckType::ENCODE_FLOAT_RANGE: return origin_form ? "ENCODE_FLOAT_RANGE":"ENCODE_FLOAT_RANGE" ;
             case LengthCheckType::FLOAT_CAST_RANGE: return origin_form ? "FLOAT_CAST_RANGE":"FLOAT_CAST_RANGE" ;
+            case LengthCheckType::PEEK_VALUE: return origin_form ? "PEEK_VALUE":"PEEK_VALUE" ;
         }
         return "";
     }
@@ -1264,6 +1266,9 @@ namespace ebm::zc {
         }
         if (str == "FLOAT_CAST_RANGE") {
             return LengthCheckType::FLOAT_CAST_RANGE;
+        }
+        if (str == "PEEK_VALUE") {
+            return LengthCheckType::PEEK_VALUE;
         }
         return std::nullopt;
     }

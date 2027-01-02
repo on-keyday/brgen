@@ -173,6 +173,32 @@ namespace ebmgen {
         return {};
     }
 
+    expected<ebm::StatementBody> DecoderConverter::decode_peeked_field(const std::shared_ptr<ast::IntType>& type, ebm::ExpressionRef base_ref, const std::shared_ptr<ast::Field>& field, ebm::StatementRef field_ref) {
+        MAYBE(cur_encdec, ctx.state().get_format_encode_decode(ctx.state().get_current_node()));
+        MAYBE(attr, ctx.state().get_io_attribute(ebm::Endian(type->endian), type->is_signed, *type->bit_size));
+        attr.is_peek(true);
+        EBMA_CONVERT_TYPE(field_type, field->field_type, field);
+        EBMA_CONVERT_TYPE(int_type, type);
+        // The bytes are peeked, and the integer is made of them: a peek of bytes is what every language has.
+        ebm::Block block;
+        if (get_id(field_type) == get_id(int_type)) {
+            MAYBE(read, decode_multi_byte_int_with_fixed_array(cur_encdec.decoder_input_def, field_ref, *type->bit_size / 8, attr, base_ref, int_type));
+            append(block, read);
+        }
+        else {
+            EBM_DEFAULT_VALUE(default_, int_type);
+            EBM_DEFINE_ANONYMOUS_VARIABLE(value, int_type, default_);
+            MAYBE(read, decode_multi_byte_int_with_fixed_array(cur_encdec.decoder_input_def, field_ref, *type->bit_size / 8, attr, value, int_type));
+            EBM_CAST(casted, field_type, int_type, value);
+            EBM_ASSIGNMENT(assign, base_ref, casted);
+            MAYBE(stored, wrap_field_store_ref(ctx, assign, base_ref, casted));
+            append(block, value_def);
+            append(block, read);
+            append(block, stored);
+        }
+        return make_block(std::move(block));
+    }
+
     // The type of the integer that a format used as a length gives: what the function returns that
     // add_cast_func calls for a cast to the counter type.
     static expected<ebm::TypeRef> length_type_of_format(ConverterContext& ctx, const ebm::TypeBody& format) {

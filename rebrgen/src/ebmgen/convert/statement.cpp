@@ -1428,6 +1428,12 @@ namespace ebmgen {
         bool mapping_decided = false;
         size_t mapped_index = 0;
         MAYBE(from_bytes, plan_from_bytes(ctx, *node));
+        if (generate_type == GenerateType::Encode) {
+            MAYBE(peek_checks, find_peek_checks(*node));
+            for (auto& check : peek_checks) {
+                ctx.state().add_peek_check(std::move(check));
+            }
+        }
         auto for_each_node = [&]() -> expected<void> {
             for (size_t index = 0; index < node->elements.size(); index++) {
                 auto& element = node->elements[index];
@@ -2836,11 +2842,104 @@ namespace ebmgen {
         return {};
     }
 
+    // `next == value.tag` in front of the field that is written next after `next :u8(input.peek = true)`
+    // (ADR 0088). If one of the ways on which an earlier field was the next one was taken, it holds.
+    static expected<ebm::StatementRef> check_peeked_value(ConverterContext& ctx, const PeekCheck& check) {
+        EBMU_BOOL_TYPE(bool_type);
+        // an enum as an integer that holds more than the width of the field
+        auto as_int = [&](const ast::Field& field, ebm::ExpressionRef value, ebm::TypeRef type) -> expected<ebm::ExpressionRef> {
+            MAYBE(type_body, ctx.repository().get_type(type));
+            if (type_body.body.kind != ebm::TypeKind::ENUM) {
+                return value;
+            }
+            MAYBE(int_type, peek_int_type(*check.peek));
+            ebm::TypeBody wide_body;
+            wide_body.kind = int_type->is_signed ? ebm::TypeKind::INT : ebm::TypeKind::UINT;
+            MAYBE(wide_size, varint(64));
+            wide_body.size(wide_size);
+            EBMA_ADD_TYPE(wide_type, std::move(wide_body));
+            EBM_CAST(widened, wide_type, type, value);
+            return widened;
+        };
+        auto decl_of = [&](const std::shared_ptr<ast::Field>& field) -> expected<std::pair<ebm::StatementRef, ebm::TypeRef>> {
+            MAYBE(def_ref, ctx.state().is_visited(field, GenerateType::Normal));
+            MAYBE(def, ctx.repository().get_statement(def_ref));
+            MAYBE(decl, def.body.field_decl());
+            return std::pair{def_ref, decl.field_type};
+        };
+        MAYBE(peek_decl, decl_of(check.peek));
+        MAYBE(peek_value, ctx.state().get_self_ref_for_id(peek_decl.first));
+        MAYBE(next_decl, decl_of(check.next[0]));
+        MAYBE(next_value, ctx.state().get_self_ref_for_id(next_decl.first));
+        std::string text = (check.peek->ident ? check.peek->ident->ident : "(no name)") + " == " + (check.next[0]->ident ? check.next[0]->ident->ident : "(no name)");
+        for (size_t i = 1; i < check.next.size(); i++) {
+            MAYBE(inner_decl, decl_of(check.next[i]));
+            EBM_IDENTIFIER(member, inner_decl.first, inner_decl.second);
+            EBM_MEMBER_ACCESS(access, inner_decl.second, next_value, member);
+            next_value = access;
+            next_decl = inner_decl;
+            text += "." + (check.next[i]->ident ? check.next[i]->ident->ident : std::string("(no name)"));
+        }
+        const auto* peek_order = ctx.state().get_written_order(peek_decl.first);
+        const auto* next_order = ctx.state().get_written_order(next_decl.first);
+        MAYBE(int_type, peek_int_type(*check.peek));
+        if (*int_type->bit_size > 8 &&
+            (!peek_order || !next_order || peek_order->endian() != next_order->endian() ||
+             (peek_order->endian() == ebm::Endian::dynamic && get_id(*peek_order->dynamic_ref()) != get_id(*next_order->dynamic_ref())))) {
+            return unexpect_error("field {}: (input.peek = ...) is not supported here: the next field {} may have another byte order; write the byte order in both types, like ub16",
+                                  name_with_format(*check.peek), name_with_format(*check.next.back()));
+        }
+        ebm::ExpressionRef condition;
+        for (auto& way : check.already_written) {
+            ebm::ExpressionRef taken;
+            for (auto& [cond, holds] : way) {
+                EBMA_CONVERT_EXPRESSION(one, cond);
+                if (!holds) {
+                    EBM_UNARY_OP(negated, ebm::UnaryOp::logical_not, bool_type, one);
+                    one = negated;
+                }
+                if (is_nil(taken)) {
+                    taken = one;
+                    continue;
+                }
+                EBM_BINARY_OP(both, ebm::BinaryOp::logical_and, bool_type, taken, one);
+                taken = both;
+            }
+            if (is_nil(condition)) {
+                condition = taken;
+                continue;
+            }
+            EBM_BINARY_OP(either, ebm::BinaryOp::logical_or, bool_type, condition, taken);
+            condition = either;
+        }
+        // no cast of two values of the same enum
+        auto left = peek_value;
+        auto right = next_value;
+        if (get_id(peek_decl.second) != get_id(next_decl.second)) {
+            MAYBE(left_int, as_int(*check.peek, peek_value, peek_decl.second));
+            MAYBE(right_int, as_int(*check.next.back(), next_value, next_decl.second));
+            left = left_int;
+            right = right_int;
+        }
+        MAYBE(equal, ctx.get_expression_converter().convert_equal(left, right));
+        if (is_nil(condition)) {
+            condition = equal;
+        }
+        else {
+            EBM_BINARY_OP(either, ebm::BinaryOp::logical_or, bool_type, condition, equal);
+            condition = either;
+        }
+        EBMA_ADD_STRING(check_text, cut_check_text(std::move(text)));
+        MAYBE(assertion, assert_statement(ctx, condition, peek_decl.first, check_text));
+        EBM_LENGTH_CHECK(marked, ebm::LengthCheckType::PEEK_VALUE, left, right, peek_decl.first, ctx.state().get_current_function_id(), assertion);
+        return marked;
+    }
+
     expected<ebm::StatementBody> convert_field_serialize(ConverterContext& ctx, const std::shared_ptr<ast::Field>& node, ebm::StatementRef id) {
-        // Reading such a field as an ordinary one would move the position without telling.
-        // A constant 0 (or false) means no peek.
-        if (node->arguments && node->arguments->peek && node->arguments->peek_value != 0) {
-            return unexpect_error("field {}: (input.peek = ...) is not supported: the field would be taken from the input", node->ident ? node->ident->ident : "(no name)");
+        std::shared_ptr<ast::IntType> peeked;
+        if (is_peek_field(*node)) {
+            MAYBE(type, peek_int_type(*node));
+            peeked = type;
         }
         ebm::StatementBody body;
         const bool is_enc = ctx.state().get_current_generate_type() == GenerateType::Encode;
@@ -2868,6 +2967,15 @@ namespace ebmgen {
         ebm::StatementRef sub_range_id = id;
         std::vector<ebm::StatementRef> sub_range_checks;
         auto field_io = [&](ebm::ExpressionRef target) -> expected<ebm::StatementBody> {
+            if (peeked) {
+                if (is_enc) {
+                    // nothing is written: the next field has the check
+                    MAYBE(order, ctx.state().get_io_attribute(ebm::Endian(peeked->endian), peeked->is_signed, *peeked->bit_size));
+                    ctx.state().set_written_order(def_ref, order);
+                    return make_block({});
+                }
+                return ctx.get_decoder_converter().decode_peeked_field(peeked, target, node, def_ref);
+            }
             if (is_enc) {
                 MAYBE(body, ctx.get_encoder_converter().encode_field_type(node->field_type, target, node, def_ref));
                 return body;
@@ -3020,6 +3128,18 @@ namespace ebmgen {
             }
             body.kind = ebm::StatementKind::BLOCK;
             body.block(std::move(with_assert));
+        }
+        if (is_enc) {
+            ebm::Block with_peek;
+            for (auto& check : ctx.state().get_peek_checks(node.get())) {
+                MAYBE(checked, check_peeked_value(ctx, check));
+                append(with_peek, checked);
+            }
+            if (!with_peek.container.empty()) {
+                EBMA_ADD_STATEMENT(inner, std::move(body));
+                append(with_peek, inner);
+                return make_block(std::move(with_peek));
+            }
         }
         return body;
     }

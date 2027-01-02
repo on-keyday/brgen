@@ -1,0 +1,125 @@
+# (input.peek = true): lowering/peek. The same formats as rebrgen/src/test/peek_field.bgn.
+
+enum Tag:
+    :u8
+    boolean = 0x01
+    number = 0x02
+    octets = 0x04
+
+format Octets:
+    tag :Tag(Tag.octets)
+    length :u8
+    bytes :[length]u8
+
+format Boolean:
+    tag :Tag(Tag.boolean)
+    length :u8(1)
+    value :u8
+
+format Number:
+    tag :Tag(Tag.number)
+    length :u8(1)
+    value :u8
+
+# the next field of each way: critical, or value
+format PeekOptional:
+    id :u8
+    next :u8(input.peek = true)
+    if next == 0x01:
+        critical :Boolean
+    value :Octets
+
+# one look for two parts of which each can be left out; the next field is of a format, or an integer
+format PeekTwoOptional:
+    next :Tag(input.peek = true)
+    if next == Tag.boolean:
+        critical :Boolean
+    if next == Tag.number:
+        number :Number
+    tail :u8
+
+format PeekElse:
+    next :u8(input.peek = true)
+    if next == 1:
+        a :Boolean
+    elif next == 2:
+        b :Number
+    elif next == 3:
+        error("3 is not used")
+    else:
+        c :u8
+    rest :u8
+
+format PeekMatch:
+    next :Tag(input.peek = true)
+    match next:
+        Tag.boolean => a :Boolean
+        Tag.number => b :Number
+        .. => error("another tag")
+    rest :u8
+
+format PeekWide:
+    next :u16(input.peek = true)
+    x :u16
+    next_little :ul32(input.peek = true)
+    y :ul32
+    next24 :u24(input.peek = true)
+    z :u24
+    next_signed :i16(input.peek = true)
+    w :i16
+
+format Head:
+    type :u16
+    rest :u8
+
+format PeekHead:
+    next :u16(input.peek = true)
+    head :Head
+
+# the value can be fixed, and the position is the one before it
+format PeekFixed:
+    a :u8
+    next :u8(7, input.peek = true)
+    input.offset == 1
+    x :u8
+
+format PeekLast:
+    a :u8
+    next :u8(input.peek = true)
+    x :u8
+
+format PeekInRange:
+    length :u8
+    body :PeekLast(input = input.subrange(length))
+    after :u8
+
+format PeekItems:
+    count :u8
+    items :[count]PeekOptional
+
+format PeekInBranch:
+    kind :u8
+    if kind == 1:
+        next :u8(input.peek = true)
+        x :u8
+    else:
+        y :u16
+
+# what a user can do with the object: the values differ at the encode
+format PeekChanged:
+    next :u8(input.peek = true)
+    x :u8
+    next = 9
+
+format PeekChangedHead:
+    next :u16(input.peek = true)
+    head :Head
+    next = 9
+
+# 9 is also the value of the way that was taken: the check is only for the field that is written
+format PeekChangedOptional:
+    next :u8(input.peek = true)
+    if next == 1:
+        critical :Boolean
+    value :u8
+    next = 9

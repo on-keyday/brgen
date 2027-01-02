@@ -350,6 +350,20 @@ TS の Reader は常に buffer の全体を持つので、子の Reader を作�
 
 試験は `testdata/values/subrange_offset`。
 
+## 先読みの field (`input.peek = true`、rebrgen の ADR 0088)
+
+`next :u8(input.peek = true)` は、decode が読んで位置を進めない field。byte が足りなければ足りない入力の失敗に
+なる。encode は何も書かず、次に書く field の値が next と同じ事を、その field の前で確かめる。次の field は生成の
+時に決め、決まらない形は断る (`lowering/peek`)。次の field になれるのは、幅、符号、byte の順が同じ整数
+(enum を含む) か、そういう field で始まる format。
+
+- Go の slice の口と TS は、読んだ後に位置を戻す。Go の reader の口は、読んだ byte を `io.MultiReader` で前に戻す。
+- encode の検査は速さのために外せる: 入力の file の先頭の `config.<lang>.no_peek_check = true|false` →
+  `--no-peek-check` → 既定 (検査する)。外すと、値が違う object から、読むと別の物になる byte 列を書く事がある。
+- nast2kaitai と nast2wirespec は断る。
+
+試験は `testdata/values/peek_field`、`testdata/refused_values.bgn`、`test/no_range_check_test.py`。
+
 ## 何も読まない要素
 
 長さの無い配列 (`[..]T`) の T が何も読まなければ、入力が減らず、配列が終わらない。T の長さの下限を静的に求め

@@ -1,5 +1,6 @@
 /*license*/
 #include "field_io.hpp"
+#include "peek.hpp"
 #include "follow.hpp"
 #include "int_bytes.hpp"
 #include "../node/build.h"
@@ -152,7 +153,7 @@ namespace brgen::nast::lowering {
                 return nullref;
             }
             auto args = field_args(a, f);
-            if (args.named) {
+            if (args.named > has_peek_argument(c, f)) {  // input.peek: どこから読むかは呼ぶ側
                 // 名前つきは読む材料そのものを差し替えるもので、ここの線引きの
                 // 外 (ヘッダ)。
                 return nullref;

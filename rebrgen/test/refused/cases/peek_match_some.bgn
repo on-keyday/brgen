@@ -1,0 +1,9 @@
+config.export("PeekMatchSome")
+input.endian = config.endian.big
+
+format PeekMatchSome:
+    next :u8(input.peek = true)
+    match next:
+        1 => a :u8
+        .. => ..
+    x :u8

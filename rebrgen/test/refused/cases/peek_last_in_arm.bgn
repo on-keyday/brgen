@@ -1,0 +1,8 @@
+config.export("PeekLastInArm")
+input.endian = config.endian.big
+
+format PeekLastInArm:
+    k :u8
+    if k == 1:
+        next :u8(input.peek = true)
+    x :u8
