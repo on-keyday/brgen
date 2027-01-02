@@ -362,7 +362,6 @@
         "tool": [
             "ebm2cpp",
             "ebm2csharp",
-            "ebm2dart",
             "ebm2hike",
             "ebm2java",
             "ebm2kotlin",
