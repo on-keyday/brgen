@@ -12,8 +12,9 @@
 # struct, not carried in tokens, so they are absent from the rebuilt bytes. That
 # is a known gap, tracked separately. Encode is stubbed in the streaming model,
 # so there is no encode round-trip.
-import unictest_names
 import contextlib
+import hashlib
+import json
 import os
 import pathlib
 import shutil
@@ -21,6 +22,8 @@ import subprocess
 import sys
 import time
 
+import unictest_compile
+import unictest_names
 import unictest_report
 
 HERE = pathlib.Path(__file__).parent
@@ -98,7 +101,7 @@ def cleanup_stale_probes(wuffs_root):
 # printf "%s" specifiers are left intact. The package C #includes ./wuffs-base.c
 # itself; in NONMONOLITHIC mode each module's implementation must be enabled
 # explicitly, hence the BASE + package MODULE defines.
-MAIN_C_TEMPLATE = r'''#include <stdio.h>
+MAIN_C_HEAD = r'''#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -108,10 +111,12 @@ MAIN_C_TEMPLATE = r'''#include <stdio.h>
 #define WUFFS_CONFIG__MODULE__BASE
 #define WUFFS_CONFIG__MODULE__%PKG_UPPER%
 #include "%PKG_C_PATH%"
+'''
 
-typedef wuffs_%PKG%__%FORMAT% PkgStruct;
-
-int main(int argc, char* argv[]) {
+# the decode of one format: run_<FORMAT>(input, output, chunked)
+RUN_C_TEMPLATE = r'''
+static int run_%FORMAT%(int argc, char* argv[]) {
+    typedef wuffs_%PKG%__%FORMAT% PkgStruct;
     if (argc < 3) {
         fprintf(stderr, "usage: %s <input> <output> [chunked]\n", argv[0]);
         return 1;
@@ -222,8 +227,7 @@ def main():
     TEST_TARGET_FILE = sys.argv[1]  # the generated .wuffs file
     INPUT_FILE = sys.argv[2]
     OUTPUT_FILE = sys.argv[3]
-    # the name of the format in the code (type_names of the test info: データ is u30c7u30fcu30bf, ADR 0044)
-    TEST_TARGET_FORMAT = unictest_names.generated_name(TEST_TARGET_FILE, sys.argv[4])  # struct name (PascalCase)
+    TEST_TARGET_FORMAT = sys.argv[4]  # the name in the .bgn; compile_program takes the name in the code
     # sys.argv[5] is the option set; "--chunked" hands the input to the decoder
     # one byte at a time, compacting the buffer before each (see MAIN_C_TEMPLATE).
     CHUNKED = "--chunked" in sys.argv[6:]
@@ -249,111 +253,123 @@ def main():
     env = os.environ.copy()
     gopath = subprocess.check_output(["go", "env", "GOPATH"], text=True).strip()
     env["PATH"] = env.get("PATH", "") + os.pathsep + str(pathlib.Path(gopath) / "bin")
-    wuffs_exe = "wuffs.exe" if os.name == "nt" else "wuffs"
 
-    # `wuffs gen` operates on a package directory under <root>/std. Stage the
-    # generated file as a throwaway package (unique per process to avoid clashes).
-    # Wuffs package names must match [a-z0-9]+ (no underscores).
-    pkg = f"ebm2wuffsprobe{os.getpid()}"
-    pkgdir = wuffs_root / "std" / pkg
-    try:
-        if pkgdir.exists():
-            shutil.rmtree(pkgdir)
-        pkgdir.mkdir(parents=True)
-        shutil.copy2(TEST_TARGET_FILE, pkgdir / f"{pkg}.wuffs")
-
-        print(f"\nRunning `wuffs gen` on std/{pkg} ...")
-        with wuffs_gen_lock(wuffs_root):
-            proc = subprocess.run(
-                [wuffs_exe, "gen", "-langs", "c", f"std/{pkg}"],
-                cwd=str(wuffs_root),
-                env=env,
-                capture_output=True,
-                text=True,
-            )
-        if proc.stdout:
-            print("--- wuffs gen stdout ---")
-            print(proc.stdout)
-        if proc.stderr:
-            print("--- wuffs gen stderr ---")
-            print(proc.stderr)
-        if proc.returncode != 0:
-            print("wuffs gen failed: generated Wuffs did not pass the type "
-                  "checker / bounds prover.")
-            # NOT exit 10: gen failure is a codegen-pipeline internal error,
-            # not the decoder rejecting bad input. Exit 10 (decoder failure)
-            # would let failure-case inputs PASS spuriously on the same broken
-            # .wuffs that makes valid inputs FAIL.
-            unictest_report.fail(
-                "codegen", (proc.stdout or "") + (proc.stderr or ""), code=1)
-        print("wuffs gen succeeded: generated Wuffs compiles to C.")
-    finally:
-        if pkgdir.exists():
-            shutil.rmtree(pkgdir, ignore_errors=True)
+    # `wuffs gen` and the compile are done once for all the inputs of the generated file
+    # (unictest_compile): the first test does them, the others wait for their result.
+    target = pathlib.Path(TEST_TARGET_FILE).resolve()
+    gen_result, pkg, pkg_c = wuffs_gen_once(target, wuffs_root, env)
+    if gen_result.returncode != 0:
+        print(gen_result.stdout)
+        print("wuffs gen failed: generated Wuffs did not pass the type "
+              "checker / bounds prover.")
+        # NOT exit 10: gen failure is a codegen-pipeline internal error,
+        # not the decoder rejecting bad input. Exit 10 (decoder failure)
+        # would let failure-case inputs PASS spuriously on the same broken
+        # .wuffs that makes valid inputs FAIL.
+        unictest_report.fail("codegen", gen_result.stdout + gen_result.stderr, code=1)
+    print("wuffs gen succeeded: generated Wuffs compiles to C.")
 
     # --- decode round-trip on the emitted C ---
-    # `wuffs gen` wrote the package implementation to gen/c/wuffs-std-<pkg>.c
-    # (the std/<pkg> source dir was removed above, but gen/c survives). Compile a
-    # small main() against it and rebuild the source bytes from the tokens.
-    pkg_c = wuffs_root / "gen" / "c" / f"wuffs-std-{pkg}.c"
-    if not pkg_c.exists():
-        print(f"expected generated package C not found: {pkg_c}")
-        # `wuffs gen` returned 0 but did not emit the expected package C: a
-        # codegen-stage postcondition failure (not compile/run).
-        unictest_report.fail(
-            "codegen", f"expected generated package C not found: {pkg_c}", code=1)
-    try:
-        build_dir = pathlib.Path(OUTPUT_FILE).resolve().parent
-        main_c = build_dir / "wuffs_rt_main.c"
-        exe = build_dir / ("wuffs_rt.exe" if os.name == "nt" else "wuffs_rt")
-        src = (MAIN_C_TEMPLATE
-               .replace("%PKG_C_PATH%", pkg_c.as_posix())
-               .replace("%PKG_UPPER%", pkg.upper())
-               .replace("%PKG%", pkg)
-               .replace("%FORMAT%", TEST_TARGET_FORMAT))
-        main_c.write_text(src)
-
-        print("\nCompiling decode round-trip harness ...")
-        cproc = subprocess.run(
-            ["clang", "-O0", "-D_CRT_SECURE_NO_WARNINGS",
-             str(main_c), "-o", str(exe)],
-            capture_output=True, text=True,
-        )
-        if cproc.stdout:
-            print(cproc.stdout)
-        if cproc.stderr:
-            print(cproc.stderr)
-        if cproc.returncode != 0:
+    # The program of all the formats of the source (the format is its first argument); if it does
+    # not compile, the program of this format alone, so that a format fails only its own inputs.
+    exe = None
+    formats = unictest_compile.candidate_formats(target.parent, TEST_TARGET_FORMAT)
+    if formats is not None and len(formats) > 1:
+        result, all_exe = compile_program(target.parent / f"{target.stem}_all_formats_wuffs_proj", target, pkg, pkg_c, formats, wuffs_root)
+        if result.returncode == 0:
+            exe = all_exe
+        else:
+            print(f"UNICTEST_COMPILE_ONCE: the program of the {len(formats)} formats of the source does not compile; building {TEST_TARGET_FORMAT} alone", flush=True)
+    if exe is None:
+        result, exe = compile_program(target.parent / f"{target.stem}_{TEST_TARGET_FORMAT}_wuffs_proj", target, pkg, pkg_c, [TEST_TARGET_FORMAT], wuffs_root)
+        if result.returncode != 0:
+            print(result.stdout)
+            print(result.stderr)
             print("decode harness compile failed.")
-            unictest_report.fail(
-                "compile", (cproc.stdout or "") + (cproc.stderr or ""), code=1)
+            unictest_report.fail("compile", (result.stdout or "") + (result.stderr or ""), code=1)
 
-        print(f"Running decode round-trip: {exe}")
-        # Capture (rather than pass through) so the decode error line can be the
-        # failure reason; the full output is still re-emitted for the artifact.
-        rproc = subprocess.run([str(exe), INPUT_FILE, OUTPUT_FILE] + (["chunked"] if CHUNKED else []),
-                               capture_output=True, text=True)
-        sys.stdout.write(rproc.stdout or "")
-        sys.stderr.write(rproc.stderr or "")
-        # Exit code contract matches the other runners: 0 = decode ok (framework
-        # then compares OUTPUT_FILE to INPUT_FILE), 10 = decode failed.
-        if rproc.returncode != 0:
-            print(f"decode round-trip failed with exit code {rproc.returncode}")
-            phase = {10: "decode", 20: "encode"}.get(rproc.returncode, "run")
-            unictest_report.fail(phase, rproc.stderr, code=rproc.returncode)
-        sys.exit(rproc.returncode)
-    finally:
-        # Deliberately do NOT unlink pkg_c here. Other parallel test
-        # processes may currently be running `wuffs gen`, which internally
-        # enumerates gen/c/ via wuffs/cmd/wuffs/release.go:findFiles and
-        # then opens each file from a wuffs-c genrelease subprocess. If our
-        # unlink ran between the two steps, the subprocess would fail with
-        # "system cannot find the file specified" -- spuriously turning a
-        # passing wuffs gen into a unictest FAIL. Leaving the file around
-        # means concurrent genreleases see a stable file list. We sweep
-        # stale files at startup of the next run (cleanup_stale_probes).
-        pass
+    print(f"Running decode round-trip: {exe}")
+    # Capture (rather than pass through) so the decode error line can be the
+    # failure reason; the full output is still re-emitted for the artifact.
+    rproc = subprocess.run([str(exe), TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE] + (["chunked"] if CHUNKED else []),
+                           capture_output=True, text=True)
+    sys.stdout.write(rproc.stdout or "")
+    sys.stderr.write(rproc.stderr or "")
+    # Exit code contract matches the other runners: 0 = decode ok (framework
+    # then compares OUTPUT_FILE to INPUT_FILE), 10 = decode failed.
+    if rproc.returncode != 0:
+        print(f"decode round-trip failed with exit code {rproc.returncode}")
+        phase = {10: "decode", 20: "encode"}.get(rproc.returncode, "run")
+        unictest_report.fail(phase, rproc.stderr, code=rproc.returncode)
+    sys.exit(rproc.returncode)
 
+
+def wuffs_gen_once(target, wuffs_root, env):
+    """`wuffs gen` of the generated file, once for all of its inputs.
+
+    The package C is moved out of gen/c into the directory of the result: genrelease reads every
+    gen/c/wuffs-std-*.c, so that the .c of all the sources of a run would make each `wuffs gen`
+    slower and larger. It is moved under the lock, which every `wuffs gen` and the sweep hold, so
+    that no genrelease sees it go. Returns (result, package name, path of the package C).
+    """
+    gen_dir = target.parent / f"{target.stem}_wuffs_gen"
+    # Wuffs package names must match [a-z0-9]+ (no underscores); one for each generated file
+    pkg = "ebm2wuffsprobe" + hashlib.sha1(str(gen_dir).encode()).hexdigest()[:12]
+    pkg_c = gen_dir / f"wuffs-std-{pkg}.c"
+
+    def gen(gen_dir):
+        wuffs_exe = "wuffs.exe" if os.name == "nt" else "wuffs"
+        # `wuffs gen` operates on a package directory under <root>/std
+        pkgdir = wuffs_root / "std" / pkg
+        try:
+            if pkgdir.exists():
+                shutil.rmtree(pkgdir)
+            pkgdir.mkdir(parents=True)
+            shutil.copy2(target, pkgdir / f"{pkg}.wuffs")
+            print(f"\nRunning `wuffs gen` on std/{pkg} ...", flush=True)
+            with wuffs_gen_lock(wuffs_root):
+                proc = subprocess.run([wuffs_exe, "gen", "-langs", "c", f"std/{pkg}"],
+                                      cwd=str(wuffs_root), env=env, capture_output=True, text=True)
+                emitted = wuffs_root / "gen" / "c" / f"wuffs-std-{pkg}.c"
+                if proc.returncode == 0:
+                    if not emitted.exists():
+                        # `wuffs gen` returned 0 but did not emit the expected package C
+                        return subprocess.CompletedProcess(proc.args, 1, proc.stdout, f"expected generated package C not found: {emitted}")
+                    shutil.move(str(emitted), str(pkg_c))
+            return proc
+        finally:
+            if pkgdir.exists():
+                shutil.rmtree(pkgdir, ignore_errors=True)
+
+    result = unictest_compile.compile_once(gen_dir, gen)
+    for name, text in (("wuffs gen stdout", result.stdout), ("wuffs gen stderr", result.stderr)):
+        if text:
+            print(f"--- {name} ---")
+            print(text)
+    return result, pkg, pkg_c
+
+
+def compile_program(proj_dir, target_file, pkg, pkg_c, formats, wuffs_root):
+    """The decode round-trip program of the formats, compiled once for all of their inputs."""
+    exe = proj_dir / ("wuffs_rt.exe" if os.name == "nt" else "wuffs_rt")
+
+    def build(proj_dir):
+        main_c = proj_dir / "wuffs_rt_main.c"
+        code = [MAIN_C_HEAD.replace("%PKG_C_PATH%", pkg_c.as_posix()).replace("%PKG_UPPER%", pkg.upper())]
+        # the format argument is the name in the .bgn; the C names use the name in the code
+        # (type_names of the test info: データ is u30c7u30fcu30bf, ADR 0044)
+        names = [(f, unictest_names.generated_name(target_file, f)) for f in formats]
+        code += [RUN_C_TEMPLATE.replace("%PKG%", pkg).replace("%FORMAT%", g) for _, g in names]
+        code.append("\nint main(int argc, char* argv[]) {\n")
+        code += [f'    if (argc > 1 && strcmp(argv[1], "{f}") == 0) return run_{g}(argc - 1, argv + 1);\n' for f, g in names]
+        code.append('    fprintf(stderr, "no decode of the format %s\\n", argc > 1 ? argv[1] : "");\n    return 2;\n}\n')
+        main_c.write_text("".join(code))
+        print(f"\nCompiling the decode round-trip program of {len(formats)} format(s) ...", flush=True)
+        # the package C includes ./wuffs-base.c, which is in gen/c
+        return subprocess.run(["clang", "-O0", "-D_CRT_SECURE_NO_WARNINGS", f"-I{(wuffs_root / 'gen' / 'c').as_posix()}",
+                               str(main_c), "-o", str(exe)], capture_output=True, text=True)
+
+    return unictest_compile.compile_once(proj_dir, build), exe
 
 if __name__ == "__main__":
     main()
