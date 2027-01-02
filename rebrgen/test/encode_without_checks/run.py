@@ -61,8 +61,6 @@ HOLDS_WIDE = {"python", "ruby", "ts", "java", "scala", "csharp", "lua", "php", "
               "cpp", "nim", "d", "ocaml", "odin", "julia", "hike"}
 # the languages where a [4]u8 can have 3 elements
 HOLDS_SHORTER = {"python", "ruby", "ts", "java", "scala", "csharp", "lua", "php", "swift", "kotlin", "dart", "elixir", "ocaml", "julia"}
-# the languages without the functions that can fail (ADR 0057): failing_length.bgn is left out
-NO_FAILING_FUNCTION = {"cpp", "zig", "llvm", "hike"}
 # the languages whose errors have no text: the decode only has to fail
 NO_TEXT = {"c", "cpp", "zig", "llvm", "hike"}
 # the languages whose error of an input that ends too early does not name the field
@@ -73,8 +71,7 @@ KNOWN = {("ts", "no_arm"): ("020500", "020500"), ("hike", "no_arm"): ("020500", 
 
 
 def cases(lang: str) -> list:
-    return [c for c in CASES if (c[0] != "too_wide" or lang in HOLDS_WIDE) and (c[4] is not SHORTER or lang in HOLDS_SHORTER)
-            and (c[1] != "Halves" or lang not in NO_FAILING_FUNCTION)]
+    return [c for c in CASES if (c[0] != "too_wide" or lang in HOLDS_WIDE) and (c[4] is not SHORTER or lang in HOLDS_SHORTER)]
 
 
 def parts(field: str) -> list:
@@ -165,20 +162,20 @@ def run_ts(dir, ebm):
 
 def run_java(dir, ebm):
     generate("java", ebm, dir / "BgnGenerated.java")
-    lines = ["public class Main {", "    interface Codec<T> { void run(T io); }",
+    lines = ["public class Main {", "    interface Codec { byte[] run(); }",
              "    static byte[] b(int... a) { byte[] r = new byte[a.length]; for (int i = 0; i < a.length; i++) { r[i] = (byte) a[i]; } return r; }",
-             "    static void w(String name, String what, Codec<BgnGenerated.BgnOutput> f) {",
-             "        try {", "            var out = new BgnGenerated.BgnOutput();", "            f.run(out);", "            StringBuilder h = new StringBuilder();",
-             "            for (byte x : out.toBytes()) { h.append(String.format(\"%02x\", x)); }",
+             "    static void w(String name, String what, Codec f) {",
+             "        try {", "            byte[] out = f.run();", "            StringBuilder h = new StringBuilder();",
+             "            for (byte x : out) { h.append(String.format(\"%02x\", x)); }",
              "            System.out.println(\"CASE \" + name + \" \" + what + \" ok \" + h);",
              "        } catch (Exception e) {", "            System.out.println(\"CASE \" + name + \" \" + what + \" fail \" + e);", "        }", "    }",
              "    public static void main(String[] args) {"]
     for i, c in enumerate(cases("java")):
         name, fmt, good, field, value = c[:5]
-        lines += [f"        BgnGenerated.{fmt} o{i} = new BgnGenerated.{fmt}();", f"        o{i}.decode(new BgnGenerated.BgnInput(b({numbers(good)})));",
+        lines += [f"        BgnGenerated.{fmt} o{i} = new BgnGenerated.{fmt}();", f"        o{i}.decode(b({numbers(good)}));",
                   "        " + assign("java", field, value, place(field, obj=f"o{i}"), "b({})", f"o{i}.data = java.util.Arrays.copyOf(o{i}.data, 3)") + ";",
                   f"        w(\"{name}\", \"unchecked\", o{i}::encodeWithoutChecks);", f"        w(\"{name}\", \"encode\", o{i}::encode);",
-                  f"        w(\"{name}\", \"decode\", out -> new BgnGenerated.{fmt}().decode(new BgnGenerated.BgnInput(b({numbers(decoded_bytes(c))}))));"]
+                  f"        w(\"{name}\", \"decode\", () -> {{ new BgnGenerated.{fmt}().decode(b({numbers(decoded_bytes(c))})); return new byte[0]; }});"]
     lines += ["    }", "}"]
     (dir / "Main.java").write_text("\n".join(lines) + "\n")
     return [["javac", "-encoding", "UTF-8", "BgnGenerated.java", "Main.java"], ["java", "-cp", dir, "Main"]]
@@ -187,16 +184,16 @@ def run_java(dir, ebm):
 def run_scala(dir, ebm):
     generate("scala", ebm, dir / "probe.scala")
     lines = ["object Main {", "  import BgnGenerated._", "  def b(a: Int*): Array[Byte] = a.map(_.toByte).toArray",
-             "  def w(name: String, what: String, f: BgnOutput => Unit): Unit = {",
-             "    try {", "      val out = new BgnOutput()", "      f(out)", "      println(s\"CASE $name $what ok \" + out.toBytes().map(x => \"%02x\".format(x)).mkString)",
+             "  def w(name: String, what: String, f: () => Array[Byte]): Unit = {",
+             "    try {", "      val out = f()", "      println(s\"CASE $name $what ok \" + out.map(x => \"%02x\".format(x)).mkString)",
              "    } catch {", "      case e: Exception => println(s\"CASE $name $what fail $e\")", "    }", "  }",
              "  def main(args: Array[String]): Unit = {"]
     for c in cases("scala"):
         name, fmt, good, field, value = c[:5]
-        lines += ["    {", f"      val o = new {fmt}()", f"      o.decode(new BgnInput(b({numbers(good)})))",
+        lines += ["    {", f"      val o = new {fmt}()", f"      o.decode(b({numbers(good)}))",
                   "      " + assign("scala", field, value, place(field, index="({})"), "b({})", "o.data = o.data.take(3)"),
-                  f"      w(\"{name}\", \"unchecked\", o.encodeWithoutChecks(_))", f"      w(\"{name}\", \"encode\", o.encode(_))",
-                  f"      w(\"{name}\", \"decode\", _ => new {fmt}().decode(new BgnInput(b({numbers(decoded_bytes(c))}))))", "    }"]
+                  f"      w(\"{name}\", \"unchecked\", () => o.encodeWithoutChecks())", f"      w(\"{name}\", \"encode\", () => o.encode())",
+                  f"      w(\"{name}\", \"decode\", () => {{ new {fmt}().decode(b({numbers(decoded_bytes(c))})); Array[Byte]() }})", "    }"]
     lines += ["  }", "}"]
     (dir / "Main.scala").write_text("\n".join(lines) + "\n")
     scala_cli = os.environ.get("SCALA_CLI") or shutil.which("scala-cli") or "scala-cli"
@@ -220,17 +217,17 @@ CSPROJ = """<Project Sdk="Microsoft.NET.Sdk">
 def run_csharp(dir, ebm):
     generate("csharp", ebm, dir / "BgnGenerated.cs")
     lines = ["public class Program {", "    static byte[] B(params byte[] a) { return a; }",
-             "    static void W(string name, string what, System.Action<BgnGenerated.BgnOutput> f) {",
-             "        try {", "            var o = new BgnGenerated.BgnOutput();", "            f(o);",
-             "            System.Console.WriteLine(\"CASE \" + name + \" \" + what + \" ok \" + System.Convert.ToHexString(o.ToBytes()).ToLowerInvariant());",
+             "    static void W(string name, string what, System.Func<byte[]> f) {",
+             "        try {", "            byte[] o = f();",
+             "            System.Console.WriteLine(\"CASE \" + name + \" \" + what + \" ok \" + System.Convert.ToHexString(o).ToLowerInvariant());",
              "        } catch (System.Exception e) {", "            System.Console.WriteLine(\"CASE \" + name + \" \" + what + \" fail \" + e.Message);", "        }", "    }",
              "    public static int Main(string[] args) {"]
     for c in cases("csharp"):
         name, fmt, good, field, value = c[:5]
-        lines += ["        {", f"            var o = new BgnGenerated.{fmt}();", f"            o.decode(new BgnGenerated.BgnInput(B({numbers(good)})));",
+        lines += ["        {", f"            var o = new BgnGenerated.{fmt}();", f"            o.decode(B({numbers(good)}));",
                   "            " + assign("csharp", field, value, place(field), "B({})", "o.data = o.data[..3]") + ";",
-                  f"            W(\"{name}\", \"unchecked\", w => o.encodeWithoutChecks(w));", f"            W(\"{name}\", \"encode\", w => o.encode(w));",
-                  f"            W(\"{name}\", \"decode\", w => new BgnGenerated.{fmt}().decode(new BgnGenerated.BgnInput(B({numbers(decoded_bytes(c))}))));", "        }"]
+                  f"            W(\"{name}\", \"unchecked\", () => o.encodeWithoutChecks());", f"            W(\"{name}\", \"encode\", () => o.encode());",
+                  f"            W(\"{name}\", \"decode\", () => {{ new BgnGenerated.{fmt}().decode(B({numbers(decoded_bytes(c))})); return new byte[0]; }});", "        }"]
     lines += ["        return 0;", "    }", "}"]
     (dir / "Program.cs").write_text("\n".join(lines) + "\n")
     (dir / "probe.csproj").write_text(CSPROJ)
@@ -563,7 +560,7 @@ def run_llvm(dir, ebm):
     # a vector is {data, size, capacity}; the fields are set where the types of probe.ll have them
     lines = ["#include <stdint.h>", "#include <stdio.h>", "#include <stdbool.h>", "#include <string.h>", "typedef struct { uint8_t* data; size_t limit, offset; } Stream;",
              "typedef struct { void* data; int64_t size, capacity; } Vec;", "typedef struct { uint8_t v; } Inner;", "typedef struct { uint8_t x; } Assert, Own;",
-             "typedef struct { uint8_t x, y; } Fixed;", "typedef struct { uint8_t magic[3], x; } Magic;", "typedef struct { uint8_t n; Vec data; } RawBytes, Words;",
+             "typedef struct { uint8_t x, y; } Fixed;", "typedef struct { uint8_t magic[3], x; } Magic;", "typedef struct { uint8_t n; Vec data; } RawBytes, Words, Halves;",
              "typedef struct { uint8_t bits; } Bits;", "typedef struct { uint8_t a; Inner inner; } Outer;", "typedef struct { uint8_t n; Vec items; } Table;",
              "typedef struct { uint8_t n; Inner inner; uint8_t x; } Sub;", "typedef struct { uint8_t n; Vec data; uint8_t body; } Top;",
              "typedef struct { uint8_t x, sum; } Sum;", "typedef struct { uint8_t kind, x; uint64_t storage[2]; } Arm;", "bool Bits_set_version(Bits* o, uint8_t v);",
@@ -688,15 +685,11 @@ def main() -> int:
     work = pl.Path(tempfile.mkdtemp(prefix="encode_without_checks_"))
     failed = []
     try:
-        ebms = {}
-        probe = (HERE / "probe.bgn").read_text(encoding="utf-8")
-        for name, text in (("probe", probe), ("probe_all", probe + "\n" + (HERE / "failing_length.bgn").read_text(encoding="utf-8"))):
-            (work / f"{name}.bgn").write_text(text, encoding="utf-8")
-            ebms[name] = work / f"{name}.ebm"
-            sp.run([args.ebmgen, "-i", work / f"{name}.bgn", "-o", ebms[name], "--encode-without-checks"], check=True)
+        ebm = work / "probe.ebm"
+        sp.run([args.ebmgen, "-i", HERE / "probe.bgn", "-o", ebm, "--encode-without-checks"], check=True)
         languages = args.languages.split(",")
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-            results = pool.map(lambda lang: run(lang, work / lang, ebms["probe" if lang in NO_FAILING_FUNCTION else "probe_all"]), languages)
+            results = pool.map(lambda lang: run(lang, work / lang, ebm), languages)
             for lang, (passed, text) in zip(languages, results):
                 print(text, flush=True)
                 if not passed:
