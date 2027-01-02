@@ -1,0 +1,12 @@
+config.export("Length")
+input.endian = config.endian.big
+
+format Length:
+    n :u8
+    data :[n - 1]u8
+    low :u4
+    high :u4
+    high >= low
+
+    fn third() -> u8:
+        return data[2]

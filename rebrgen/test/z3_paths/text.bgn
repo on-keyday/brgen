@@ -1,0 +1,6 @@
+config.export("Text")
+
+format Text:
+    text :[..]u8
+    end :"\0"
+    last :u8

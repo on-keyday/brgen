@@ -1,0 +1,15 @@
+config.export("Select")
+input.endian = config.endian.big
+
+enum Kind:
+    :u8
+    number = 1
+    pair = 2
+
+format Select:
+    magic :u16(0xCAFE)
+    kind :Kind
+    match kind:
+        Kind.number => x :u32
+        Kind.pair => y :[2]u8
+        .. => error("bad kind")

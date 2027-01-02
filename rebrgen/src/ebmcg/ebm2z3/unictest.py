@@ -1,48 +1,49 @@
 #!/usr/bin/env python3
-# Test logic for ebm2z3
-import sys
+# Test logic for ebm2z3: the module is an ordinary decoder and encoder in Python, so the test of
+# ebm2python runs first. Then the same input runs with formulas (--verify of the module): encode has to
+# write the same bytes, and z3 has to compute the value of each formula. Without the module z3 (or with
+# UNICTEST_Z3_FORMULAS=0) the formulas are not compared, which the log says.
+import importlib.util
 import os
-import json
-import pathlib as pl
+import pathlib
+import subprocess
+import sys
 
+import unictest_names
 import unictest_report
 
 
+def run_ebm2python_test():
+    path = pathlib.Path(__file__).resolve().parent.parent / "ebm2python" / "unictest.py"
+    spec = importlib.util.spec_from_file_location("ebm2python_unictest", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    try:
+        module.main()
+    except SystemExit as e:
+        return e.code or 0
+    return 0
+
+
 def main():
-    TEST_TARGET_FILE = sys.argv[1]
-    INPUT_FILE = sys.argv[2]
-    OUTPUT_FILE = sys.argv[3]
-    TEST_TARGET_FORMAT = sys.argv[4]
-    # Test logic goes here
-    print(f'Testing {TEST_TARGET_FILE} with {INPUT_FILE} and {OUTPUT_FILE}')
-    # This is a placeholder for actual test implementation
-    with open(INPUT_FILE, 'rb') as f:
-        data = f.read()
-    # Implement test logic based on TEST_TARGET_FORMAT
-    # Return 0 for success, 10 for decode error, 20 for encode error
-    # For demonstration, just write the same data to output
-    with open(OUTPUT_FILE, 'wb') as f:
-        f.write(data)
-    print('Test logic is not implemented yet.')
-    print("for VSCode debugging")
-    executable_path = pl.Path("/path/to/executable")
-    print(
-                json.dumps(
-                    {
-                        "type": "cppvsdbg" if os.name == "nt" else "cppdbg",
-                        "request": "launch",
-                        "cwd": os.getcwd(),
-                        "name": f"Debug ebm2z3 unictest ({TEST_TARGET_FORMAT})",
-                        "program": executable_path.as_posix(),
-                        "args": [
-                            INPUT_FILE,
-                            OUTPUT_FILE,
-                        ],
-                        "stopAtEntry": True,
-                    },
-                    indent=4,
-                )
-    )
-    unictest_report.fail('harness', 'test logic not implemented', code=1)
-if __name__ == '__main__':
+    target_file, input_file, output_file, target_format = sys.argv[1:5]
+    code = run_ebm2python_test()
+    if code != 0:
+        sys.exit(code)  # the report is written
+    if os.environ.get("UNICTEST_Z3_FORMULAS", "1") == "0":
+        print("the run with formulas is skipped: UNICTEST_Z3_FORMULAS=0")
+        return
+    name = unictest_names.generated_name(target_file, target_format)
+    proc = subprocess.run([sys.executable, target_file, name, "--verify", input_file], capture_output=True, text=True)
+    sys.stdout.write(proc.stdout[-4000:])
+    sys.stderr.write(proc.stderr)
+    if proc.returncode != 0:
+        unictest_report.fail("run", "the run with formulas: " + proc.stderr, code=1)
+    written = pathlib.Path(output_file).read_bytes().hex()
+    lines = proc.stdout.splitlines()
+    if written not in lines[-2:]:
+        unictest_report.fail("run", "the run with formulas writes other bytes than the plain one", code=1)
+
+
+if __name__ == "__main__":
     main()

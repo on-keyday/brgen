@@ -23,7 +23,6 @@
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
-/*here to write the hook*/
-
-FILE_EXTENSIONS(".z3");
+WEB_UI_NAME("z3");
+FILE_EXTENSIONS(".py");
 WEB_LSP_NAME("python");

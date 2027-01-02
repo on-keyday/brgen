@@ -1,0 +1,6 @@
+config.export("Tree")
+
+format Tree:
+    count :u8
+    count <= 2
+    children :[count]Tree

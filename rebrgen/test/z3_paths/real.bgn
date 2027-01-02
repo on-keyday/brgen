@@ -1,0 +1,7 @@
+config.export("Real")
+input.endian = config.endian.big
+
+format Real:
+    value :f32
+    if value > f32(1):
+        large :u8
