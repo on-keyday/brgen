@@ -70,7 +70,7 @@ def main() -> None:
         print(f"install Verilator {VERILATOR} (https://verilator.org/guide/latest/install.html), and put verilator on PATH")
         sys.exit(1)
     bin_dir = PREFIX / "bin"
-    if installed_version(str(bin_dir / "verilator")) != VERILATOR:
+    if installed_version(shutil.which(bin_dir / "verilator")) != VERILATOR:
         shutil.rmtree(PREFIX, ignore_errors=True)
         build()
     with open(path_file, "a", encoding="utf-8") as f:

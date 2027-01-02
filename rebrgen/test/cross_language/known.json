@@ -90,6 +90,15 @@
             "reason": "the width of arithmetic, decided, not implemented yet (remove this when it is): half(a) * 16 with a = 0x84 does not fit in a u8; Go wraps it and the check of c passes, the others keep 0x420 and the check fails",
             "source": "failing_function.bgn",
             "message": "FailTwice.b: check failed"
+        },
+        {
+            "reason": "the width of arithmetic, decided, not implemented yet (remove this when it is): the sum of the elements of xs does not fit in a u8; Go and C++ wrap it and the check passes, Python and TypeScript keep it and the check fails",
+            "source": "function_checks.bgn",
+            "message": "Fixed.i: check failed"
+        },
+        {
+            "reason": "the width of arithmetic (remove this when it is implemented): 0xff << 4 stored into a u8; Go and C++ keep the low 8 bits, Python and TypeScript keep 0xff0 in the field",
+            "source": "index_checks.bgn"
         }
     ],
     "problems": [],

@@ -7,7 +7,7 @@ format Item:
     if refused_state.wide == 1:
         value :u16
     else:
-        value :u8
+        other :u8
     fn get() -> u16:
         return value
 
