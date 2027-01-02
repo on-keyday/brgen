@@ -1,0 +1,12 @@
+# A recursive format with a peeked field (input.peek = true): each node looks at its
+# first byte before it reads it as kind. A kind with the top bit set has a child node,
+# 0 ends the node on that byte, any other kind is followed by a value.
+# Async readers that take bytes back must not be wrapped again at each level.
+
+format PeekNode:
+    next :u8(input.peek = true)
+    kind :u8
+    if next >= 0x80:
+        child :PeekNode
+    elif next != 0:
+        value :u8

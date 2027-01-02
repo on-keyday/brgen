@@ -1344,6 +1344,62 @@
         "hex": true
     },
     {
+        "name": "peek_recursive_depth0",
+        "binary": "$WORK_DIR/test/binary_data/peek_recursive_depth0.dat",
+        "format_name": "PeekNode",
+        "source": "$WORK_DIR/src/test/peek_recursive.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "peek_recursive_depth1",
+        "binary": "$WORK_DIR/test/binary_data/peek_recursive_depth1.dat",
+        "format_name": "PeekNode",
+        "source": "$WORK_DIR/src/test/peek_recursive.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "peek_recursive_depth3",
+        "binary": "$WORK_DIR/test/binary_data/peek_recursive_depth3.dat",
+        "format_name": "PeekNode",
+        "source": "$WORK_DIR/src/test/peek_recursive.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "peek_recursive_ends_peeked",
+        "binary": "$WORK_DIR/test/binary_data/peek_recursive_ends_peeked.dat",
+        "format_name": "PeekNode",
+        "source": "$WORK_DIR/src/test/peek_recursive.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "peek_recursive_only_peeked",
+        "binary": "$WORK_DIR/test/binary_data/peek_recursive_only_peeked.dat",
+        "format_name": "PeekNode",
+        "source": "$WORK_DIR/src/test/peek_recursive.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "peek_recursive_short_child",
+        "binary": "$WORK_DIR/test/binary_data/peek_recursive_short_child.dat",
+        "format_name": "PeekNode",
+        "source": "$WORK_DIR/src/test/peek_recursive.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "peek_recursive_short_value",
+        "binary": "$WORK_DIR/test/binary_data/peek_recursive_short_value.dat",
+        "format_name": "PeekNode",
+        "source": "$WORK_DIR/src/test/peek_recursive.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "peek_crlf",
         "binary": "$WORK_DIR/test/binary_data/peek_crlf.dat",
         "format_name": "PeekCrlf",
