@@ -38,7 +38,7 @@ def tool(name: str) -> str:
 PROGRAMS = {
     "python": ("probe.py", [], "main.py", "import io, probe\nb = io.BytesIO()\nprobe.Fixed().encode(b)\nprint(b.getvalue().hex())\n", [[sys.executable, "main.py"]]),
     "ruby": ("probe.rb", [], "main.rb", "require_relative 'probe'\nrequire 'stringio'\nio = StringIO.new(String.new(encoding: Encoding::BINARY))\nFixed.new.encode(io)\nputs io.string.unpack1('H*')\n", [["ruby", "main.rb"]]),
-    "lua": ("probe.lua", [], "main.lua", "local m = dofile('probe.lua')\nprint((m.Fixed.new():encode():gsub('.', function(c) return ('%02x'):format(c:byte()) end)))\n", [[tool("lua5.4"), "main.lua"]]),
+    "lua": ("probe.lua", [], "main.lua", "local m = dofile('probe.lua')\nprint((m.Fixed.new():encode():gsub('.', function(c) return ('%02x'):format(c:byte()) end)))\n", [[shutil.which("lua5.4") or tool("lua"), "main.lua"]]),
     "php": ("probe.php", [], "main.php", "<?php\nrequire __DIR__ . '/probe.php';\necho bin2hex((new \\Brgen\\Fixed())->encode()), \"\\n\";\n", [[tool("php"), "main.php"]]),
     "java": ("BgnGenerated.java", [], "Main.java", """public class Main {
     public static void main(String[] args) {
@@ -77,7 +77,7 @@ int main() {
 """, [["clang++", "-std=c++20", "-w", "-I", encode_range.futils_include(), "main.cpp", "-o", "main"], ["./main"]]),
     "swift": ("probe.swift", [], "main.swift", """let digits = Array("0123456789abcdef")
 print(String(try Fixed().encode().flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 15)]] }))
-""", [["swiftc", "-module-cache-path", "module_cache", "-o", "main", "main.swift", "probe.swift"], ["./main"]]),
+""", [[tool("swiftc"), "-module-cache-path", "module_cache", "-o", "main", "main.swift", "probe.swift"], ["./main"]]),
     "zig": ("probe.zig", [], "main.zig", """const std = @import("std");
 const probe = @import("probe.zig");
 pub fn main() !void {
