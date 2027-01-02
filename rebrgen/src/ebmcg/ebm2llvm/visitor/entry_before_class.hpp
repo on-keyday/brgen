@@ -1991,6 +1991,19 @@ DEFINE_VISITOR(entry_before) {
                     }
                     return emit_conv(ts == "double" || fs == "half" ? "fpext" : "fptrunc");
                 }
+                // a float as a member of a union, and back: its bytes are at offset 0, as those of an integer
+                if (from_float && to_type.to_string().starts_with("%union.")) {
+                    auto slot = std::format("%cast{}", ctx.config().next_reg());
+                    ctx.config().function_local_variables.writeln(slot, " = alloca ", to_type.to_writer());
+                    got.get().writeln("store ", to_type.to_writer(), " zeroinitializer, ptr ", slot);
+                    got.get().writeln("store ", from_type.to_writer(), " ", value_str.to_writer(), ", ptr ", slot);
+                    return Result(slot);
+                }
+                if (to_float && from_type.to_string().starts_with("%union.")) {
+                    auto tmp = ebm2llvm::next_tmp(ctx);
+                    got.get().writeln(tmp, " = load ", to_type.to_writer(), ", ptr ", value_str.to_writer());
+                    return Result(tmp);
+                }
                 if (from_float && !to_float) {
                     return emit_conv(tk == ebm::TypeKind::INT ? "fptosi" : "fptoui");
                 }
