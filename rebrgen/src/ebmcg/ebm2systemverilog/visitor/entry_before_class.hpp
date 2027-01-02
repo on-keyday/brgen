@@ -92,8 +92,18 @@ DEFINE_VISITOR(entry_before) {
     config.setter_status_failure = "1'b0";
     config.append_function = "push_back";
     config.usize_type_name = "longint";
-    config.array_size_get_function = "$size";
-    config.surrounded_array_size = true;
+    // the length of a queue is size(); that of an array of fixed length is its length
+    config.array_size_visitor = [](Context_Expression_ARRAY_SIZE& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(array_expr, ctx.get(ctx.array_expr));
+        MAYBE(array, ctx.visit(ctx.array_expr));
+        if (!is_nil(array_expr.body.type) && ctx.is(ebm::TypeKind::ARRAY, array_expr.body.type)) {
+            MAYBE(type, ctx.get(array_expr.body.type));
+            MAYBE(length, type.body.length());
+            return Result(sv_int_literal(length.value()));
+        }
+        return CODE("longint'(", array.to_writer(), ".size())");
+    };
     config.meta_type_name = "longint";
     config.func_style_cast = false;
     config.metadata_comment_prefix = "//";
