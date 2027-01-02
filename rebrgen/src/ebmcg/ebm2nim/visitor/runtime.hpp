@@ -18,7 +18,7 @@ namespace CODEGEN_NAMESPACE {
     needed*: int64 ## how many bytes more the input needs, 0 when not known
     path*: string ## the names in the .bgn of where it failed (`Message.body`), or empty
 
-  ## BgnReader, BgnWriter and the bgn procs are of the generated code (ADR 0079): they are
+  ## BgnReader, BgnWriter and the bgn procs are of the generated code: they are
   ## exported only for the files that use this runtime (--runtime-module). A program decodes
   ## with decode(T, data, pos) and decodeInto(self, data, pos), and encodes with encode and encodeTo
   BgnReader* = object
