@@ -25,17 +25,24 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "copy.hpp"
 #include "ebm/extended_binary_module.hpp"
 #include "layout.hpp"
 DEFINE_VISITOR(Statement_VARIABLE_DECL) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
+    if (!is_nil(ctx.var_decl.initial_value) && is_runtime_position(ctx, ctx.var_decl.initial_value)) {
+        return {};  // kept only to set the position again, which the interpreter does itself
+    }
     MAYBE(initial_value, ctx.visit(ctx.var_decl.initial_value));
     auto identifier = ctx.identifier();
     auto kind = ctx.get_kind(ctx.var_decl.var_type);
     if (kind == ebm::TypeKind::DECODER_RETURN || kind == ebm::TypeKind::ENCODER_RETURN ||
         kind == ebm::TypeKind::DECODER_INPUT || kind == ebm::TypeKind::ENCODER_INPUT) {
         return {};
+    }
+    if (!ctx.var_decl.is_reference()) {
+        MAYBE_VOID(owned, own_value(ctx, ctx.item_id, ctx.var_decl.initial_value));
     }
     ebm::Instruction instr;
     instr.op = ebm::OpCode::STORE_LOCAL;

@@ -94,7 +94,7 @@ namespace brgen::nast::lowering {
     // `input = input.map(f, g)` (ADR 0068, A)。読んだバイト列の i 番目を f(b, i) に
     // 替えたものが値で、書くときは g(b, i) を書く。g が無ければ書くと失敗する。
     // f と g は fn(b :u8, i :u64) -> u8 (src2json が確かめている)。
-    // `input.subrange(n).map(..)` は after_subrange (nast ではまだ組まない)。
+    // `input.subrange(n).map(..)` は after_subrange。部分範囲の中で、部分範囲の無い形と同じに読む。
     struct ByteMap {
         Node<Call> call;
         Node<Expr> decode;

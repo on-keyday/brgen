@@ -31,5 +31,6 @@
     {"source": "input_offset.bgn", "format_name": "OffsetInner", "inputs": ["05aa"]},
     {"source": "input_offset.bgn", "format_name": "OffsetNested", "inputs": ["0001050a0b0c07", "0001050a0b0c06"]},
     {"source": "input_offset.bgn", "format_name": "OffsetSub", "inputs": ["0309aabb01c1c2c3c4c5"]},
-    {"source": "input_offset.bgn", "format_name": "OffsetLoop", "inputs": ["01aa02b1b2b3"]}
+    {"source": "input_offset.bgn", "format_name": "OffsetLoop", "inputs": ["01aa02b1b2b3"]},
+    {"source": "../../../src/test/float_bits.bgn", "format_name": "FloatBits", "inputs": ["3f80000041423d710000803f3ff0000000000000402847ae147ae148000000000000f03f0000000080000000000000000000000080000000000000007f800001ff8000ff7fc000007fbfffff00000000000000017feffffffffffffffff00000000000007ff8000000000000fff8123456789abc040100807fff0080ff0000803fffffbfff"]}
 ]

@@ -57,6 +57,7 @@ format A:
 | rust | `-> Result<u8, Error>` | `tmp = half(self.a)?;` |
 | c | `int half(uint8_t n, uint8_t* ebm_result)` | `if (half(self->a, &tmp) != 0) { return -1; }` |
 | python、rmw | 変わらない | 変わらない (例外、ERROR 命令が伝わる) |
+| lua、ruby、php、ts、dart、java、csharp、kotlin、scala、swift | 変わらない (swift の fn は元から `throws`) | `tmp = half(a)` (例外が伝わる) |
 
 他の言語は、この形を持つまで、印の付いた fn のある .bgn を生成時の error にする。
 
@@ -81,6 +82,13 @@ EBM では次の 2 つを足す。
 - `&&`、`||`、`? :` の、評価されない側の呼び出しは実行しない。条件を変数に取り、`if` の中で呼ぶ。
 - `elif` と match の条件、loop の条件と増分も、元の式が評価される時にだけ呼ぶ。
 - 配列の長さに使うと、型が持つ長さの式は空になる。decode は、引き出した結果の変数で長さを決める。
+
+失敗しない fn でも、field か状態変数を変える fn の呼び出しは同じ形で引き出す (2027-01-02 に追加)。C、C++、Go、Nim、
+OCaml、Ada は operand の評価の順を決めておらず、Rust は読みと変更が同じ式にある code を断るため。
+
+- 引き出すのは、同じ式の中に、その呼び出しで変わりうる別の部分がある時だけ。呼び出しより左の、変わりうる値も先に変数へ取る。
+- 代入は、対象の添字、値の順。`a[f()] += g()` の `f()` は 1 回だけ呼ぶ。
+- 確かめる試験は `test/eval_order`。
 
 次の所には文を置く場所が無いので、印の付いた fn を呼ぶと、理由と場所を書いて生成時の error にする。
 

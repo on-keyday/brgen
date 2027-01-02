@@ -83,7 +83,7 @@ procedure Test_Main is
 
    procedure Leave (What : String; Code : Ada.Command_Line.Exit_Status) is
    begin
-      Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, What & Bgn.Image (St));
+      Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, What & St.Kind'Image & ": " & Bgn.Image (St));
       Ada.Command_Line.Set_Exit_Status (Code);
    end Leave;
 begin

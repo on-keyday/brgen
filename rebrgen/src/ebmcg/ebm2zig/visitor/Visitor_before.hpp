@@ -21,11 +21,22 @@ std::uint64_t peek_size = 0;
 bool function_peeks = false;
 // inside of the body of a function
 bool in_function = false;
+// the function being emitted returns an error union: an overflow of a value of the input can be an error
+bool function_can_fail = false;
 // the kind of the function being emitted (valid while in_function)
 ebm::FunctionKind current_function_kind = ebm::FunctionKind::NORMAL;
 bool use_read_list_helper = false;
+// the variables that an encode fills with the bytes of `x :T(input = data)`, in page_allocator's memory
+std::unordered_set<std::uint64_t> encode_byte_buffers;
+// some bytes are read up to the end of the input: the file needs brgen_read_rest
+bool use_read_rest_helper = false;
+// an encode writes a range of a known length: the file needs BrgenRangeWriter
+bool use_range_writer = false;
 // some data is found by its offset: the file needs BrgenWholeInput
 bool use_range_reader = false;
+// the reader parameter of the decode being emitted ("" in another function): a check of ebmgen that finds
+// the end of the input asks its type whether more input may help
+std::string function_reader;
 bool use_whole_input = false;
 // the reader parameter that the function being emitted has put into a BrgenWholeInput
 std::string whole_input_reader;
@@ -36,3 +47,7 @@ std::unordered_set<std::uint64_t> global_variables;
 std::unordered_map<std::uint64_t, std::unordered_set<std::string>> declared_names;
 // the struct of the function being emitted
 std::uint64_t function_parent = 0;
+// see ebm2zig::allocating_functions
+std::optional<std::set<std::uint64_t>> allocating_functions;
+std::unordered_map<std::uint64_t, std::vector<ebm::StatementRef>> copied_parameters;  // the body of a function -> the ones that it changes
+bool use_copy_helper = false;

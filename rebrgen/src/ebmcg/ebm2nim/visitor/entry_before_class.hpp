@@ -24,7 +24,6 @@ DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     // two names that are one in Nim (fooBar and foo_bar) are an error, as two of the same name (ADR 0081)
     MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::shared_with_accessors, [](std::string_view n) { return nim_normalize(nim_fix_name(std::string(n))); }));
-    MAYBE_VOID(top_names, nim_check_top_level_names(ctx));
     MAYBE(globals, global_variables_of(ctx));
     ctx.config().global_variables = std::move(globals);
     auto& config = ctx.config();
@@ -39,7 +38,15 @@ DEFINE_VISITOR(entry_before) {
     ctx.module().register_default_prefix(ebm::StatementKind::VARIABLE_DECL, "tmp");
     ctx.module().register_default_prefix(ebm::StatementKind::PARAMETER_DECL, "tmp");
     ctx.module().register_default_prefix(ebm::StatementKind::ENDIAN_VARIABLE, "tmp");
+    // the parts that the .bgn does not name get names from the format and the place (ADR 0083),
+    // before the names of the unions are made from them. A type keeps Bgn in front: Nim does not
+    // tell `_` after the first letter, and ECHClientHello_type (the union of the field `type`) is the
+    // enum ECHClientHelloType of the .bgn in Nim
+    ctx.module().enable_location_names([&config = ctx.config()](std::string_view prefix, std::string_view name) {
+        return prefix.starts_with("Bgn") ? nim_place_name(config, std::string(name)) : std::string(name);
+    });
 
+    MAYBE_VOID(top_names, nim_check_top_level_names(ctx));
     MAYBE_VOID(unions, nim_collect_unions(ctx));
     config.flow = std::make_shared<ebmcodegen::util::StateFlow>(ctx.module(), true);
 
@@ -496,11 +503,12 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         const bool as_place = ctx.config().as_place;
         ctx.config().as_place = false;
-        MAYBE(base, ctx.visit(ctx.base));
         MAYBE(index, ctx.visit(ctx.index));
         if (as_place) {
-            return Result(std::format("{0}[bgnIdx({0}, {1})]", base.to_string(), index.to_string()));
+            MAYBE(place, nim_place(ctx, ctx.base));
+            return Result(std::format("{0}[bgnIdx({0}, {1})]", place, index.to_string()));
         }
+        MAYBE(base, ctx.visit(ctx.base));
         MAYBE(v, nim_to_value(ctx, ctx.type, std::format("bgnAt({}, {})", base.to_string(), index.to_string())));
         return Result(v);
     };
@@ -539,7 +547,11 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value_expr, ctx.get(ctx.value));
         auto elem = element_type_of(ctx, target_expr.body.type);
         std::string v = value.to_string();
-        if (elem) {
+        if (nim_is_f32_element(ctx, ctx.value) && elem && ctx.is(ebm::TypeKind::FLOAT, *elem)) {
+            MAYBE(kept, nim_place(ctx, ctx.value));
+            v = std::move(kept);
+        }
+        else if (elem) {
             MAYBE(k, nim_to_kept(ctx, value_expr.body.type, *elem, v));
             v = std::move(k);
         }
@@ -757,6 +769,9 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(v, nim_to_value(ctx, ctx.type, std::string(ctx.identifier(from_weak(ctx.id)))));
             return Result(v);
         }
+        if (auto var = ctx.template get_field<"var_decl">(from_weak(ctx.id)); var && nim_is_f32_element(ctx, *var) && !ctx.config().as_place) {
+            return CODE(std::format("float64({})", ctx.identifier(from_weak(ctx.id))));
+        }
         return pass;
     };
 
@@ -823,6 +838,9 @@ DEFINE_VISITOR(entry_before) {
         }
         const bool global = ctx.config().global_variables.contains(get_id(ctx.item_id));
         MAYBE(type, nim_value_type(ctx, ctx.var_decl.var_type));
+        if (nim_is_f32_element(ctx, ctx.var_decl)) {
+            type = "float32";
+        }
         std::string value;
         CodeWriter before;
         if (is_nil(ctx.var_decl.initial_value)) {

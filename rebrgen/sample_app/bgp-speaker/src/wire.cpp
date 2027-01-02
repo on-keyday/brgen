@@ -9,6 +9,9 @@
 #include <cstring>
 #include <map>
 
+// the path of a failure (brgen::rt::ErrorDetail, ADR 0074). wire.cpp is the one file that includes the
+// generated code, so the whole program has the same definition of it.
+#define BRGEN_ERROR_DETAIL
 #include "bgp.hpp"
 
 namespace bgp {
@@ -104,13 +107,11 @@ std::vector<std::uint8_t> bytes_of(const Prefix& p) {
 
 Decoded decode_open(const std::uint8_t* p, std::size_t n, BGPSessionState& st) {
     BGPPacket pkt;
-    RuntimeState rs{};
+    BGPSessionStateRuntimeState rs{};
     auto r = reader_of(p, n);
     if (auto e = pkt.decode_impl(r, st, rs)) {
-        // The error is a text. The one check of the .bgn on a value is the hold time (RFC 4271 6.2),
-        // so the hold time is read again here to tell it from a length that does not fit.
-        std::uint16_t hold = std::uint16_t(p[header_size + 3] << 8 | p[header_size + 4]);
-        if (hold == 1 || hold == 2) {
+        // the check of the hold time (RFC 4271 6.2) is told from the other failures by its path
+        if (auto d = e.as<::brgen::rt::ErrorDetail>(); d && d->kind == ::brgen::rt::ErrorKind::invalid && std::string_view(d->path) == "Open.hold") {
             return {std::nullopt, reset(2, 6, "OPEN: " + text(e))};
         }
         return {std::nullopt, reset(2, 0, "OPEN: " + text(e))};
@@ -235,11 +236,12 @@ struct UpdateDecoder {
     void run() {
         // withdrawn routes (the generated WithdrawnRoutes)
         WithdrawnRoutes wr;
-        RuntimeState rs{};
+        BGPSessionStateRuntimeState rs{};
         auto r = reader_of(body, size);
         if (auto e = wr.decode_impl(r, rs)) {
-            // wr.len was read before the error: the length or a prefix?
-            if (size < 2 || std::size_t(wr.len) + 4 > size) {
+            // the length or a prefix? The range of the length goes out of the message: more bytes are
+            // needed. A prefix that does not fit in it is invalid data (ADR 0074).
+            if (::brgen::rt::error_kind(e) == ::brgen::rt::ErrorKind::short_input) {
                 fatal = reset(3, 1, "withdrawn routes: " + text(e));
             }
             else {
@@ -346,7 +348,7 @@ struct UpdateDecoder {
             return;
         }
         PathAttribute pa;
-        RuntimeState rs{};
+        BGPSessionStateRuntimeState rs{};
         auto r = reader_of(attr, attr_len);
         if (auto e = pa.decode_impl(r, st, rs)) {
             attr_error(code, name + ": " + text(e), attr, attr_len);
@@ -776,7 +778,7 @@ Decoded decode(const std::uint8_t* p, std::size_t n, const Session& s) {
         return {std::move(d.m), std::nullopt};
     }
     BGPPacket pkt;
-    RuntimeState rs{};
+    BGPSessionStateRuntimeState rs{};
     auto r = reader_of(p, n);
     if (auto e = pkt.decode_impl(r, st, rs)) {
         return {std::nullopt, reset(1, 0, text(e))};

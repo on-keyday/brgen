@@ -25,5 +25,5 @@
 DEFINE_VISITOR(Type_VARIANT) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
-    return std::format("Variant{}", get_id(ctx.item_id));
+    return ctx.module().variant_name(ctx.item_id);
 }

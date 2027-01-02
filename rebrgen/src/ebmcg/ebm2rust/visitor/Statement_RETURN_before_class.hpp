@@ -25,7 +25,13 @@ DEFINE_VISITOR(Statement_RETURN_before) {
     using namespace CODEGEN_NAMESPACE;
     // success of a function that can fail (ADR 0057)
     auto can_fail = ctx.get_field<"func_decl.attribute">(ctx.config().current_function);
-    if (!can_fail || !can_fail->can_fail()) {
+    const bool fails = can_fail && can_fail->can_fail();
+    bool clone_value = false;
+    if (!is_nil(ctx.value)) {
+        MAYBE(needs_clone, ebm2rust::needs_clone(ctx, ctx.item_id, ctx.value));
+        clone_value = needs_clone;
+    }
+    if (!fails && !clone_value) {
         return pass;
     }
     if (is_nil(ctx.value)) {
@@ -36,6 +42,7 @@ DEFINE_VISITOR(Statement_RETURN_before) {
     MAYBE(value, ctx.visit(ctx.value));
     MAYBE(got, ctx.get_writer());
     w.write(std::move(got.get()));
-    w.writeln("return Ok(", value.to_writer(), ");");
+    MAYBE(owned, ebm2rust::owned_value(ctx, ctx.item_id, ctx.value, value.to_string()));
+    w.writeln("return ", fails ? "Ok(" : "", owned, fails ? ")" : "", ";");
     return w;
 }

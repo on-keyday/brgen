@@ -29,6 +29,13 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
     using namespace CODEGEN_NAMESPACE;
+    auto outer_input = ctx.config().error_input;
+    auto restore_input = futils::helper::defer([&] {
+        ctx.config().error_input = std::move(outer_input);
+    });
+    if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT && !outer_input.empty()) {
+        ctx.config().error_input = ctx.identifier(ctx.sub_byte_range.io_ref);
+    }
     if (ctx.sub_byte_range.range_type == ebm::SubByteRangeType::expression) {
         if (!ctx.config().sub_byte_range_bytes_wrapper && ctx.config().sub_byte_range_spelling) {
             // the reader is made from the bytes; the bytes are what the writer holds

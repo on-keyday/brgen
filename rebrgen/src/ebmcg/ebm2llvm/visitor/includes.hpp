@@ -56,6 +56,9 @@ namespace ebm2llvm {
         if (body.kind == ebm::ExpressionKind::LITERAL_INT) {
             value = body.int_value()->value();
         }
+        else if (body.kind == ebm::ExpressionKind::LITERAL_BOOL) {
+            value = *body.bool_value() ? 1 : 0;
+        }
         else if (body.kind == ebm::ExpressionKind::LITERAL_INT64) {
             value = *body.int64_value();
         }
@@ -80,7 +83,25 @@ namespace ebm2llvm {
             const auto left = integer_constant(ctx, *body.left());
             const auto right = integer_constant(ctx, *body.right());
             std::uint64_t result = 0;
-            if (left && right &&
+            // a comparison of constants and a logical of them is a bool constant (BIG ::= DOUBLE > 5 of
+            // src/test/if_constant_fold.bgn): a global can be its value
+            auto compared = [&]() -> std::optional<bool> {
+                switch (*body.bop()) {
+                    case ebm::BinaryOp::equal: return *left == *right;
+                    case ebm::BinaryOp::not_equal: return *left != *right;
+                    case ebm::BinaryOp::less: return *left < *right;
+                    case ebm::BinaryOp::less_or_eq: return *left <= *right;
+                    case ebm::BinaryOp::greater: return *left > *right;
+                    case ebm::BinaryOp::greater_or_eq: return *left >= *right;
+                    case ebm::BinaryOp::logical_and: return *left != 0 && *right != 0;
+                    case ebm::BinaryOp::logical_or: return *left != 0 || *right != 0;
+                    default: return std::nullopt;
+                }
+            };
+            if (left && right && compared()) {
+                value = *compared() ? 1 : 0;
+            }
+            else if (left && right &&
                 ((*body.bop() == ebm::BinaryOp::add && !__builtin_add_overflow(*left, *right, &result)) ||
                  (*body.bop() == ebm::BinaryOp::sub && !__builtin_sub_overflow(*left, *right, &result)) ||
                  (*body.bop() == ebm::BinaryOp::mul && !__builtin_mul_overflow(*left, *right, &result)))) {
@@ -90,6 +111,9 @@ namespace ebm2llvm {
         auto type = ctx.get(body.type);
         if (!value || !type) {
             return std::nullopt;
+        }
+        if (type->body.kind == ebm::TypeKind::BOOL) {
+            return *value != 0 ? 1 : 0;
         }
         const bool is_signed = type->body.kind == ebm::TypeKind::INT;
         if (!is_signed && type->body.kind != ebm::TypeKind::UINT && type->body.kind != ebm::TypeKind::USIZE) {

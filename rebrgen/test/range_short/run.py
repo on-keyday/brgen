@@ -98,8 +98,8 @@ SOURCES = {"range.bgn": RANGE, "from_bytes.bgn": FROM_BYTES, "at_offset.bgn": AT
 # How the error says SHORT and how it says WRONG, in what the test program prints of it
 RUST = (r"kind: UnexpectedEof", r"kind: InvalidData|AssertError")
 KINDS = {
-    "ebm2python": (r"EOFError: ", r"\bException: "),
-    "ebm2ruby": (r"unexpected EOF: |subrange out of the input", r"the range ends early|Assertion failed|has more data"),
+    "ebm2python": (r"\bBgnShortInput: ", r"\bBgnError: "),
+    "ebm2ruby": (r"\bBgnShortInput: ", r"\bBgnFailure: "),
     "ebm2rust": RUST,
     "ebm2rattle": (r"EndOfInput\(", r"ArrayLengthMismatch\(|AssertError\("),
     "ebm2zig": (r"error\.EndOfStream", r"error\.ValidationFailed"),
@@ -112,8 +112,14 @@ KINDS = {
     "ebm2csharp": (r"^(Decode error: )?SHORT_INPUT: ", r"^(Decode error: )?INVALID: "),
     "ebm2wuffs": (r"unexpected short read", r": validation failed"),
     "ebm2nim": (r"^(Decode error: )?bekShortInput: ", r"^(Decode error: )?bekInvalid: "),
+    "ebm2odin": (r"^(Decode error: )?Short_Input: ", r"^(Decode error: )?Invalid: "),
     "ebm2d": (r"^(Decode error: )?shortInput: ", r"^(Decode error: )?invalid: "),
     "ebm2php": (r"^(Decode error: )?short_input: ", r"^(Decode error: )?invalid: "),
+    "ebm2dart": (r"^(Decode error: )?shortInput: ", r"^(Decode error: )?invalid: "),
+    "ebm2ts": (r"^(Decode error: )?short_input: ", r"^(Decode error: )?invalid: "),
+    "ebm2julia": (r"^(Decode error: )?shortInput: ", r"^(Decode error: )?invalid: "),
+    "ebm2ada": (r"^(Decode error: )?SHORT_INPUT: ", r"^(Decode error: )?INVALID: "),
+    "ebm2cpp": (r"^(Decode failed: )?short_input: ", r"^(Decode failed: )?invalid: "),
 }
 NOT_SUPPORTED = {"ebm2wuffs": ("from_bytes.bgn", "at_offset.bgn")}
 RUNNERS = [
@@ -121,7 +127,9 @@ RUNNERS = [
     "ebm2wuffs:default", "ebm2wuffs:chunked",
     "ebm2rust:std-io", "ebm2rust:zero-copy", "ebm2rust:async", "ebm2rust:async-zero-copy",
     "ebm2rattle", "ebm2go:std-io", "ebm2go:slice-io", "ebm2go:append-io", "ebm2go:bit-stream",
-    "ebm2nim:default", "ebm2nim:danger", "ebm2d:default", "ebm2d:release", "ebm2php",
+    "ebm2nim:default", "ebm2nim:danger", "ebm2d:default", "ebm2d:release", "ebm2php", "ebm2dart",
+    "ebm2ts:typescript", "ebm2ts:javascript", "ebm2ts:typescript-bigint",
+    "ebm2odin:default", "ebm2odin:speed", "ebm2julia:default", "ebm2julia:release", "ebm2ada", "ebm2cpp",
 ]
 
 

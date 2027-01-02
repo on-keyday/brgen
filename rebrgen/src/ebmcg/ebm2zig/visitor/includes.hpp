@@ -41,4 +41,133 @@ namespace ebm2zig {
         }
         return stream + ".reader()";
     }
+
+    // The function that a call calls, if it is one of the file
+    std::optional<ebm::StatementRef> called_function(auto&& ctx, const ebm::CallDesc& call) {
+        auto callee = ctx.get(call.callee);
+        if (callee && callee->body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
+            callee = ctx.get(*callee->body.member());
+        }
+        if (!callee || callee->body.kind != ebm::ExpressionKind::IDENTIFIER) {
+            return std::nullopt;
+        }
+        auto fn = ctx.get(from_weak(*callee->body.id()));
+        return fn && fn->body.func_decl() ? std::optional(fn->id) : std::nullopt;
+    }
+
+    // `a = b` copies the items pointer of a list and the pointer to a recursive format
+    constexpr ebmcodegen::util::ValueSharing value_sharing{.bytes = true, .vector = true, .recursive_format = true, .constant_parameters = true};
+
+    // The functions besides decode that need an allocator: they append to a list or copy a value with a
+    // list in it, or they call such a function.
+    const std::set<std::uint64_t>& allocating_functions(auto&& ctx) {
+        auto& config = ctx.config();
+        if (config.allocating_functions) {
+            return *config.allocating_functions;
+        }
+        if (!config.value_copies) {
+            config.value_copies = ebmcodegen::util::find_value_copies(ctx, value_sharing);
+        }
+        // a zig parameter is a constant: function_body_prologue makes a variable of one that is stored into
+        config.value_copies->parameters.clear();
+        config.copied_parameters = ebmcodegen::util::find_value_copies(
+                                       ctx, ebmcodegen::util::ValueSharing{.bytes = true, .vector = true, .array = true, .format = true, .constant_parameters = true})
+                                       .parameters;
+        auto& functions = config.allocating_functions.emplace();
+        std::map<std::uint64_t, std::set<std::uint64_t>> callers;  // of each function
+        std::vector<std::uint64_t> added;
+        for (auto& stmt : ctx.module().module().statements) {
+            auto func = stmt.body.func_decl();
+            if (!func || func->kind == ebm::FunctionKind::DECODE) {
+                continue;
+            }
+            const auto id = get_id(stmt.id);
+            bool allocates = false;
+            auto body = ctx.get(func->body);
+            if (auto params = body ? config.copied_parameters.find(get_id(body->id)) : config.copied_parameters.end(); params != config.copied_parameters.end()) {
+                for (auto& ref : params->second) {
+                    auto param = ctx.template get_field<"param_decl">(ref);
+                    allocates = allocates || (param && ebmcodegen::util::is_shared_type(ctx, value_sharing, param->param_type));
+                }
+            }
+            std::set<std::uint64_t> seen_statements, seen_expressions;
+            auto walk = [&](auto&& self, const char* name, const auto& value) -> void {
+                using T = std::decay_t<decltype(value)>;
+                if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
+                    auto expr = is_nil(value) || !seen_expressions.insert(get_id(value)).second ? nullptr : ctx.get(value);
+                    if (!expr) {
+                        return;
+                    }
+                    if (auto call = expr->body.call_desc()) {
+                        if (auto called = called_function(ctx, *call)) {
+                            callers[get_id(*called)].insert(id);
+                        }
+                    }
+                    expr->body.visit(self);
+                }
+                else if constexpr (std::is_same_v<T, ebm::StatementRef>) {
+                    auto child = is_nil(value) || !seen_statements.insert(get_id(value)).second ? nullptr : ctx.get(value);
+                    if (!child) {
+                        return;
+                    }
+                    allocates = allocates || child->body.kind == ebm::StatementKind::APPEND || config.value_copies->values.contains(get_id(child->id));
+                    child->body.visit(self);
+                }
+                else if constexpr (std::is_same_v<T, ebm::WeakStatementRef>) {
+                    // not a part of the function
+                }
+                else if constexpr (std::is_pointer_v<T>) {
+                    if (value) {
+                        self(self, name, *value);
+                    }
+                }
+                else if constexpr (requires { value.begin(); value.end(); typename T::value_type; }) {
+                    if constexpr (std::is_class_v<typename T::value_type>) {
+                        for (auto& elem : value) {
+                            self(self, name, elem);
+                        }
+                    }
+                }
+                else if constexpr (requires { value.visit(self); }) {
+                    value.visit(self);
+                }
+            };
+            walk(walk, "body", func->body);
+            if (allocates && functions.insert(id).second) {
+                added.push_back(id);
+            }
+        }
+        while (!added.empty()) {
+            const auto called = added.back();
+            added.pop_back();
+            for (auto caller : callers[called]) {
+                if (functions.insert(caller).second) {
+                    added.push_back(caller);
+                }
+            }
+        }
+        return functions;
+    }
+
+    bool is_allocating(auto&& ctx, ebm::StatementRef function) {
+        auto stmt = ctx.get(function);
+        return stmt && allocating_functions(ctx).contains(get_id(stmt->id));
+    }
+
+    // the name of a parameter in the signature
+    std::string parameter_name(auto&& ctx, const ebm::FunctionDecl& func, ebm::StatementRef ref) {
+        (void)allocating_functions(ctx);
+        std::string name(ctx.identifier(ref));
+        auto body = ctx.get(func.body);
+        auto params = body ? ctx.config().copied_parameters.find(get_id(body->id)) : ctx.config().copied_parameters.end();
+        if (params == ctx.config().copied_parameters.end()) {
+            return name;
+        }
+        auto stmt = ctx.get(ref);
+        const bool copied = std::ranges::any_of(params->second, [&](auto& param) {
+            auto other = ctx.get(param);
+            return stmt && other && get_id(stmt->id) == get_id(other->id);
+        });
+        return copied ? "brgen_given_" + name : name;
+    }
 }  // namespace ebm2zig

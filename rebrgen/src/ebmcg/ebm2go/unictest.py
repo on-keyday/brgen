@@ -8,6 +8,7 @@ import json
 
 import unictest_accessor
 import unictest_compile
+import unictest_names
 import unictest_report
 
 
@@ -93,7 +94,7 @@ def main():
 
         def compile_all(proj_dir: pathlib.Path) -> subprocess.CompletedProcess:
             write_project(proj_dir, target_file)
-            (proj_dir / "main.go").write_text(main_all_code(entries, OPTION_SET_NAME, vslow_offset0_only), encoding="utf-8")
+            (proj_dir / "main.go").write_text(main_all_code(entries, OPTION_SET_NAME, vslow_offset0_only, unictest_names.generated_name(TEST_TARGET_FILE, "RuntimeState")), encoding="utf-8")
             accessor = accessor_all_code(accessor_structs, entries)
             if accessor is not None:
                 (proj_dir / "accessor.go").write_text(accessor, encoding="utf-8")
@@ -117,7 +118,9 @@ def main():
 
     if OPTION_SET_NAME == "bit-stream":
         write_bit_stream_harness(
-            proj_dir, TEST_TARGET_FORMAT, vslow_offset0_only
+            proj_dir, TEST_TARGET_FORMAT, vslow_offset0_only,
+            # the RuntimeState struct is named after the first format of the file (ADR 0083)
+            unictest_names.generated_name(TEST_TARGET_FILE, "RuntimeState"),
         )
     else:
         write_default_harness(proj_dir, TEST_TARGET_FORMAT, OPTION_SET_NAME, IO_PATTERN, accessor_code is not None)
@@ -147,13 +150,14 @@ def as_function(code: str, index: int) -> tuple[str, str]:
 
 
 # The program of all the formats of the source: its first argument names the format, and the
-# others are those of the program of that format alone. entries: (format, its accessor or None)
-def main_all_code(entries, option_set, offset0_only) -> str:
+# others are those of the program of that format alone. entries: (format, its accessor or None);
+# runtime_state: the name of the RuntimeState struct (after the first format of the file, ADR 0083)
+def main_all_code(entries, option_set, offset0_only, runtime_state) -> str:
     prelude = None
     functions = []
     for i, (format_name, entry) in enumerate(entries):
         if option_set == "bit-stream":
-            code = bit_stream_harness_code(format_name, offset0_only)
+            code = bit_stream_harness_code(format_name, offset0_only, runtime_state)
         else:
             code = default_harness_code(format_name, option_set, IO_PATTERN, f"accessorMain{i}" if entry else None)
         prelude, function = as_function(code, i)
@@ -290,7 +294,7 @@ VSLOW_SHIFTED_SECTION = """	// shifted round-trip: decode/encode each python-shi
 		}
 		var st __FORMAT__
 		dOff := 1
-		drs := RuntimeState{CurrentBit: k, CurrentByte: shifted[0]}
+		drs := __RUNTIME_STATE__{CurrentBit: k, CurrentByte: shifted[0]}
 		if err := st.DecodeBitStream(shifted, &dOff, &drs); err != nil {
 			fmt.Fprintf(os.Stderr, "vslow decode(k=%d) error: %v\\n", k, err)
 			os.Exit(30)
@@ -301,7 +305,7 @@ VSLOW_SHIFTED_SECTION = """	// shifted round-trip: decode/encode each python-shi
 		}
 		sbuf := make([]byte, len(shifted)+16)
 		sOff := 0
-		srs := RuntimeState{CurrentBit: k}
+		srs := __RUNTIME_STATE__{CurrentBit: k}
 		if err := st.EncodeBitStream(sbuf, &sOff, &srs); err != nil {
 			fmt.Fprintf(os.Stderr, "vslow encode(k=%d) error: %v\\n", k, err)
 			os.Exit(30)
@@ -417,7 +421,7 @@ func main() {
 		// and its bytes must be those of the input
 		target = __FORMAT__{}
 		inOff = 0
-		rs := RuntimeState{}
+		rs := __RUNTIME_STATE__{}
 		if err := target.DecodeBitStream(inputData, &inOff, &rs); err != nil {
 			fmt.Fprintf(os.Stderr, "Decode error (bit-stream only): %v (more input can help: %v)\\n", err, errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF))
 			os.Exit(10)
@@ -426,7 +430,7 @@ func main() {
 		// byte-IO rejected the input; the bit-stream variant must reject it too
 		var bt __FORMAT__
 		bOff := 0
-		brs := RuntimeState{}
+		brs := __RUNTIME_STATE__{}
 		if berr := bt.DecodeBitStream(inputData, &bOff, &brs); berr == nil {
 			fmt.Fprintf(os.Stderr, "vslow divergence: byte-IO decode failed (%v) but bit-stream decode succeeded\\n", err)
 			os.Exit(30)
@@ -455,7 +459,7 @@ func main() {
 	{
 		var bitTarget __FORMAT__
 		bOff := 0
-		rs := RuntimeState{}
+		rs := __RUNTIME_STATE__{}
 		if err := bitTarget.DecodeBitStream(inputData, &bOff, &rs); err != nil {
 			fmt.Fprintf(os.Stderr, "vslow decode(k=0) error: %v\\n", err)
 			os.Exit(30)
@@ -470,7 +474,7 @@ func main() {
 		}
 		ebuf := make([]byte, len(inputData)+16)
 		eOff := 0
-		ers := RuntimeState{}
+		ers := __RUNTIME_STATE__{}
 		if err := target.EncodeBitStream(ebuf, &eOff, &ers); err != nil {
 			fmt.Fprintf(os.Stderr, "vslow encode(k=0) error: %v\\n", err)
 			os.Exit(30)
@@ -497,16 +501,16 @@ __SHIFTED__
 """
 
 
-def bit_stream_harness_code(format_name, offset0_only):
+def bit_stream_harness_code(format_name, offset0_only, runtime_state):
     shifted = "" if offset0_only else VSLOW_SHIFTED_SECTION
     return VSLOW_HARNESS_TEMPLATE.replace("__FORMAT__", format_name).replace(
         "__SHIFTED__", shifted.replace("__FORMAT__", format_name)
-    )
+    ).replace("__RUNTIME_STATE__", runtime_state)
 
 
-def write_bit_stream_harness(proj_dir, format_name, offset0_only):
+def write_bit_stream_harness(proj_dir, format_name, offset0_only, runtime_state):
     with open(proj_dir / "main.go", "w") as f:
-        f.write(bit_stream_harness_code(format_name, offset0_only))
+        f.write(bit_stream_harness_code(format_name, offset0_only, runtime_state))
 
 
 # accessor_main: the function of the --accessor run (in accessor.go), or None for no such run

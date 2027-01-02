@@ -1,0 +1,52 @@
+# draft-ietf-opsawg-pcapng: the blocks that pcapstat reads, in both byte orders.
+# example/pcapng.bgn reads big-endian sections only; the byte order is in the state here, as in example/pcap.bgn.
+state SectionState:
+    is_little :bool
+
+section :SectionState
+
+# The first 12 bytes of a Section Header Block (§4.1). The block type is the same in both byte orders; the total
+# length comes before the magic that tells its byte order, so it is read again as a BlockHeader after this.
+format SectionStart:
+    block_type :u32(0x0A0D0D0A)
+    total_length_raw :[4]u8
+    magic :u32
+    magic == 0x1A2B3C4D || magic == 0x4D3C2B1A
+    section.is_little = magic == 0x4D3C2B1A
+
+# §3.1. The body and the second total length follow.
+format BlockHeader:
+    input.endian = section.is_little ? config.endian.little : config.endian.big
+    block_type :u32
+    total_length :u32
+    total_length % 4 == 0 && total_length >= 12
+
+# §3.5
+format BlockOption:
+    input.endian = section.is_little ? config.endian.little : config.endian.big
+    code :u16
+    length :u16
+    value :[length]u8
+    padding :[(4 - length % 4) % 4]u8
+
+# §4.2
+format InterfaceDescription:
+    input.endian = section.is_little ? config.endian.little : config.endian.big
+    link_type :u16
+    reserved :u16
+    snap_len :u32
+    options :[..]BlockOption
+
+# §4.3. The packet data, its padding and the options follow.
+format EnhancedPacketHeader:
+    input.endian = section.is_little ? config.endian.little : config.endian.big
+    interface_id :u32
+    timestamp_high :u32
+    timestamp_low :u32
+    captured_length :u32
+    original_length :u32
+
+# §4.4. The packet data (at most the snap_len of interface 0) and its padding follow.
+format SimplePacketHeader:
+    input.endian = section.is_little ? config.endian.little : config.endian.big
+    original_length :u32

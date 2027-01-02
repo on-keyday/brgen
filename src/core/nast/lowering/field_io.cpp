@@ -190,7 +190,15 @@ namespace brgen::nast::lowering {
     //
     // 位置は読み書きを挟む向き: 読む側は読んでから、書く側は書く前に。
     // 書いてから検査しても、失敗したときには既にバッファが汚れている。
-    // `input = ..` の右辺のうち、input.subrange(..) の値になる物。
+    // `x.map(f, g)` の x。map の呼び出しでなければ null。
+    static Node<Expr> map_base(Context& c, Node<Expr> e) {
+        auto& a = c.a;
+        auto call = e ? strip_paren(a, e).as_any<Call>() : Node<Call>{};
+        auto m = call ? strip_paren(a, call.ref(a)->callee).as_any<MemberAccess>() : Node<MemberAccess>{};
+        return m && ident_text(a, m.ref(a)->member) == "map" ? strip_paren(a, m.ref(a)->base) : Node<Expr>{};
+    }
+
+    // `input = ..` の右辺のうち、input.subrange(..) の値になる物。input.subrange(..).map(..) なら map の前。
     static Node<Expr> subrange_value(Context& c, Node<Field> f) {
         auto& a = c.a;
         auto args = f.ref(a)->arguments.ref(a);
@@ -207,6 +215,9 @@ namespace brgen::nast::lowering {
                 continue;
             }
             auto value = na.ref(a)->value;
+            if (auto base = map_base(c, value)) {
+                value = base;
+            }
             auto st = value ? value.ref(a)->type.as_any<StreamType>() : Node<StreamType>{};
             if (st && st.ref(a)->kind == SpecialLiteralKind::input_ && st.ref(a)->length) {
                 return value;

@@ -348,6 +348,9 @@ static uint8_t* take_payload(Frame* frame, FreeFunctionInput* free_input, size_t
   条件に合わなければ setter は `false` を返し、何も変えない。
 - setter の型は field の型の中で一番大きい物(`ExtendedPayloadLength` は `uint64_t`)。選ばれた arm の型に入らない値
   (`PayloadLength` が 126 の時の 70000)では setter は `false` を返し、何も変えない(arm も選ばない)。
+- setter の `false` には失敗の種類 (`EbmError`) が無い。bit を詰めた field には setter しか書けないので、
+  入らない値は setter で断られ、encode まで来ない。encode の `EBM_ERROR_VALUE` の「bit 数に収まらない」は、
+  直接書ける member (`uint32_t` に持つ `u24` など) の値だけに出る。
 - enum の field は member でない値も持つ(decode した値をそのまま encode する)。基底型が 32 bit より広い enum
   (`enum Flags: :u64`)は C の enum ではなく `typedef uint64_t Flags;`(`i64` なら `int64_t`)で、member は
   `#define Flags_read ((Flags)(0x1))` の macro(`case` に書ける)。`enum Flags` とは書けない。
@@ -425,7 +428,7 @@ static size_t write_frame(ConnWriter* w, const uint8_t* payload, size_t len, uin
 
 | 間違い | setter | `Frame_encode` の文 |
 |---|---|---|
-| `PayloadLength` の前に `Frame_set_ExtendedPayloadLength` | `false` | `Frame.ExtendedPayloadLength: the condition chooses the case Frame_CASE_ExtendedPayloadLength_1, but case_of_ExtendedPayloadLength names another case` |
-| `Mask = 1` の前に `Frame_set_MaskingKey` | `false` | `Frame.MaskingKey: the condition chooses the case Frame_CASE_MaskingKey, but case_of_MaskingKey names another case` |
+| `PayloadLength` の前に `Frame_set_ExtendedPayloadLength` | `false` | `Frame.ExtendedPayloadLength: the condition chooses the case Frame_CASE_PayloadLength_126, but case_of_ExtendedPayloadLength names another case` |
+| `Mask = 1` の前に `Frame_set_MaskingKey` | `false` | `Frame.MaskingKey: the condition chooses the case Frame_CASE_Mask_1, but case_of_MaskingKey names another case` |
 | `PayloadLength` と `Payload.size` が違う | - | `Frame.Payload: the number of elements does not match its length`(`value` は `Payload.size`) |
 | 70000 に 126 を選んだ | `false`(16 bit に入らない) | 1 行目と同じ(setter が何も書かないので) |

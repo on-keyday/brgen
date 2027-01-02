@@ -317,8 +317,30 @@ namespace CODEGEN_NAMESPACE {
     }
 
     // A field and an element of an array keep the type of their width; a variable is an int64
+    // A variable with the default value, which ebmgen makes for an element that is read: an f32 stays an
+    // f32 in it, as a way through an f64 makes a signalling NaN quiet
+    template <typename Ctx>
+    bool nim_is_f32_element(Ctx& ctx, const ebm::VariableDecl& var) {
+        auto type = ctx.get(var.var_type);
+        return type && type->body.kind == ebm::TypeKind::FLOAT && type->body.size() && type->body.size()->value() == 32 &&
+               ctx.is(ebm::ExpressionKind::DEFAULT_VALUE, var.initial_value) && !var.is_reference();
+    }
+
+    template <typename Ctx>
+    bool nim_is_f32_element(Ctx& ctx, const ebm::ExpressionRef& ref) {
+        auto expr = ctx.get(ref);
+        if (!expr || expr->body.kind != ebm::ExpressionKind::IDENTIFIER || !expr->body.id()) {
+            return false;
+        }
+        auto var = ctx.template get_field<"var_decl">(from_weak(*expr->body.id()));
+        return var && nim_is_f32_element(ctx, *var);
+    }
+
     template <typename Ctx>
     bool nim_is_kept_place(Ctx& ctx, const ebm::ExpressionRef& target) {
+        if (nim_is_f32_element(ctx, target)) {
+            return true;
+        }
         auto expr = ctx.get(target);
         if (!expr) {
             return false;
@@ -453,8 +475,14 @@ namespace CODEGEN_NAMESPACE {
             MAYBE(base, expr.body.base());
             MAYBE(index, expr.body.index());
             MAYBE(place, nim_place(ctx, base));
-            MAYBE(index_str, ctx.visit(index));
-            return std::format("{0}[bgnIdx({0}, {1})]", place, index_str.to_string());
+            // the index itself is a value
+            const bool saved = std::exchange(ctx.config().as_place, false);
+            auto index_str = ctx.visit(index);
+            ctx.config().as_place = saved;
+            if (!index_str) {
+                return unexpect_error(std::move(index_str.error()));
+            }
+            return std::format("{0}[bgnIdx({0}, {1})]", place, index_str->to_string());
         }
         if (expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS || expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
             auto saved = ctx.config().as_place;

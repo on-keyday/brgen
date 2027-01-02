@@ -314,6 +314,7 @@ namespace ebm2rmw {
         size_t saved_output_len;
         size_t expected_length;
         std::string_view str_repr;
+        size_t saved_output_base = 0;  // for the bytes of `input = data`, which have positions of their own
     };
 
     struct RuntimeEnv {
@@ -321,6 +322,7 @@ namespace ebm2rmw {
         size_t input_pos = 0;
         size_t input_base = 0;  // where input starts in the whole input: not 0 in a subrange
         std::vector<std::uint8_t> output_buf;
+        size_t output_base = 0;  // where position 0 of the output is
         std::vector<SubInputContext> sub_input_stack;
         std::vector<SubOutputContext> sub_output_stack;
         std::vector<std::vector<std::uint8_t>> state_buffers;
@@ -457,6 +459,99 @@ namespace ebm2rmw {
                 return ebmgen::unexpect_error("invalid vector index: {} (out of {})", index - 1, bytes_arena.size());
             }
             return futils::view::wvec(bytes_arena[index - 1]);
+        }
+
+        // whether a place of the type has an index of the arena in it
+        static bool has_arena_index(InitialContext& ctx, ebm::TypeRef type) {
+            LayoutAccess access(ctx);
+            switch (ctx.get_kind(type).value_or(ebm::TypeKind::VOID)) {
+                case ebm::TypeKind::VECTOR:
+                case ebm::TypeKind::RECURSIVE_STRUCT:
+                    return true;
+                case ebm::TypeKind::ARRAY: {
+                    auto element = access.get_array_element_type(type);
+                    return element && has_arena_index(ctx, element->type);
+                }
+                case ebm::TypeKind::STRUCT: {
+                    auto detail = access.get_struct_layout_detail(type);
+                    return detail && std::ranges::any_of(detail->fields, [&](auto& field) { return has_arena_index(ctx, field.type.type); });
+                }
+                default: {
+                    auto layout = access.get_union_layout(type);
+                    return layout && std::ranges::any_of(layout->variants, [&](auto& variant) { return has_arena_index(ctx, variant.type); });
+                }
+            }
+        }
+
+        // The place has the bytes of another one: the vectors and the objects that it refers to become
+        // copies as well. parent: the struct that the place is a field of; is_object: the place is the
+        // object of a recursive format, and not the index of it.
+        ebmgen::expected<void> copy_referred(InitialContext& ctx, ObjectRef place, const ObjectRef* parent, bool is_object) {
+            if (!has_arena_index(ctx, place.type)) {
+                return {};
+            }
+            LayoutAccess access(ctx);
+            const auto copy_elements = [&](futils::view::wvec elements, TypeLayout element) -> ebmgen::expected<void> {
+                for (size_t at = 0; has_arena_index(ctx, element.type) && at + element.size <= elements.size(); at += element.size) {
+                    MAYBE_VOID(copied, copy_referred(ctx, ObjectRef(element.type, elements.substr(at, element.size)), nullptr, false));
+                }
+                return {};
+            };
+            const auto kind = ctx.get_kind(place.type).value_or(ebm::TypeKind::VOID);
+            if (kind == ebm::TypeKind::VECTOR || (kind == ebm::TypeKind::RECURSIVE_STRUCT && !is_object)) {
+                MAYBE(index, decode_uint64(place));
+                if (index == 0) {
+                    return {};
+                }
+                if (index > bytes_arena.size()) {
+                    return ebmgen::unexpect_error("a copy of a value: invalid index: {} (out of {})", index, bytes_arena.size());
+                }
+                auto bytes = bytes_arena[index - 1];
+                bytes_arena_usage += bytes.size();
+                bytes_arena.push_back(std::move(bytes));
+                // the buffers of the arena do not move
+                const auto copy = futils::view::wvec(bytes_arena.back());
+                MAYBE_VOID(encoded, encode_uint64(place, bytes_arena.size(), pointer_size));
+                if (kind == ebm::TypeKind::RECURSIVE_STRUCT) {
+                    return copy_referred(ctx, ObjectRef(place.type, copy), nullptr, true);
+                }
+                MAYBE(element, access.get_vector_element_type(place.type));
+                return copy_elements(copy, element);
+            }
+            if (kind == ebm::TypeKind::ARRAY) {
+                MAYBE(element, access.get_array_element_type(place.type));
+                return copy_elements(place.raw_object, element);
+            }
+            if (auto detail = access.get_struct_layout_detail(place.type)) {
+                for (auto& field : detail->fields) {
+                    const auto member = ObjectRef(field.type.type, place.raw_object.substr(field.offset, field.type.size));
+                    MAYBE_VOID(copied, copy_referred(ctx, member, &place, false));
+                }
+                return {};
+            }
+            auto layout = access.get_union_layout(place.type);
+            auto selector = access.get_struct_union_selector_fn(place.type);
+            if (!layout || !selector || !parent) {
+                return ebmgen::unexpect_error("a copy of a union whose active member is not known is not supported");
+            }
+            MAYBE(active, eval_struct_union_variant(ctx, *selector, *parent));
+            if (active >= layout->variants.size()) {
+                return {};
+            }
+            auto& variant = layout->variants[active];
+            return copy_referred(ctx, ObjectRef(variant.type, place.raw_object.substr(0, variant.size)), parent, false);
+        }
+
+        ebmgen::expected<void> copy_value(InitialContext& ctx, Value& value, ebm::TypeRef type) {
+            value.unref();
+            auto obj = std::get_if<ObjectRef>(&value.value);
+            if (!obj) {
+                return {};  // a number
+            }
+            bytes_arena.emplace_back(obj->raw_object.begin(), obj->raw_object.end());
+            ObjectRef copy(is_nil(obj->type) ? type : obj->type, futils::view::wvec(bytes_arena.back()));
+            value = Value{copy};
+            return copy_referred(ctx, copy, nullptr, true);
         }
 
         static ebmgen::expected<double> floating_of(Value& value, std::uint64_t width) {
@@ -644,6 +739,7 @@ namespace ebm2rmw {
                 return ebmgen::unexpect_error("no decoded self available for encode (decode must run first)");
             }
             output_buf.clear();
+            output_base = 0;
             output_buf.reserve(decoded_self_bytes.size());
             is_encoding = true;
             size_t ip = 0;
@@ -950,6 +1046,29 @@ namespace ebm2rmw {
                             MAYBE(object, recursive_object(std::get<ObjectRef>(place.value), instr.scratch & 0xffffffff));
                             stack_push(Value{object});
                         }
+                        if (instr.scratch & copy_value_flag) {
+                            if (stack.empty()) [[unlikely]] {
+                                return ebmgen::unexpect_error("stack underflow on a copy of a value");
+                            }
+                            auto value = stack_pop();
+                            MAYBE_VOID(copied, copy_value(ctx, value, instr.type_info));
+                            stack_push(std::move(value));
+                        }
+                        if (instr.scratch & copy_parameter_flag) {
+                            const auto index = instr.scratch & 0xffffffff;
+                            if (index >= this_.params.size()) [[unlikely]] {
+                                return ebmgen::unexpect_error("invalid parameter: {} (out of {})", index, this_.params.size());
+                            }
+                            MAYBE_VOID(copied, copy_value(ctx, this_.params[index], instr.type_info));
+                            // a number gets a place, which can be stored into
+                            if (auto number = std::get_if<std::uint64_t>(&this_.params[index].value)) {
+                                MAYBE(layout, analyze_layout(ctx, instr.type_info));
+                                bytes_arena.emplace_back(layout.size);
+                                ObjectRef place(instr.type_info, futils::view::wvec(bytes_arena.back()));
+                                MAYBE_VOID(encoded, encode_uint64(place, *number));
+                                this_.params[index] = Value{place};
+                            }
+                        }
                         if (instr.scratch & int_type_flag) {
                             if (stack.empty()) [[unlikely]] {
                                 return ebmgen::unexpect_error("stack underflow on a cast to an integer type");
@@ -1066,7 +1185,8 @@ namespace ebm2rmw {
                     }
                     case ebm::OpCode::PUSH_SUB_OUTPUT: {
                         if (instr.scratch & from_bytes_flag) {
-                            sub_output_stack.push_back({output_buf.size(), 0, instr.str_repr});
+                            sub_output_stack.push_back({output_buf.size(), 0, instr.str_repr, output_base});
+                            output_base = output_buf.size();
                             break;
                         }
                         if (stack.empty()) {
@@ -1105,6 +1225,7 @@ namespace ebm2rmw {
                             }
                             std::copy(output_buf.begin() + saved.saved_output_len, output_buf.end(), byte_array.begin());
                             output_buf.resize(saved.saved_output_len);
+                            output_base = saved.saved_output_base;
                             break;
                         }
                         size_t written = output_buf.size() - saved.saved_output_len;
@@ -1361,7 +1482,7 @@ namespace ebm2rmw {
                         break;
                     }
                     case ebm::OpCode::GET_OFFSET: {
-                        stack_push(Value{static_cast<std::uint64_t>(is_encoding ? output_buf.size() : input_base + input_pos)});
+                        stack_push(Value{static_cast<std::uint64_t>(is_encoding ? output_buf.size() - output_base : input_base + input_pos)});
                         break;
                     }
                     case ebm::OpCode::READ_BYTE: {

@@ -46,6 +46,20 @@ DEFINE_VISITOR(entry_before) {
     // Override default `tmp` prefix so anonymous types/enums get a valid identifier.
     ctx.module().register_default_prefix(ebm::StatementKind::STRUCT_DECL, "Struct");
     ctx.module().register_default_prefix(ebm::StatementKind::ENUM_DECL, "Enum");
+    // The names of the place (ADR 0083) start with the name of a format, and do not go through the
+    // identifier modifier: those of classes must be constants too
+    ctx.module().enable_location_names([](std::string_view prefix, std::string_view name) {
+        std::string result(name);
+        if (prefix == "Struct" || prefix == "Enum") {
+            ruby_constant_name(result);
+        }
+        return prefix.starts_with("_") ? "_" + result : result;
+    });
+    if (auto runtime = ctx.module().runtime_state_struct(); !is_nil(runtime)) {
+        auto name = ctx.identifier(runtime);
+        ruby_constant_name(name);
+        ctx.module().directly_map_statement_identifier(runtime, std::move(name));
+    }
 
     // Block delimiters: Ruby uses `end` instead of braces.
     config.begin_block = "";
@@ -338,11 +352,22 @@ DEFINE_VISITOR(entry_before) {
     // 0038 requires.
 
     // Error report: raise Ruby exception.
+    config.failure_is_exception = true;
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(literal_text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
-        auto text = futils::escape::escape_str<std::string>(literal_text);
-        return CODELINE("raise \"", text, "\"");
+        // ADR 0074: <path>: <what>, which _bgn_error puts together
+        MAYBE(text, error_text(ctx, ctx.error_report));
+        MAYBE(path, error_path(ctx, from_weak(ctx.error_report.related_field)));
+        if (!path.empty()) {
+            text = text.substr(path.size() + 2);
+        }
+        // a SHORT_INPUT can say how many bytes are missing
+        std::string missing;
+        if (const auto& arguments = ctx.error_report.arguments.container; ctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && !arguments.empty()) {
+            MAYBE(missing_str, ctx.visit(arguments[0]));
+            missing = missing_str.to_string();
+        }
+        return CODELINE("raise ", ruby_error(ctx, ctx.error_report.kind, path, ruby_text(text), missing));
     };
 
     // Struct types: the full constant path (`F::Struct36::Struct78`). A variant
@@ -363,6 +388,18 @@ DEFINE_VISITOR(entry_before) {
     // IS_PRESENT: a getter gives a null value when the property is not there
     config.getter_presence_test = " != nil";
 
+    config.function_body_wrapper = [](Context_Statement_FUNCTION_DECL& ctx, Result body) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto& places = ctx.config().range_source_places.variables;
+        CodeWriter w;
+        for (auto& place : places) {
+            w.writeln(place, " = nil");
+        }
+        places.clear();
+        w.write(body.to_writer());
+        return w;
+    };
+
     // Init check: Ruby `is_a?` for union/variant type guards.
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -375,7 +412,8 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(init_check_type, ctx.visit(expect_expr.body.type));
         CodeWriter w;
         if (ctx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
-            w.writeln("raise \"type mismatch: expected #{", init_check_type.to_writer(), "}, got #{", init_check_field.to_writer(), ".class}\" unless ", init_check_field.to_writer(), ".is_a?(", init_check_type.to_writer(), ")");
+            MAYBE(path, union_error_path(ctx, ctx.init_check));
+            w.writeln("raise ", ruby_error(ctx, ebm::ErrorKind::VALUE, path, ruby_text(union_error_text)), " unless ", init_check_field.to_writer(), ".is_a?(", init_check_type.to_writer(), ")");
         }
         else {
             w.writeln("unless ", init_check_field.to_writer(), ".is_a?(", init_check_type.to_writer(), ")");
@@ -402,48 +440,12 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         write_generated_banner(ctx, w, "#");
+        w.writeln("# frozen_string_literal: true");  // each read passes the path of its field
         for (auto& imp : ctx.config().imports) {
             w.writeln(imp);
         }
         w.writeln();
-        // read() of a stream returns what is left if that is less
-        w.write_unformatted(R"(def _bgn_read_exact(stream, size)
-    # A size from the input can be larger than the memory, or than what read takes
-    limit = 1 << 24
-    # read() raises ArgumentError on a negative size; a length that is computed can be negative
-    data = size >= 0 ? (stream.read([size, limit].min) || "") : ""
-    while data.bytesize < size
-        part = stream.read([size - data.bytesize, limit].min)
-        break if part.nil?
-        data << part
-    end
-    if data.bytesize != size
-)");
-        ctx.config().has_fixed_range = reads_fixed_range(ctx);
-        if (ctx.config().has_fixed_range) {
-            w.write_unformatted(R"(        raise _bgn_shortage(stream, "need #{size} bytes but got #{data.bytesize}")
-    end
-    return data
-end
-
-# The bytes of a range whose end is known.
-class BgnRange < StringIO
-end
-
-# EOFError: more input can help. In a range with too few bytes it does not.
-def _bgn_shortage(stream, message)
-    return RuntimeError.new("the range ends early: #{message}") if stream.is_a?(BgnRange)
-    return EOFError.new("unexpected EOF: #{message}")
-end
-)");
-        }
-        else {
-            w.write_unformatted(R"(        raise EOFError, "unexpected EOF: need #{size} bytes but got #{data.bytesize}"
-    end
-    return data
-end
-)");
-        }
+        w.write_unformatted(std::string(ruby_runtime));
         w.writeln();
         CodeWriter body;
         for (auto& stmt_ref : ctx.block.container) {
@@ -551,7 +553,7 @@ end
         if (ctx.config().needs_whole_input) {
             w.write_unformatted(R"(# A stream that cannot seek, with every byte that was read from it kept in memory.
 class BgnWholeReader
-    attr_accessor :pos
+    attr_accessor :pos, :bgn_source
     def initialize(stream)
         @stream = stream
         @data = String.new(encoding: Encoding::BINARY)
@@ -590,17 +592,31 @@ def _bgn_whole(stream)
 end
 
 # Reads size bytes, or all up to the end, at offset from where decode was called. The position stays.
-def _bgn_read_at(whole, offset, size = nil)
+def _bgn_read_at(whole, offset, size, path)
     stream, start = whole
     current = stream.pos
-    raise EOFError, "subrange out of the input: #{size.inspect} bytes at offset #{offset}" if offset < 0 || (!size.nil? && size < 0)
     needed = start + offset + (size || 0)
-    last = stream.is_a?(BgnWholeReader) ? stream.fill(needed) : stream.size
-    raise EOFError, "subrange out of the input: #{size || 0} bytes at offset #{offset}, but the input has #{last - start}" if needed > last
+    possible = offset >= 0 && (size.nil? || size >= 0) && needed < 1 << 63
+    last = stream.is_a?(BgnWholeReader) ? stream.fill(possible ? needed : nil) : stream.size
+    if !possible || needed > last
+        stream.pos = possible && start + offset <= last ? start + offset : start
+        what = "subrange out of the input: #{size || "all"} bytes at offset #{offset}, but the input has #{last - start}"
+        raise _bgn_error(possible ? "SHORT_INPUT" : "INVALID", path, what, stream, possible ? needed - last : 0)
+    end
     stream.pos = start + offset
     return size.nil? ? (stream.read || "") : (size == 0 ? "" : stream.read(size))
 ensure
     stream.pos = current
+end
+
+)");
+        }
+        if (ctx.config().needs_source_before) {
+            w.write_unformatted(R"(# The place of the size bytes that were just read, for bgn_source.
+def _bgn_source_before(stream, size)
+    return [stream, stream.pos - size]
+rescue StandardError
+    return nil
 end
 
 )");
@@ -675,9 +691,18 @@ end
         using namespace CODEGEN_NAMESPACE;
         if (ctx.read_data.lowered_statement()) return pass;
         const bool track_offset = !ctx.read_data.attribute.is_peek();
+        MAYBE(path, io_error_path(ctx, from_weak(ctx.read_data.field)));
         CodeWriter w;
+        // for an error in a field that is read from these bytes
+        auto keep_place = [&] {
+            if (auto place = keep_range_source_place(ctx, from_weak(ctx.read_data.field))) {
+                ctx.config().needs_source_before = true;
+                w.writeln(*place, " = _bgn_source_before(", io_, ", ", target.to_writer(), ".length)");
+            }
+        };
         if (auto dyn = ctx.read_data.size.ref(); dyn && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
             w.writeln(target.to_writer(), " = (", io_, ".read() || \"\").bytes");
+            keep_place();
             if (track_offset) {
                 ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, CODE(target.to_writer(), ".length"));
             }
@@ -688,19 +713,16 @@ end
             w.writeln(target.to_writer(), " = (", io_, ".read(", size_str, ") || \"\").bytes");
         }
         else {
-            w.writeln(target.to_writer(), " = _bgn_read_exact(", io_, ", ", size_str, ").bytes");
+            w.writeln(target.to_writer(), " = _bgn_read_exact(", io_, ", ", size_str, ", ", ruby_text(path), ").bytes");
+            keep_place();
         }
         if (track_offset) {
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
         }
         else {
             // without this, elements would be read past the end of the input forever
-            if (ctx.config().has_fixed_range) {
-                w.writeln("raise _bgn_shortage(", io_, ", \"no terminator\") if ", target.to_writer(), ".length < ", size_str);
-            }
-            else {
-                w.writeln("raise EOFError, \"the input ends in front of a terminator\" if ", target.to_writer(), ".length < ", size_str);
-            }
+            w.writeln("raise _bgn_short(", io_, ", ", ruby_text(path), ", ", size_str, ", ", target.to_writer(), ".length) if ", target.to_writer(), ".length < ", size_str);
+            keep_place();
             // A peek takes nothing. StringIO#ungetbyte writes into the string, which can be
             // frozen; IO#seek drops what is buffered even if it fails, as on a pipe.
             w.writeln("if ", io_, ".is_a?(StringIO)");
@@ -739,6 +761,13 @@ end
         return w;
     };
 
+    config.length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& ctx, Result target, Result expected_len, std::string) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(path, error_path(ctx, from_weak(ctx.length_check.related_field)));
+        const auto what = std::format("\"#{{{}}} elements, but the length is #{{{}}}\"", target.to_string(), expected_len.to_string());
+        return CODELINE("raise ", ruby_error(ctx, ebm::ErrorKind::VALUE, path, what), " if ", target.to_writer(), " != ", expected_len.to_writer());
+    };
+
     // Sub-byte-range: Ruby StringIO slicing.
     config.subrange_offset_is_followed = true;
     config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& ctx, Result runtime_state, std::string io_) -> expected<Result> {
@@ -755,7 +784,9 @@ end
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         w.writeln(io_, "_offset = ", offset.to_writer());
-        w.writeln(io_, " = ", range_reader(ctx), ".new(_bgn_read_at(runtime_state.whole_input, ", io_, "_offset", length ? CODE(", ", length->to_writer()) : CODE(""), ").b)");
+        MAYBE(path, range_error_path(ctx, ctx.sub_byte_range));
+        w.writeln(io_, " = ", range_reader(ctx), ".new(_bgn_read_at(runtime_state.whole_input, ", io_, "_offset, ", length ? length->to_writer() : CODE("nil"), ", ", ruby_text(path), ").b)");
+        w.writeln(io_, ".bgn_source = [runtime_state.whole_input[0], runtime_state.whole_input[1] + ", io_, "_offset]");
         w.writeln(io_, "_start = runtime_state.offset");
         w.writeln("runtime_state.offset = ", io_, "_offset");
         w.write(do_io.to_writer());
@@ -768,6 +799,10 @@ end
         CodeWriter w;
         if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
             w.writeln(io_, " = ", range_reader(ctx), ".new(", bytes.to_writer(), ".pack(\"C*\"))");
+            // the place of the bytes is known if this function has read them from its input
+            if (auto place = range_source_place(ctx, ctx.sub_byte_range)) {
+                w.writeln(io_, ".bgn_source = ", *place);
+            }
             w.write(do_io.to_writer());
         }
         else {
@@ -779,9 +814,11 @@ end
     };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE(path, range_error_path(ctx, ctx.sub_byte_range));
         CodeWriter w;
         if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-            w.writeln(io_, " = ", range_reader(ctx), ".new(_bgn_read_exact(", parent_io_, ", ", length_str.to_writer(), ").b)");
+            w.writeln(io_, " = ", range_reader(ctx), ".new(_bgn_read_exact(", parent_io_, ", ", length_str.to_writer(), ", ", ruby_text(path), ", \"the range needs \").b)");
+            w.writeln(io_, ".bgn_source = ", parent_io_);
         }
         else {
             w.writeln(io_, " = StringIO.new");
@@ -794,7 +831,8 @@ end
             w.writeln("runtime_state.offset = _rs_start + (", length_str.to_writer(), ")");
         }
         if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
-            w.writeln("raise \"length mismatch\" unless ", length_str.to_writer(), " == ", io_, ".string.bytesize");
+            const auto what = std::format("\"subrange length mismatch: expected #{{{}}}, got #{{{}.string.bytesize}}\"", length_str.to_string(), io_);
+            w.writeln("raise ", ruby_error(ctx, ebm::ErrorKind::VALUE, path, what), " unless ", length_str.to_writer(), " == ", io_, ".string.bytesize");
             w.writeln(parent_io_, ".write(", io_, ".string)");
         }
         return w;

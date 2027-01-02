@@ -796,6 +796,17 @@ namespace CODEGEN_NAMESPACE {
         return convert(ctx, value.to_string(), from, to);
     }
 
+    // Does a call of the function change something that its caller can see?
+    bool changes_something(auto&& ctx, const ebm::FunctionDecl& fn) {
+        if (is_getter_func(fn.kind)) {
+            return false;
+        }
+        return fn.attribute.is_mutable() || std::ranges::any_of(fn.params.container, [&](auto& ref) {
+                   auto param = ctx.template get_field<"param_decl">(ref);
+                   return param && param->is_state_variable() && param->is_mutated();
+               });
+    }
+
     // As a number of bytes, an index or an amount: a negative one is a very large one
     ebmgen::expected<std::string> visit_as_u64(auto&& ctx, ebm::ExpressionRef ref) {
         MAYBE(value, ctx.visit(ref));

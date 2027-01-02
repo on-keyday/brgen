@@ -260,8 +260,8 @@ format BytesIn:
     r :[..]u8
 
 format BytesPosition:
-    a :u16
-    input.offset == 2
+    a :u8
+    b :u8(input = input.subrange(1, 0))
 
 format BytesState:
     a :u16
@@ -333,7 +333,11 @@ format FromBytesItself:
 
 format FromBytesPosition:
     data :[2]u8
-    x :BytesPosition(input = data) # ! input = data: the field uses the position in the input, which is not supported by nast here
+    x :BytesPosition(input = data) # ! input = data: the field reads a part of the input at an offset (input.subrange(n, offset)), which is not supported by nast here
+
+format FromBytesPositionItself:
+    data :[1]u8
+    x :[input.offset]u8(input = data) # ! input = data: the field itself uses input.offset, and it is not decided which input it counts in, which is not supported by nast here
 
 format FromBytesState:
     data :[2]u8
@@ -507,3 +511,16 @@ format TailOwnInArms:
         v :OwnCodec
     else:
         w :OwnCodec
+
+# the end of the field is where the bytes of a later field are, and input.map changes the bytes
+format MapUntilValue:
+    fn flip(b :u8, i :u64) -> u8:
+        return b ^ 1
+    body :[..]u8(input = input.map(flip, flip)) # ! input.map of a field without a length ([..]u8) that ends at the value of a later field is not supported by nast yet
+    end :"\0"
+
+format MapUntilRun:
+    fn flip(b :u8, i :u64) -> u8:
+        return b ^ 1
+    body :[..]u8(input = input.map(flip, flip)) # ! array without length followed by a variable-width field
+    pad :[..]u8(0)

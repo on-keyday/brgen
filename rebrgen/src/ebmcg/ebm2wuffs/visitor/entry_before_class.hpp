@@ -3102,7 +3102,7 @@ DEFINE_VISITOR(entry_before) {
             for (auto& member : struct_members) {
                 fctx.config().decl_toplevel.push_back(member.second.to_writer());
             }
-            auto variant_name = "Variant" + std::to_string(get_id(fctx.field_decl.field_type));
+            auto variant_name = fctx.module().variant_name(fctx.field_decl.field_type);
             CodeWriter vw;
             // `pri` like the inner-composite branch in
             // struct_definition_start_wrapper above.

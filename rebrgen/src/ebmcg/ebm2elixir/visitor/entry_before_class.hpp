@@ -923,10 +923,11 @@ DEFINE_VISITOR(entry_before) {
     config.conditional_visitor = [](Context_Expression_CONDITIONAL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(condition, visit_text(ctx, ctx.condition));
-        Body then_body, else_body;
-        MAYBE(then, lazy_operand(ctx, ctx.then, then_body));
-        MAYBE(els, lazy_operand(ctx, ctx.else_, else_body));
-        if (then_body.stmts.empty() && else_body.stmts.empty()) {
+        MAYBE(then_operand, lazy_operand(ctx, ctx.then));
+        MAYBE(else_operand, lazy_operand(ctx, ctx.else_));
+        if (then_operand.body.stmts.empty() && else_operand.body.stmts.empty()) {
+            auto& then = then_operand.text;
+            auto& els = else_operand.text;
             if (then == "true" && els == "false") {
                 return Result(std::move(condition));
             }
@@ -935,11 +936,7 @@ DEFINE_VISITOR(entry_before) {
             }
             return Result(std::format("if({}, do: {}, else: {})", condition, then, els));
         }
-        then_body.value = Expr(std::move(then));
-        else_body.value = Expr(std::move(els));
-        auto name = fresh_name(ctx, "chosen");
-        emit(ctx, {name}, code::make_if(std::move(condition), std::move(then_body), std::move(else_body)));
-        return Result(std::move(name));
+        return Result(choose_operand(ctx, "chosen", std::move(condition), std::move(then_operand), std::move(else_operand)));
     };
 
     config.binary_op_custom = [](Context_Expression_BINARY_OP& ctx) -> expected<Result> {
@@ -949,16 +946,12 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(l, visit_text(ctx, ctx.left));
         if (ctx.bop == ebm::BinaryOp::logical_and || ctx.bop == ebm::BinaryOp::logical_or) {
             const bool is_and = ctx.bop == ebm::BinaryOp::logical_and;
-            Body body;
-            MAYBE(r, lazy_operand(ctx, ctx.right, body));
-            if (body.stmts.empty()) {
-                return Result(std::format("({} {} {})", code::operand(l), is_and ? "and" : "or", code::operand(r)));
+            MAYBE(right, lazy_operand(ctx, ctx.right));
+            if (right.body.stmts.empty()) {
+                return Result(std::format("({} {} {})", code::operand(l), is_and ? "and" : "or", code::operand(right.text)));
             }
-            body.value = Expr(std::move(r));
-            Body known{.value = Expr(is_and ? "false" : "true")};
-            auto name = fresh_name(ctx, "both");
-            emit(ctx, {name}, code::make_if(std::move(l), std::move(is_and ? body : known), std::move(is_and ? known : body)));
-            return Result(std::move(name));
+            LazyOperand known{.text = is_and ? "false" : "true"};
+            return Result(choose_operand(ctx, "both", std::move(l), std::move(is_and ? right : known), std::move(is_and ? known : right)));
         }
         const auto from = ctx.config().sink->size();
         MAYBE(r, visit_text(ctx, ctx.right));

@@ -81,7 +81,7 @@ namespace brgen::nast::lowering {
         struct Member {
             Node<Field> field;
             std::optional<std::size_t> element;  // `[N]uK` の何番目の要素か
-            std::vector<Node<Field>> path;       // 群の field から、中の format の field まで
+            std::vector<BitStep> path;           // 群の field から、中の format の field か 2 重以上の配列の要素まで
             std::size_t ordinal = 0;             // 群の field 1 つから組んだ材料の中の番号
             std::size_t field_index = 0;         // 群の fields の中の添字 (members_of が入れる)
             Node<Type> type;   // field の型 (enum ならその enum)
@@ -287,11 +287,12 @@ namespace brgen::nast::lowering {
                     return {};
                 }
                 for (auto& m : ms) {
-                    if (m.element) {
-                        return refuse("a format in the group has a bit array");
-                    }
                     if (m.path.empty()) {
-                        m.path.push_back(inner);
+                        m.path.push_back(BitStep{.field = inner});
+                        if (m.element) {
+                            m.path.back().at.push_back(*m.element);
+                            m.element.reset();
+                        }
                     }
                     m.ordinal = out.size();
                     out.push_back(std::move(m));
@@ -303,8 +304,29 @@ namespace brgen::nast::lowering {
             return out;
         }
 
+        // 配列の型の、一番内側の要素の数と型。定数個でない段があれば空。
+        struct ArrayLeaf {
+            std::vector<std::size_t> dims;  // 外側から
+            std::size_t count = 1;          // max_bit_array_elements を超えたらそこで止めた数
+            Node<Type> type;
+        };
+        std::optional<ArrayLeaf> array_leaf(Context& c, Node<Type> type) {
+            ArrayLeaf out{.type = type ? strip_wrappers(c.a, type) : type};
+            while (out.type && out.type.as_any<ArrayType>()) {
+                auto arr = fixed_array(c, out.type);
+                if (!arr) {
+                    return std::nullopt;
+                }
+                auto n = static_cast<std::size_t>(std::min<std::uint64_t>(arr->count, max_bit_array_elements + 1));
+                out.dims.push_back(n);
+                out.count = std::min(out.count * n, max_bit_array_elements + 1);
+                out.type = strip_wrappers(c.a, arr->type.ref(c.a)->element_type);
+            }
+            return out;
+        }
+
         // field を群の一員として読み書きするときの並び。整数と enum は 1 つ、定数個の
-        // bit の配列 (`[N]uK`) は要素ごと、format は中の field ごとに 1 つ。組めなければ空。
+        // 配列は一番内側の要素ごと、format は中の field ごとに 1 つ。組めなければ空。
         std::vector<Member> field_members(Context& c, Node<Field> f, const char** why) {
             auto& a = c.a;
             auto refuse = [&](const char* reason) {
@@ -322,7 +344,24 @@ namespace brgen::nast::lowering {
                 return refuse(unnamed_choice_message);
             }
             Member m{.field = f, .expected = args.expected};
-            m.type = strip_wrappers(a, f.ref(a)->type);
+            auto leaf = array_leaf(c, f.ref(a)->type);
+            if (!leaf) {
+                return refuse("field is neither an integer nor an enum");  // 長さが定数でない配列
+            }
+            m.type = leaf->type;
+            constexpr const char* too_many = "bit array has more elements than are expanded one by one";
+            if (leaf->count > max_bit_array_elements) {
+                return refuse(too_many);
+            }
+            // 要素の番号 (外側から)。i は並びの順。
+            auto indices = [&](std::size_t i) {
+                std::vector<std::size_t> at(leaf->dims.size());
+                for (std::size_t d = at.size(); d-- > 0;) {
+                    at[d] = i % leaf->dims[d];
+                    i /= leaf->dims[d];
+                }
+                return at;
+            };
             if (auto st = m.type.as_any<StructType>(); st && st.ref(a)->base.as_any<Format>()) {
                 if (args.positional) {
                     return refuse("a format in the group has arguments");
@@ -334,17 +373,23 @@ namespace brgen::nast::lowering {
                     return refuse("a format in the group has no field name");
                 }
                 auto ms = format_members(c, st.ref(a)->base.as_any<Format>(), why);
-                for (auto& inner : ms) {
-                    inner.path.insert(inner.path.begin(), f);
+                if (!leaf->dims.empty() && ms.size() * leaf->count > max_bit_array_elements) {
+                    return refuse(too_many);
                 }
-                return ms;
+                std::vector<Member> out;
+                for (std::size_t i = 0; i < leaf->count; i++) {
+                    for (auto inner : ms) {
+                        inner.path.insert(inner.path.begin(), BitStep{.field = f, .at = indices(i)});
+                        inner.ordinal = out.size();
+                        out.push_back(std::move(inner));
+                    }
+                }
+                return out;
             }
-            auto array = bit_array(c, f);
-            if (array) {
-                if (array->count > max_bit_array_elements) {
-                    return refuse("bit array has more elements than are expanded one by one");
+            if (!leaf->dims.empty()) {
+                if (leaf->dims.size() > 1 && name_of(a, f).empty()) {
+                    return refuse("an array of arrays in the group has no field name");
                 }
-                m.type = strip_wrappers(a, array->type.ref(a)->element_type);
                 if (m.expected) {
                     // `[N]uK(0)` は要素ごとの期待値。配列全体と比べる形は組まない (field_io と同じ分け方)。
                     auto t = strip_wrappers(a, m.expected.ref(a)->type);
@@ -372,12 +417,17 @@ namespace brgen::nast::lowering {
             else {
                 return refuse(m.type ? "field is neither an integer nor an enum" : "field has no type");  // 入れ子 format / 配列
             }
-            if (!array) {
+            if (leaf->dims.empty()) {
                 return {m};
             }
-            std::vector<Member> out(static_cast<std::size_t>(array->count), m);  // 上で max_bit_array_elements 以下と確かめた
+            std::vector<Member> out(leaf->count, m);
             for (std::size_t i = 0; i < out.size(); i++) {
-                out[i].element = i;
+                if (leaf->dims.size() == 1) {
+                    out[i].element = i;
+                }
+                else {
+                    out[i].path.push_back(BitStep{.field = f, .at = indices(i)});
+                }
                 out[i].ordinal = i;
             }
             return out;
@@ -407,7 +457,7 @@ namespace brgen::nast::lowering {
         // 由来の field から作る名前。同じ field の要素が同じ block に並ぶので、要素の番号を挟む。
         std::string member_name(std::string_view prefix, const Member& m) {
             if (!m.path.empty()) {
-                return derived_name(prefix, m.field, m.path.front(), m.ordinal);
+                return derived_name(prefix, m.field, m.path.front().field, m.ordinal);
             }
             return derived_name(prefix, m.field, m.field, m.element);
         }
@@ -518,9 +568,8 @@ namespace brgen::nast::lowering {
 
     }  // namespace
 
-    std::optional<BitArray> bit_array(Context& c, Node<Field> f) {
+    std::optional<FixedArray> fixed_array(Context& c, Node<Type> type) {
         auto& a = c.a;
-        auto type = f.ref(a)->type;
         auto arr = type ? strip_wrappers(a, type).as_any<ArrayType>() : Node<ArrayType>{};
         if (!arr || !arr.ref(a)->length || arr.ref(a)->length.as_any<Range>()) {
             return std::nullopt;
@@ -529,16 +578,7 @@ namespace brgen::nast::lowering {
         if (!n || *n == 0) {
             return std::nullopt;
         }
-        auto elem = strip_wrappers(a, arr.ref(a)->element_type);
-        if (auto e = elem.as_any<EnumType>()) {
-            auto base = e.ref(a)->base;
-            elem = base ? strip_wrappers(a, base.ref(a)->base_type) : Node<Type>{};
-        }
-        auto i = elem.as_any<IntType>();
-        if (!i || i.ref(a)->bit_size == 0 || i.ref(a)->bit_size >= 8) {
-            return std::nullopt;
-        }
-        return BitArray{.type = arr, .count = *n, .element_bits = i.ref(a)->bit_size};
+        return FixedArray{.type = arr, .count = *n};
     }
 
     const char* bit_group_refusal(Context& c, const BitGroup& g) {
@@ -583,8 +623,26 @@ namespace brgen::nast::lowering {
             return close(BitGroup::Close::body_end);
         }
 
-        // 群の先頭になれる文 (幅が決まっていてバイト境界に乗らない field と、bit の配列)。
-        // bit の配列は全体がバイト境界に乗っていても (`[64]u1`)、要素は byte 単位で
+        // 要素の幅が 8 bit の倍数でない、定数個の配列。
+        bool splits_bytes(Context& c, Node<Field> f) {
+            auto leaf = array_leaf(c, f.ref(c.a)->type);
+            if (!leaf || leaf->dims.empty() || !leaf->type) {
+                return false;
+            }
+            auto* sz = c.tables.table<TypeSize>().get(leaf->type);
+            auto type = leaf->type;
+            if (auto e = type.as_any<EnumType>()) {
+                auto base = e.ref(c.a)->base;
+                type = base ? strip_wrappers(c.a, base.ref(c.a)->base_type) : Node<Type>{};
+            }
+            if (auto i = type.as_any<IntType>()) {
+                return i.ref(c.a)->bit_size % 8 != 0;
+            }
+            return type.as_any<StructType>() && sz && sz->kind == SizeKind::fixed && sz->bits % 8 != 0;
+        }
+
+        // 群の先頭になれる文 (幅が決まっていてバイト境界に乗らない field と、要素が乗らない配列)。
+        // 配列は全体がバイト境界に乗っていても (`[64]u1`、`[2][2]u6`)、要素は byte 単位で
         // 読めないので群として組む。
         bool starts_group(Context& c, Node<Statement> s) {
             auto fld = s.as<Field>();
@@ -592,7 +650,7 @@ namespace brgen::nast::lowering {
                 return false;
             }
             auto bits = fixed_bits(c, fld);
-            return bits && (*bits % 8 != 0 || bit_array(c, fld));
+            return bits && (*bits % 8 != 0 || splits_bytes(c, fld));
         }
     }  // namespace
 
@@ -1438,7 +1496,7 @@ namespace brgen::nast::lowering {
             if (m.path.empty()) {
                 return {};
             }
-            out.push_back(BitGroupMember{.field = m.field, .path = m.path, .type = m.type, .is_enum = m.is_enum, .is_signed = m.is_signed, .bits = m.bits, .mask = mask_of(m.bits), .expected = m.expected});
+            out.push_back(BitGroupMember{.field = m.field, .path = m.path, .ordinal = m.ordinal, .type = m.type, .is_enum = m.is_enum, .is_signed = m.is_signed, .bits = m.bits, .mask = mask_of(m.bits), .expected = m.expected});
         }
         return out;
     }
@@ -1464,21 +1522,30 @@ namespace brgen::nast::lowering {
         return std::format("{} is {} bit{} wide, so it cannot be read or written on its own", name, bits, bits == 1 ? "" : "s");
     }
 
-    Node<Expr> nested_bit_ref(Context& c, std::span<const Node<Field>> path, Node<Expr> base) {
+    Node<Expr> nested_bit_ref(Context& c, std::span<const BitStep> path, Node<Expr> base) {
         auto& a = c.a;
-        if (!base || path.empty() || name_of(a, path.back()).empty()) {
+        if (!base || path.empty() || name_of(a, path.back().field).empty()) {
             return nullref;
         }
-        for (auto f : path.subspan(1)) {
-            auto loc = f.ref(a).loc();
-            auto id = a.make<Ident>(loc);
-            id->identifier = std::string(name_of(a, f));
-            c.tables.table<Resolution>().set(id, Resolution{.target = f});
-            auto ma = a.make<MemberAccess>(loc);
-            ma->base = base;
-            ma->member = id;
-            ma->type = f.ref(a)->type;
-            base = ma;
+        for (std::size_t i = 0; i < path.size(); i++) {
+            auto& step = path[i];
+            auto loc = step.field.ref(a).loc();
+            if (i > 0) {
+                auto id = a.make<Ident>(loc);
+                id->identifier = std::string(name_of(a, step.field));
+                c.tables.table<Resolution>().set(id, Resolution{.target = step.field});
+                auto ma = a.make<MemberAccess>(loc);
+                ma->base = base;
+                ma->member = id;
+                ma->type = step.field.ref(a)->type;
+                base = ma;
+            }
+            Builder b{a, loc};
+            auto type = step.field.ref(a)->type;
+            for (auto n : step.at) {
+                type = strip_wrappers(a, type).as_any<ArrayType>().ref(a)->element_type;
+                base = b.index(base, b.lit(n), type);
+            }
         }
         return base;
     }
@@ -1494,6 +1561,7 @@ namespace brgen::nast::lowering {
             s.members.push_back(BitGroupMember{.field = m.field,
                                                .element = m.element,
                                                .path = m.path,
+                                               .ordinal = m.ordinal,
                                                .type = m.type,
                                                .is_enum = m.is_enum,
                                                .is_signed = m.is_signed,
@@ -1523,6 +1591,7 @@ namespace brgen::nast::lowering {
                           .member = BitGroupMember{.field = m->field,
                                                    .element = m->element,
                                                    .path = m->path,
+                                                   .ordinal = m->ordinal,
                                                    .type = m->type,
                                                    .is_enum = m->is_enum,
                                                    .is_signed = m->is_signed,

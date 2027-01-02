@@ -36,6 +36,67 @@ DEFINE_VISITOR(Statement_PROGRAM_DECL_before) {
         w.writeln("// such as std.heap.ArenaAllocator.");
         w.writeln();
     }
+    if (ctx.config().use_copy_helper) {
+        w.write_unformatted(R"(fn brgen_holds_pointer(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .@"struct" => |info| brgen_is_list(T) or inline for (info.fields) |field| {
+            if (brgen_holds_pointer(field.type)) break true;
+        } else false,
+        .@"union" => |info| inline for (info.fields) |field| {
+            if (brgen_holds_pointer(field.type)) break true;
+        } else false,
+        .array => |info| brgen_holds_pointer(info.child),
+        .optional => |info| @typeInfo(info.child) == .pointer or brgen_holds_pointer(info.child),
+        else => false,
+    };
+}
+fn brgen_is_list(comptime T: type) bool {
+    return @hasField(T, "items") and @hasField(T, "capacity") and @hasDecl(T, "ensureTotalCapacityPrecise");
+}
+// A copy of the value, and of the lists and the recursive formats in it. As those of decode, nothing here
+// frees the new ones.
+fn brgen_copy(allocator: std.mem.Allocator, value: anytype) std.mem.Allocator.Error!@TypeOf(value) {
+    const T = @TypeOf(value);
+    if (comptime !brgen_holds_pointer(T)) {
+        return value;
+    }
+    var copy = value;
+    switch (@typeInfo(T)) {
+        .@"struct" => |info| {
+            if (comptime brgen_is_list(T)) {
+                copy = .{};
+                try copy.appendSlice(allocator, value.items);
+                for (copy.items) |*item| {
+                    item.* = try brgen_copy(allocator, item.*);
+                }
+                return copy;
+            }
+            inline for (info.fields) |field| {
+                @field(copy, field.name) = try brgen_copy(allocator, @field(value, field.name));
+            }
+        },
+        .@"union" => switch (value) {
+            inline else => |member, tag| copy = @unionInit(T, @tagName(tag), try brgen_copy(allocator, member)),
+        },
+        .array => for (&copy) |*item| {
+            item.* = try brgen_copy(allocator, item.*);
+        },
+        .optional => |info| if (value) |inner| {
+            if (@typeInfo(info.child) == .pointer) {
+                const place = try allocator.create(@TypeOf(inner.*));
+                place.* = try brgen_copy(allocator, inner.*);
+                copy = place;
+            } else {
+                copy = try brgen_copy(allocator, inner);
+            }
+        },
+        else => unreachable,
+    }
+    return copy;
+}
+
+)");
+    }
     if (ctx.config().use_remaining_bytes_helper) {
         // The number of unread bytes is only known for readers over a seekable context
         // (std.io.FixedBufferStream, std.fs.File, ...); reject others at compile time
@@ -171,8 +232,59 @@ const BrgenRangeReader = struct {
     }
 };
 // The reader of bytes that end where the bytes of `parent` end.
+// The error of a check of ebmgen that finds the end of the input (the fields after an array): more input
+// may help, but not in a range whose end is known.
+fn brgen_input_ends(comptime Reader: type) error{ EndOfStream, ValidationFailed } {
+    return if (Reader == BrgenRangeReader) error.ValidationFailed else error.EndOfStream;
+}
 fn brgen_reader_as(parent: anytype, stream: *std.io.FixedBufferStream([]const u8)) if (@TypeOf(parent) == BrgenRangeReader) BrgenRangeReader else std.io.FixedBufferStream([]const u8).Reader {
     return .{ .context = stream };
+}
+
+)");
+    }
+    if (ctx.config().use_range_writer) {
+        w.write_unformatted(R"(// The writer of a range of a known length: the bytes go on to `parent`, more than the length
+// is error.NoSpaceLeft, and `left` is what is still to be written. Its type does not depend on the
+// parent, so a format that holds itself is not a new type at each level.
+const BrgenRangeWriter = struct {
+    parent: std.io.AnyWriter,
+    left: usize,
+    fn write(self: *BrgenRangeWriter, bytes: []const u8) anyerror!usize {
+        if (bytes.len > self.left) return error.NoSpaceLeft;
+        const n = try self.parent.write(bytes);
+        self.left -= n;
+        return n;
+    }
+    pub fn writer(self: *BrgenRangeWriter) std.io.GenericWriter(*BrgenRangeWriter, anyerror, write) {
+        return .{ .context = self };
+    }
+};
+
+)");
+    }
+    if (ctx.config().use_read_rest_helper) {
+        w.write_unformatted(R"(// Reads up to the end of the input. A reader that can read more than a byte at a time is asked for
+// large pieces.
+fn brgen_read_rest(reader: anytype, list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator) !void {
+    list.clearRetainingCapacity();
+    const Reader = @TypeOf(reader);
+    if (comptime @typeInfo(Reader) == .@"struct" and @hasDecl(Reader, "read")) {
+        // the list grows by what was read, not by the size of a piece
+        var piece: [4096]u8 = undefined;
+        while (true) {
+            const n = try reader.read(&piece);
+            if (n == 0) return;
+            try list.appendSlice(allocator, piece[0..n]);
+        }
+    }
+    while (true) {
+        const byte = reader.readByte() catch |err| switch (err) {
+            error.EndOfStream => return,
+            else => return err,
+        };
+        try list.append(allocator, byte);
+    }
 }
 
 )");

@@ -904,17 +904,6 @@ namespace brgen::nast::backend::codec {
             if (counting && made_data.contains(f.id())) {
                 return d().count_made(f);
             }
-            if (auto m = lowering::byte_map(lc, f)) {
-                // 配列の口が受け持つのは [n]u8 の形だけ (長さの無い [..]u8 は読む所が別)。
-                if (m->after_subrange) {
-                    return unexpect_loc_error(m->call, "input.subrange(...).map(...) is not supported by nast yet");
-                }
-                auto arr = strip_wrappers(a, f.ref(a)->type).as_any<ArrayType>();
-                auto len = arr ? arr.ref(a)->length : Node<Expr>{};
-                if (!len || len.as_any<Range>()) {
-                    return unexpect_loc_error(m->call, "input.map of a field without a length ([..]u8) is not supported by nast yet");
-                }
-            }
             return field_here(f);
         }
 
@@ -982,9 +971,16 @@ namespace brgen::nast::backend::codec {
             }
             if (layout.find(f)) {
                 // 群の中の format の field。その format の encode を通らないので、ここで見る。
-                for (auto& m : lowering::nested_bit_members(lc, f)) {
-                    if (name_of(a, m.field).empty()) {
-                        continue;
+                auto members = lowering::nested_bit_members(lc, f);
+                if (!members.empty() && members.front().path.size() > 1) {
+                    auto r = prepare_bits(f, lowering::field_ref(lc, f));  // 配列の長さを、要素を見る前に
+                    if (!r) {
+                        return r;
+                    }
+                }
+                for (auto& m : members) {
+                    if (name_of(a, m.field).empty() || m.path.size() == 1) {
+                        continue;  // 配列の配列は下で見る
                     }
                     auto r = d().width_check(m.field, member_ref(m), 0, m.bits, m.is_signed);
                     if (!r) {
@@ -1240,6 +1236,10 @@ namespace brgen::nast::backend::codec {
                         return r;
                     }
                 }
+                if (lowering::byte_map(lc, f) && follow.kind == lowering::FieldFollow::Kind::constant) {
+                    // 終わりは wire の byte で決まり、encode が確かめる値は変換の前の物なので、合わない
+                    return unexpect_loc_error(f, "input.map of a field without a length ([..]u8) that ends at the value of a later field is not supported by nast yet");
+                }
                 element_progress = decode ? lowering::element_progress(lc, arr.ref(a)->element_type) : lowering::Progress::some;
                 if (element_progress == lowering::Progress::none) {
                     return unexpect_loc_error(f, "an element of this array takes no bytes, so an array without a length never ends");
@@ -1452,54 +1452,79 @@ namespace brgen::nast::backend::codec {
             return out;
         }
 
-        // bit の配列の書き先を、要素を読み書きする前に整える口。既定は何もしない
+        // 群の中の配列の書き先を、要素を読み書きする前に整える口。既定は何もしない
         // (固定長の配列が値として最初から在る言語)。配列が長さを型に持たない言語は、
-        // decode で入れ物を作り、encode で長さを確かめる。
-        expected<void> prepare_bit_array(Node<Field>, const lowering::BitArray&, Node<Expr>) {
+        // decode で入れ物を作り、encode で長さを確かめる。f は群の field。
+        expected<void> prepare_bit_array(Node<Field>, const lowering::FixedArray&, Node<Expr>) {
             return {};
         }
 
-        // 群の中の format の値を、中の field に代入する前に作る口。path はその format の
-        // field まで。既定は何もしない (値が最初から在る言語)。
-        expected<void> prepare_nested_bits(Node<Field>, Node<Expr>) {
+        // 群の中の format の値を、中の field に代入する前に作る口。既定は何もしない
+        // (値が最初から在る言語)。
+        expected<void> prepare_nested_bits(Node<Type>, Node<Expr>) {
             return {};
         }
 
         expected<void> prepare_bits(Node<Field> f, Node<Expr> target) {
-            if (decode && target) {
-                std::set<std::vector<std::uint32_t>> made;
-                for (auto& m : lowering::nested_bit_members(lc, f)) {
-                    for (std::size_t n = 1; n < m.path.size(); n++) {
-                        auto path = std::span(m.path).first(n);
-                        std::vector<std::uint32_t> key;
-                        for (auto p : path) {
-                            key.push_back(p.id());
-                        }
-                        if (!made.insert(key).second) {
-                            continue;
-                        }
-                        auto r = d().prepare_nested_bits(path.back(), lowering::nested_bit_ref(lc, path, target));
-                        if (!r) {
-                            return r;
-                        }
-                    }
-                }
-            }
-            auto array = lowering::bit_array(lc, f);
-            if (!array || !target) {
+            if (!decode && !lengths_checked.insert(f.id()).second) {
                 return {};
             }
             auto saved = current_field;
             current_field = f;
-            auto r = d().prepare_bit_array(f, *array, target);
+            auto r = prepare_bits_of(f, f.ref(a)->type, target);
             current_field = saved;
             return r;
+        }
+
+        std::set<std::uint32_t> lengths_checked;  // encode で配列の長さを見た field
+
+        // target は type の値。外側から順に整える。
+        expected<void> prepare_bits_of(Node<Field> f, Node<Type> type, Node<Expr> target) {
+            if (!target) {
+                return {};
+            }
+            auto bare = strip_wrappers(a, type);
+            auto b = builder(f);
+            if (auto arr = lowering::fixed_array(lc, type)) {
+                auto r = d().prepare_bit_array(f, *arr, target);
+                auto elem = arr->type.ref(a)->element_type;
+                auto inner = strip_wrappers(a, elem);
+                if (inner.template as_any<ArrayType>() || inner.template as_any<StructType>()) {
+                    for (std::size_t i = 0; r && i < arr->count; i++) {
+                        r = prepare_bits_of(f, elem, b.index(target, b.lit(i), elem));
+                    }
+                }
+                return r;
+            }
+            auto st = bare.template as_any<StructType>();
+            auto fmt = st ? st.ref(a)->base.template as_any<Format>() : Node<Format>{};
+            if (!fmt) {
+                return {};
+            }
+            if (decode) {
+                auto r = d().prepare_nested_bits(type, target);
+                if (!r) {
+                    return r;
+                }
+            }
+            for (auto& s : fmt.ref(a)->body.ref(a)->statements) {
+                auto inner = s.template as_any<Field>();
+                if (!inner || name_of(a, inner).empty()) {
+                    continue;
+                }
+                const lowering::BitStep path[] = {{.field = f}, {.field = inner}};
+                auto r = prepare_bits_of(f, inner.ref(a)->type, lowering::nested_bit_ref(lc, path, target));
+                if (!r) {
+                    return r;
+                }
+            }
+            return {};
         }
 
         // 群の一員 (名前のある field) の値を指す式。
         Node<Expr> member_ref(const lowering::BitGroupMember& m) {
             if (!m.path.empty()) {
-                return lowering::nested_bit_ref(lc, m.path, lowering::field_ref(lc, m.path.front()));
+                return lowering::nested_bit_ref(lc, m.path, lowering::field_ref(lc, m.path.front().field));
             }
             auto ref = lowering::field_ref(lc, m.field);
             if (!m.element) {

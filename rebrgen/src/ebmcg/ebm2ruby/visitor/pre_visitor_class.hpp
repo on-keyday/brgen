@@ -23,6 +23,8 @@
 inline bool is_ruby_builtin_constant(std::string_view name) {
     static const std::unordered_set<std::string_view> builtins = {
         "ARGF", "ARGV", "ArgumentError", "Array", "BasicObject", "Binding", "Class",
+        // classes of the generated code
+        "BgnData", "BgnError", "BgnFailure", "BgnRange", "BgnShortInput", "BgnUnseekableReader", "BgnWholeReader",
         "ClosedQueueError", "Comparable", "Complex", "ConditionVariable", "Data", "Dir", "ENV",
         "EOFError", "Encoding", "EncodingError", "Enumerable", "Enumerator", "Errno", "Exception",
         "FalseClass", "Fiber", "FiberError", "File", "FileTest", "Float", "FloatDomainError",
@@ -56,7 +58,7 @@ DEFINE_VISITOR(pre_visitor) {
             const bool is_variable = kind == ebm::StatementKind::VARIABLE_DECL || kind == ebm::StatementKind::PARAMETER_DECL;
             if (is_variable && !ictx.config().global_variables.contains(get_id(ref))) {
                 // A method cannot assign a constant, and a parameter cannot be one
-                if (!name.empty() && std::isupper(static_cast<unsigned char>(name[0]))) {
+                if (!name.empty() && (std::isupper(static_cast<unsigned char>(name[0])) || static_cast<unsigned char>(name[0]) >= 0x80)) {
                     name.insert(0, "_");
                 }
                 return;
@@ -65,18 +67,13 @@ DEFINE_VISITOR(pre_visitor) {
             if (!is_variable && !is_class && kind != ebm::StatementKind::ENUM_MEMBER_DECL) {
                 return;
             }
-            if (!name.empty() && std::islower(static_cast<unsigned char>(name[0]))) {
-                name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
-            }
-            if (name.starts_with('_')) {
-                name.insert(0, "V");  // `_32 = 1` is a local variable, and `E::_32` a method
-            }
+            ruby_constant_name(name);
             if ((is_class || is_variable) && is_ruby_builtin_constant(name)) {
                 name += "_ebm";
             }
         });
     modify_keyword_identifier(
-        ctx.ebm, std::unordered_set<std::string_view>{
+        ctx, std::unordered_set<std::string_view>{
                      "BEGIN",
                      "END",
                      "alias",

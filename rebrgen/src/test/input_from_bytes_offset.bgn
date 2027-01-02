@@ -1,0 +1,70 @@
+# input.offset around a field read from the bytes of an earlier field (ADR 0070).
+# The bytes are an input of their own: inside them the position counts from their first byte, and
+# reading them does not move the position outside.
+input.endian = config.endian.big
+
+format PlainInner:
+    a :u16
+
+format PositionInner:
+    input.offset == 0
+    a :u16
+    input.offset == 2
+
+# the position after the field, outside: 1 + n + 1
+format OffsetAfterBytes:
+    n :u8
+    data :[n]u8
+    x :PlainInner(input = data)
+    b :u8
+    input.offset == 4
+
+# the position inside
+format OffsetInsideBytes:
+    head :u8
+    data :[2]u8
+    x :PositionInner(input = data)
+    tail :u8
+
+# both, one inside the other
+format OffsetNestedBytes:
+    head :u8
+    data :[4]u8
+    x :OffsetAfterBytes(input = data)
+    tail :u8
+    input.offset == 6
+
+# the field is in a branch, and the position is used after it
+format OffsetBranchBytes:
+    kind :u8
+    if kind == 1:
+        data :[2]u8
+        x :PositionInner(input = data)
+    after :u8
+    input.offset == u64(kind) * 2 + 2
+
+# padding inside the bytes counts from their first byte, and padding after them from the start of the input
+format AlignInner:
+    a :u8
+    pad :[..]u8(input.align = 32)
+
+format OffsetAlignBytes:
+    head :u8
+    data :[4]u8
+    x :AlignInner(input = data)
+    pad :[..]u8(input.align = 64)
+    tail :u8
+
+# more bytes than the first try of an encode that grows its output has room for (16): every try starts at 0
+format LongInner:
+    input.offset == 0
+    head :[20]u8
+    input.offset == 20
+    tail :u8
+
+format OffsetLongBytes:
+    n :u8
+    data :[n]u8
+    x :LongInner(input = data)
+    input.offset == 22
+    after :u8

@@ -95,6 +95,18 @@ DEFINE_VISITOR(Statement_APPEND) {
         return {};
     };
     CodeWriter w;
+    if (val.to_string().starts_with(base.to_string() + ".data[")) {
+        // an element of the vector itself: the memory that it is in is gone when the vector has grown
+        w.writeln("{");
+        {
+            auto scope = w.indent_scope();
+            w.writeln(typ_str.to_writer(), " ebm_append_value;");
+            w.writeln("MEMCPY(&ebm_append_value, &", val.to_writer(), ", sizeof(ebm_append_value));");
+            MAYBE_VOID(appended, write_append(w, "ebm_append_value"));
+        }
+        w.writeln("}");
+        return after_statements_of_value(ctx, Result(std::move(w)));
+    }
     if (ctx.is(ebm::ExpressionKind::IDENTIFIER, ctx.value) || ctx.is(ebm::ExpressionKind::MEMBER_ACCESS, ctx.value) ||
         ctx.is(ebm::ExpressionKind::INDEX_ACCESS, ctx.value)) {
         MAYBE_VOID(appended, write_append(w, val.to_string()));

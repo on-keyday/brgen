@@ -27,6 +27,10 @@ struct NimUnion {
     std::vector<ebm::TypeRef> members;
 };
 std::map<std::uint64_t, NimUnion> unions;
+// the Nim name of a type named after its place in the .bgn (Bgn<place>, ADR 0083), by the name of
+// the place, and their normalized forms: two places that are one name in Nim get a number
+std::map<std::string, std::string> place_names;
+std::unordered_set<std::string> place_names_used;
 // which procs change self (`self: var T`)
 std::shared_ptr<ebmcodegen::util::StateFlow> flow;
 

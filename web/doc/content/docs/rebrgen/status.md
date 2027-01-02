@@ -43,7 +43,7 @@ https://on-keyday.github.io/brgen/unictest-results/
 | `ebm2z3`       | Z3 SMT ソルバー                                                             |
 | `ebm2lua`      | Lua 5.3 以降 (LuaJIT と Lua 5.1 は対象外)。`[n]u8` は Lua の文字列         |
 | `ebm2php`      | PHP 8.1 以降。`[n]u8` は PHP の文字列。enum は backed enum                  |
-| `ebm2cpp`      | C++                                                                         |
+| `ebm2cpp`      | C++20 の header ([使い方]({{< relref "cpp_output" >}})) |
 | `ebm2csharp`   | C#                                                                          |
 | `ebm2java`     | Java                                                                        |
 | `ebm2scala`    | Scala                                                                       |
@@ -57,6 +57,7 @@ https://on-keyday.github.io/brgen/unictest-results/
 | `ebm2ocaml`    | OCaml 4.14 以降 (5.5.2 で確認。4.14 は使う標準 library の @since から)。標準 library だけ。値は mutable な record で、decode / encode は `result` を返す (中は例外 `Bgn.Failed`)。62 bit 以下の整数は int、それより広いものは int64。u8 の配列は bytes、ほかの配列は array、union は variant |
 | `ebm2nim`      | Nim 2.4.4 で確認。標準 library だけ。値は object で、decode / encode の失敗は例外 `BgnError`。field は幅どおりの型 (u24 は uint32)、式の中の整数は int64。固定長の配列は `array[N, T]`、ほかの配列は seq、union は腕を全部持つ object、自分を含む format は ref |
 | `ebm2d`        | D (LDC 1.43.0 で確認)。生成した code は全部 `@safe`。値は struct で、decode / encode の失敗は例外 `BgnException`。field は幅どおりの型 (u24 は uint)、式の中の整数は long。固定長の配列は `T[N]`、ほかの配列は slice、union は腕を全部持つ struct、自分を含む format は pointer。`=` は slice と pointer を共有するので、写す所は `bgnCopy` ([使い方]({{< relref "d_output" >}})) |
+| `ebm2odin`     | Odin (dev-2026-12 で確認)。1 つの file を 1 つの package に置く。値は struct で、decode / encode は `nil` と比べられる `Error` を最後に返す。可変の配列は `[dynamic]T`、分岐の field は `union`、自分を含む format は pointer。値は中の memory を全部持ち、`destroy_X` で消す。写す所は `clone_X` ([使い方]({{< relref "odin_output" >}})) |
 | `ebm2wuffs`    | Wuffs                                                                       |
 | `ebm2hike`     | Hike                                                                        |
 

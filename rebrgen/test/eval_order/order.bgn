@@ -1,0 +1,339 @@
+# The operands of an expression are evaluated from left to right, and the right side of && and ||
+# and a side of ?: only if it is needed. bump() changes the field c, which the expression reads, too.
+# Each f sets c to the value of the input at its start and at its end, so that encode gives the input.
+
+# a field before and after the call
+format Operands:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        r := c + bump() * 10 + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+format TwoCalls:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        r := bump() * 10 + bump()
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+format ShortCircuit:
+    c :u8
+    z :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        n := u8(0)
+        if z == 1 && bump() == 2:
+            n = n + 100
+        if z == 0 || bump() == 9:
+            n = n + 1
+        if z == 0 && bump() == 2:
+            n = n + 10
+        if z == 1 || (bump() == 3 && bump() == 4):
+            n = n + 20
+        r := n + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+format OneOfTwo:
+    c :u8
+    z :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        r := z == 0 ? c : bump()
+        s := z == 1 ? c : bump()
+        t := r + s * 10 + c * 100
+        c = 1
+        return t
+    a :u8
+    a == f()
+
+format Index:
+    c :u8
+    d :[4]u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        r := d[c] * 10 + d[bump()] + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+# the element of an element
+format IndexInIndex:
+    c :u8
+    d :[3][3]u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        r := d[c][bump()]
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+format Arguments:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn two(p :u8, q :u8) -> u8:
+        return p * 10 + q
+    fn f() -> u8:
+        c = 1
+        r := two(c, bump())
+        s := two(bump(), c)
+        c = 1
+        return r + s
+    a :u8
+    a == f()
+
+format Compared:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        n := u8(0)
+        if c < bump():
+            n = n + 1
+        if bump() == c:
+            n = n + 2
+        c = 1
+        return n
+    a :u8
+    a == f()
+
+# the condition of a loop is evaluated before each turn
+format Repeated:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        n := u8(0)
+        for bump() < 5:
+            n = n + 1
+        r := n * 10 + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+# the second condition is evaluated only if the first one does not hold
+format Elif:
+    c :u8
+    z :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        n := u8(0)
+        if z == 0:
+            n = 3
+        elif bump() == 2:
+            n = 100
+        if z == 1:
+            n = 50
+        elif bump() == 2:
+            n = n + 4
+        else:
+            n = 60
+        r := n + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+# the value is evaluated once, and not for each branch
+format Matched:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        n := u8(0)
+        match bump():
+            1 => n = 10
+            2 => n = 20
+            .. => n = 30
+        r := n + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+# the same in a branch, and the call is a part of the value
+format MatchedInBranch:
+    c :u8
+    z :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        n := u8(0)
+        if z == 1:
+            n = 100
+        else:
+            match bump() * 2 + c:
+                3 => n = 10
+                5 => n = 20
+                6 => n = 30
+                .. => n = 40
+        r := n + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+format Counter:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn reset(v :u8) -> u8:
+        c = v
+        return v
+    fn with(p :u8) -> u8:
+        return c * 10 + p
+
+# a function of another format changes that one
+format OtherFormat:
+    x :Counter
+    fn f() -> u8:
+        s := x.reset(1)
+        r := x.c + x.bump() * 10 + x.c * s
+        s = x.reset(1)
+        return r
+    a :u8
+    a == f()
+
+# the object of a call is chosen before the argument is evaluated
+format ObjectOfCall:
+    c :u8
+    xs :[3]Counter
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        r := xs[c].with(bump())
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+# an assignment: the index of the target, and then the value. The index of += is evaluated once
+format Store:
+    c :u8
+    d :[4]u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        d[c] = bump() * 10
+        d[bump()] = c
+        d[bump() - 4] += 5
+        r := d[0] + d[1] * 2 + d[2] * 3 + d[3] * 4 + c
+        c = 1
+        d[0] = 1
+        d[1] = 1
+        d[3] = 1
+        return r
+    a :u8
+    a == f()
+
+# the calls are in a side of ?: and in the right side of &&, and a value is to the left of them
+format OneSide:
+    c :u8
+    z :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 1
+        r := c + (z == 0 ? bump() : 50) * 10 + c
+        s := c + (z == 1 ? bump() : 5) * 10 + c
+        b := c == 2 && bump() == 3 && c == 3
+        n := b ? r + s : 200
+        c = 1
+        return n
+    a :u8
+    a == f()
+
+# the target is the field that the call changes
+format StoreResult:
+    c :u8
+    fn bump() -> u8:
+        c = c + 1
+        return c * 10
+    fn f() -> u8:
+        c = 1
+        c = bump()
+        r := c
+        c += bump()
+        r = r + c
+        c = 1
+        return r
+    a :u8
+    a == f()
+
+# a method of an element, and the index is a call
+format CallOnElement:
+    c :u8
+    xs :[3]Counter
+    fn bump() -> u8:
+        c = c + 1
+        return c
+    fn f() -> u8:
+        c = 0
+        r := xs[bump()].bump() * 10 + xs[c].c
+        s := xs[c].reset(5)
+        c = 1
+        return r + s
+    a :u8
+    a == f()
+
+# Not for C: a function of C cannot return an array (run.py cuts the file here)
+format StoreArray:
+    d :[2]u8
+    fn swap() -> [2]u8:
+        r := d
+        d[0] = 9
+        return r
+    fn f() -> u8:
+        d = swap()
+        return d[0] * 10 + d[1]
+    a :u8
+    a == f()

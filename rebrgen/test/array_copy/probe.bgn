@@ -251,6 +251,26 @@ format ParameterStore:
     a :u8
     a == f()
 
+# a format is a parameter, and the function changes it
+format ParameterFormat:
+    x :Item
+    t :Tree
+    fn g(p :Item) -> u8:
+        p.w[0] = 9
+        p.v = 7
+        return p.w[0] + p.v
+    fn h(p :Tree) -> u8:
+        p.children[0].v = 9
+        return p.children[0].v
+    fn read(p :Item, q :Tree) -> u8:
+        r := p
+        return r.w[0] + q.children[0].v
+    fn f() -> u8:
+        v := g(x) + h(t)
+        return x.w[0] + x.v + t.children[0].v + v + read(x, t)
+    a :u8
+    a == f()
+
 # one of two arrays
 format Conditional:
     n :u8
@@ -531,3 +551,70 @@ format FormatLocal:
     x[0] = 9
     b :u8
     x[0] == 9
+
+# an element of the array is appended to it: the array may get another place while it grows
+format Wide:
+    v :u8
+    w :[20]u8
+
+format AppendOwn:
+    n :u8
+    xs :[n]Wide
+    fn f() -> u8:
+        r := xs
+        for i in 40:
+            r[r.length] = r[0]
+        s := u8(0)
+        for i in 40:
+            s += r[i].w[19]
+        return s
+    a :u8
+    a == f()
+
+# fixed arrays swapped through a local
+format SwapFixed:
+    d :[2]u8
+    e :[2]u8
+    fn f() -> u8:
+        t := d
+        d = e
+        e = t
+        v := e[0]
+        t = d
+        d = e
+        e = t
+        return v
+    a :u8
+    a == f()
+
+# formats swapped through a local
+format SwapFormat:
+    d :Item
+    e :Item
+    fn f() -> u8:
+        t := d
+        d = e
+        e = t
+        v := e.w[1]
+        t = d
+        d = e
+        e = t
+        return v
+    a :u8
+    a == f()
+
+# the field that an argument came from is assigned while the function runs
+format ArgumentSource:
+    n :u8
+    d :[n]u8
+    e :[n]u8
+    fn g(p :[]u8) -> u8:
+        t := d
+        d = e
+        v := p[0]
+        d = t
+        return v
+    fn f() -> u8:
+        return g(d)
+    a :u8
+    a == f()

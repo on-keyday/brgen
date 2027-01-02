@@ -402,6 +402,13 @@ static ebmgen::expected<CODEGEN_NAMESPACE::Result> compute_with_offset(CODEGEN_N
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     ctx.config().array_type_has_length = true;
+    // the struct of a case of a union is not a part of the API (it was tmp<id>): its name made from
+    // the format and the place starts with a lower case letter
+    ctx.module().enable_location_names([](std::string_view, std::string_view name) {
+        std::string out(name);
+        out[0] = std::tolower(static_cast<unsigned char>(out[0]));
+        return out;
+    });
     // ENCODE_INT_RANGE: how Go holds the value checked (the smallest of uint8 .. uint64 / int8 .. int64; a field of a bit group through its checked setter)
     ctx.config().int_range_storage = [](Context_Statement_LENGTH_CHECK& lctx) -> expected<ebmcodegen::util::IntRangeStorage> {
         using namespace CODEGEN_NAMESPACE;
@@ -1358,7 +1365,7 @@ DEFINE_VISITOR(entry_before) {
         ctx.config().use_whole_input = true;
         CodeWriter w;
         if (!strategy.is_reader_writer()) {
-            w.writeln(runtime_state.to_writer(), ".WholeInput = brgenWholeBytes(", io, "[", offset_ref(io), ":])");
+            w.writeln(runtime_state.to_writer(), ".WholeInput = ", go_helper(ctx, "WholeBytes"), "(", io, "[", offset_ref(io), ":])");
             return w;
         }
         ctx.config().imports.insert("io");
@@ -1368,14 +1375,14 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("if _, err := ", io, ".ReadAt(", io, "Rest, ", io, ".Size()-int64(", io, ".Len())); err != nil && err != io.EOF {");
             w.indent_writeln("return err");
             w.writeln("}");
-            w.writeln(runtime_state.to_writer(), ".WholeInput = brgenWholeBytes(", io, "Rest)");
+            w.writeln(runtime_state.to_writer(), ".WholeInput = ", go_helper(ctx, "WholeBytes"), "(", io, "Rest)");
             return w;
         }
         ctx.config().use_whole_reader = true;
         w.writeln("// Some data is found by its offset, which can be before or after the current position.");
         w.writeln("// So every byte that is read is kept, and reading goes ahead to that data: afterwards");
         w.writeln("// a reader that is not an io.Seeker can be further than the end of the last field.");
-        w.writeln("whole := &brgenWholeReader{source: ", io, "}");
+        w.writeln("whole := &", go_helper(ctx, "WholeReader"), "{source: ", io, "}");
         w.writeln("defer whole.giveBack()");
         w.writeln(io, " = whole");
         w.writeln(runtime_state.to_writer(), ".WholeInput = whole.at");
@@ -1384,12 +1391,13 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().runtime_offset_add_suffix = ")";
     // `a = b` of Go copies an array and a struct, but not the elements of a slice
     ctx.config().value_sharing = ebmcodegen::util::ValueSharing{.bytes = true, .vector = true, .recursive_format = true, .union_field = true};
-    ctx.config().value_copy_wrapper = [](ebmcodegen::util::ValueForm form, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+    // the name of the copy helper of this file (brgenCopyOf<first format>)
+    ctx.config().value_copy_wrapper = [copy_helper = go_helper(ctx, "Copy")](ebmcodegen::util::ValueForm form, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (form != ebmcodegen::util::ValueForm::nested) {
             return CODE("append(", ebmcodegen::util::receiver_of(value), "[:0:0], ", value, "...)");
         }
-        return CODE("brgenCopy(", value, ")");
+        return CODE(copy_helper, "(", value, ")");
     };
     ctx.config().expression_memoization_config.enable = true;
     ctx.config().expression_memoization_config.target_kinds = {
@@ -1521,7 +1529,7 @@ DEFINE_VISITOR(entry_before) {
                 auto cast_str = target_type_str.to_string();
                 if (cast_str != "uint" + size_str) {
                     if (byte_size == 2 && ctx.is(ebm::TypeKind::FLOAT, target_type)) {
-                        to = CODE("brgenF16ToFloat32(", to, ")");
+                        to = CODE(go_helper(ctx, "F16ToFloat32"), "(", to, ")");
                     }
                     else if (cast_str.starts_with("float") && cast_str.substr(5) == size_str) {
                         // for float, we need to convert from uint to float

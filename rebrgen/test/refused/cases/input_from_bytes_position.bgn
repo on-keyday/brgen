@@ -1,0 +1,5 @@
+# input.offset in the type of a field with an input of its own (ADR 0070): the position outside or in data
+format A:
+    h :u8
+    data :[1]u8
+    x :[input.offset]u8(input = data)

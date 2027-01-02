@@ -91,7 +91,8 @@ DEFINE_VISITOR(Expression_MEMBER_ACCESS_before) {
         if (ctx.config().no_heap_mode.back()) {
             MAYBE(base, ctx.visit(ctx.base));
             MAYBE(id, ctx.get_field<"body.id">(*type_ref));
-            auto x = std::format("tmp{}", get_id(id));
+            // the holder field is named after the arm's struct (Statement_FIELD_DECL)
+            auto x = ctx.identifier(id);
             return CODE(base.to_writer(), ".", x, ".", member.to_writer());
         }
         MAYBE(arm, arm_pointer(ctx, ctx.base, *type_ref));

@@ -150,6 +150,12 @@ std::function<expected<Result>(Context_Statement_FUNCTION_DECL& ctx)> function_b
 std::function<expected<Result>(Context_Statement_FUNCTION_DECL& ctx, Result body)> function_body_wrapper;
 // For a language that gives the offset of an error inside of `input = data`; cleared for each function by it.
 ebmcodegen::util::RangeSourcePlaces range_source_places;
+// For a language whose errors say where the input was: the function that is generated, and the name of
+// the innermost input at this place (empty: not in a decode)
+ebm::FunctionKind error_function = ebm::FunctionKind::NORMAL;
+std::string error_input;
+// the names of the .bgn that the language does not take and the generator has changed (modify_keyword_identifier)
+std::unordered_map<std::uint64_t, std::string> names_of_source;
 std::string encoder_return_type = "EncoderReturn";
 std::string decoder_return_type = "DecoderReturn";
 std::string encoder_input_type = "EncoderInput";
@@ -398,6 +404,24 @@ std::function<expected<Result>(Context_Statement_LENGTH_CHECK& ctx, ebmcodegen::
 // ENCODE_INT_RANGE: the answer of util::no_encode_range_check, read once.
 std::optional<bool> no_encode_range_check;
 // std::function<expected<Result>(Context_Statement_UPDATE_OFFSET& ctx)> update_offset_custom;
+
+// --trace: how the language writes the calls around the read of a field or of an element of an array.
+// The shared Statement_READ_DATA decides which reads these are. The generator writes the calls at the
+// start and at the end of a decode itself, and gives the reader of a subrange its place in the input.
+// Without this the generator refuses --trace.
+struct TraceSpelling {
+    // io: the reader
+    // name: of the field ("" if it has none), nothing for an element: the helper of the language counts them
+    // type: ebmcodegen::util::trace_type_name
+    std::function<expected<Result>(Context_Statement_READ_DATA& ctx, std::string io, std::optional<std::string> name, std::string type)> begin;
+    // value: what was read. bits: the size if it is fixed and nothing was traced inside.
+    std::function<expected<Result>(Context_Statement_READ_DATA& ctx, std::string io, Result value, std::optional<std::uint64_t> bits)> end;
+};
+std::optional<TraceSpelling> trace_spelling;
+// The type of the elements of the array that is being read, until a read of one is found
+std::optional<ebm::TypeRef> trace_element_type;
+// The field that is being read
+ebm::WeakStatementRef trace_open_field;
 
 template <class Kind>
 struct MemoizationConfig {

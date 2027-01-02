@@ -9,14 +9,14 @@ ninja -C built/native/Debug install             # the generators in tool/ are us
 python test/cross_language/run.py               # all formats of test/inputs.json, 1 to 2 minutes
 python test/cross_language/run.py -f websocket  # regular expression for <file.bgn>:<format>
 python test/cross_language/run.py -l go,cpp -j 2
-python test/cross_language/run.py -l go,java,ruby,lua,php,csharp,c,swift,kotlin,dart,elixir,ada  # languages that are not run by default
+python test/cross_language/run.py -l go,java,ruby,lua,php,csharp,c,swift,kotlin,dart,elixir,ada,nim,odin,d  # languages that are not run by default
 python test/cross_language/run.py -l go,python,ts,nast-go,nast-ts --nast-dir <directory>  # with nast2go and nast2ts, 3 to 4 minutes
 python test/cross_language/run.py --source a.bgn:Format --input 01ff --input 80
 ```
 
 Without `-l`, runs go, python, ts and cpp. Needs clang++, go and node (22.18 or later, which
 runs `.ts` files); `-l java` also needs javac and java, `-l ruby` ruby, `-l lua` Lua 5.3 or later (`lua5.4` or `lua` on PATH, or the path in `LUA`), `-l php` PHP 8.1 or later (`php` on PATH, or the path in `PHP`), `-l csharp` the .NET 8
-SDK, `-l c` clang, `-l swift` swiftc (on PATH, or the path in `SWIFTC`), `-l kotlin` kotlinc (on PATH, or the path in `KOTLINC`) and java, `-l dart` the Dart SDK (`dart` on PATH, or the path in `DART`), `-l elixir` Elixir 1.20 (`elixir` and `elixirc` on PATH), `-l ada` gnatmake and gnatchop (GNAT with Ada 2022). The exit code is 1 when there is a new difference or a problem (no code, or code that does
+SDK, `-l c` clang, `-l swift` swiftc (on PATH, or the path in `SWIFTC`), `-l kotlin` kotlinc (on PATH, or the path in `KOTLINC`) and java, `-l dart` the Dart SDK (`dart` on PATH, or the path in `DART`), `-l elixir` Elixir 1.20 (`elixir` and `elixirc` on PATH), `-l nim` Nim 2 (`nim` on PATH, or the path in `NIM`), `-l odin` Odin (`odin` on PATH, or the path in `ODIN`), `-l d` LDC (`ldc2` on PATH, or the path in `LDC2`), `-l ada` gnatmake and gnatchop (GNAT with Ada 2022). The exit code is 1 when there is a new difference or a problem (no code, or code that does
 not compile or load).
 
 `nast-go` and `nast-ts` are nast2go and nast2ts of `src/core/nast`, which read the `.bgn` and not
@@ -63,14 +63,14 @@ A run of all formats with all languages (every name of `-l`, no `-f` and no `--s
 when an item of `known.json` applied to no input: the difference is gone, so remove the item.
 Differences whose rule is not decided yet: the width of integers.
 
-For C, memory that `<format>_free` did not release, also after a decode that failed, is a problem.
+For C and Odin, memory that `<format>_free` / `destroy_<format>` did not release, also after a decode that failed, is a problem.
 
 ## An object that is decoded into again
 
 `--reuse` runs each language a second time with one object for all inputs of a format, and compares
 that with the first run of the same language: what an earlier input left in the object, also one
 that failed, must not be seen after the next decode. The languages are not compared with each
-other. The decoder of TypeScript returns a new object, so there is nothing to see for it.
+other. The decoders of TypeScript, Odin and D return a new object, so there is nothing to see for them.
 
 ```bash
 python test/cross_language/run.py --reuse -l go,python,cpp,java,ruby,csharp,c

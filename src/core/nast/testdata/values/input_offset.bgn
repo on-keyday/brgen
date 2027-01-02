@@ -50,3 +50,51 @@ format InBits:
     off ::= input.offset
     b :u4
     off == 0
+
+# The bytes of data are an input of their own: in them the position counts from their first byte,
+# and reading them does not move the position outside.
+format Two:
+    at ::= input.offset
+    a :u8
+    input.offset == at + 1
+    pad :[..]u8(input.align = 16)
+    copy :[at]u8
+
+format OfBytes:
+    head :u8
+    n :u8
+    data :[n]u8
+    x :[2]Two(input = data)
+    input.offset == n + 2
+    pad :[..]u8(input.align = 32)
+    tail :Simple2
+
+format Simple2:
+    end :u8
+    end == input.offset
+
+# one in the other, in a subrange
+format Deep:
+    len :u8
+    w :OfBytes2(input = input.subrange(len))
+    end :u8
+    end == input.offset
+
+format OfBytes2:
+    input.offset == 1
+    data :[6]u8
+    x :Inner2(input = data)
+    input.offset == 7
+
+format Inner2:
+    input.offset == 0
+    a :u8
+    data :[5]u8
+    x :Inner3(input = data)
+    input.offset == 6
+
+format Inner3:
+    input.offset == 0
+    a :[4]u8
+    b :u8
+    b == input.offset

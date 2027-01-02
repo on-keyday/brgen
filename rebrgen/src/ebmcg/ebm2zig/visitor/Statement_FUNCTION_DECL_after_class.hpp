@@ -43,6 +43,7 @@
 DEFINE_VISITOR(Statement_FUNCTION_DECL_after) {
     using namespace CODEGEN_NAMESPACE;
     ctx.config().in_function = false;
+    ctx.config().function_can_fail = false;
     return pass;
 }
 

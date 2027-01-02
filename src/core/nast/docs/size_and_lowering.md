@@ -577,6 +577,11 @@ nast2go と nast2ts で共通)。鍵の id は file 全体の通し番号で、�
 - 綴る所は `names.of(鍵)` を引く。木に入れる参照は鍵のまま (綴りは関数ごとに違う)
 - 利用者の局所変数と定数の名前は `local_name` で、予約語などと重なれば `_` を付ける。
   利用者の名前どうしの重なり (`len` は `len_` になるので、`len_` もある場合) はまだ見ていない
+- import した file の物は、import する側と同じ 1 つの名前空間に出る。別の file の物と綴りが
+  同じになる物だけ、file の名前を頭に付ける (`lib.bgn` の Part は lib_Part。それも使われていれば
+  番号を足す。ebmgen と同じ)。根の file が元の名前を持つ。format / enum / state は
+  `separate_module_types`、fn と定数は `separate_module_names`。1 つの file の中で重なる物は
+  断るまま (ctest の values の `import_types` / `import_names` / `inline_format`)
 - 試験: ctest `nast2go_local_names` / `nast2ts_local_names` (わざと重ねた入力の値と、関係の無い
   format を足しても既存の宣言の code が変わらないこと)
 
@@ -1325,6 +1330,12 @@ input.bit_order の順で bit を field に渡す。2 つの順は別々なの�
 
 ### 定数個の bit の配列 (R6、2026-12-25)
 
+**2027-01-02 に広げた**: 群の中なら、要素は何 bit の整数や enum でも、定数個の配列でも、中が field だけの
+format でもよい (`lead :u4 / a :[2]u16`、`[2][2]u6`、`[2]In`、format の中の `[2]u4`)。一番内側の要素ごとに 1 つの
+材料になり、上限の 64 はその数で数える。書き先は `BitStep` (field と、その後の要素の番号) の列で持つ。byte 境界から
+始まる配列は、一番内側の要素の幅が 8 bit の倍数でない時だけ群になる。個数が実行時に決まる `[n]u4` は断るまま。
+以下は最初の形の説明。
+
 `[N]uK` (N は定数、K < 8、要素は整数か enum) は、N 個の field が並んでいるのと同じに
 組む。`BitGroup` の fields と targets では 1 つのままで、読み書きの材料 (`BitGroupMember` /
 `RoutedBitField`) が要素ごとに 1 つになり、書き先が `arr[i]` になる。平らな群、64 ビットを
@@ -1558,6 +1569,17 @@ number で持つ 33〜64 ビットの `+ - *` を number のまま計算し、`s
 すると読み書きの度に BigInt が出る。number の演算の結果が正確な範囲にあれば 64 ビットの
 演算と同じ値で、外れたら正しい値が number で表せないか桁あふれで回ったかのどちらかなので throw する。
 ビット演算とシフトは ebm2ts と同じく bigint で計算して最後に戻す。
+
+計算する幅 (2027-01-02)。u4 や u24 の途中の値は型の幅で切らず、nast2go が使う Go の整数と同じ
+8 / 16 / 32 / 64 ビットで計算する。前は `u8(x * 4)` を 4 ビットで切っていて、x が 5 なら 4 になり
+(nast2go と ebm2ts は 20)、example/tcp_segment.bgn の TCP が読めなかった。変数、引数、戻り値も
+計算した値をそのまま持つ。`!x` と `-x` は nast2go と同じく型の幅で回す。入れ物の幅も超えた
+ときは nast2go と同じくそこで回る (ebm2ts は回さない。全体の決まりは未定)。
+検査は `test/compute_width_test.py`。
+
+number の既定では、2^53 を超える整数は `RangeError` になる。unictest の set `typescript` では
+34 入力 (18 source) がこれで失敗し、`typescript-bigint` では全て通る。ebm2ts の `typescript` と
+`javascript` も同じ 34 入力が `UNSUPPORTED` で失敗する。分かっている失敗として赤のまま残す。
 
 括弧は `backend/precedence.hpp` に JS の表 (`JsPrec`) を渡して決める。Go と違い .bgn の
 木から下へ Need を渡すのではなく、綴った値 (`Val`) が一番外側の演算子を持ち、置く側が

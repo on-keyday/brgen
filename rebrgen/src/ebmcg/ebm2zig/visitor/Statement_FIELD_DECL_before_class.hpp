@@ -44,7 +44,7 @@ DEFINE_VISITOR(Statement_FIELD_DECL_before) {
         for (auto& member : struct_members) {
             ctx.config().decl_toplevel.push_back(member.second.to_writer());
         }
-        auto variant_name = ctx.config().variant_prefix + std::format("{}", get_id(ctx.field_decl.field_type));
+        auto variant_name = ctx.module().variant_name(ctx.field_decl.field_type, ctx.config().variant_prefix);
 
         // Generate the variant as a tagged union. `none` is the state before any
         // alternative is set (the field's default), so a getter can tell an
@@ -57,7 +57,7 @@ DEFINE_VISITOR(Statement_FIELD_DECL_before) {
             w.writeln("none: void,");
             for (auto& member : struct_members) {
                 auto type_name = ctx.identifier(member.first);
-                auto field_name = std::format("tmp{}",get_id(member.first));
+                auto field_name = type_name;  // the field of a case is named after its struct (ADR 0083)
                 w.writeln(field_name, ": ", type_name, ",");
             }
         }

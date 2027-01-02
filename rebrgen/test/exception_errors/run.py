@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Checks the kind, the offset, the missing bytes and the text of the errors of the languages that throw
-one exception for all of them (ADR 0074): Java, Kotlin, Scala and C#. They say the same for the same input.
+exceptions (ADR 0074): Java, Kotlin, Scala, C#, Python and Ruby. They say the same for the same input.
 
 The formats are those of elixir_errors, and some with fields that are read from the bytes of another
 field.
 
 Usage (from rebrgen/, after the tools are built into tool/; the compilers are in PATH):
 
-    python test/exception_errors/run.py [-l java,kotlin,scala,csharp] [--keep]
+    python test/exception_errors/run.py [-l java,kotlin,scala,csharp,python,ruby] [--keep]
 """
 
 import argparse
@@ -190,18 +190,133 @@ def csharp(work: pl.Path, generate) -> list:
     return ["dotnet", "bin/Debug/net8.0/errors.dll"]
 
 
-LANGUAGES = {"java": java, "kotlin": kotlin, "scala": scala, "csharp": csharp}
+def python(work: pl.Path, generate) -> list:
+    for name in SOURCES:
+        generate("ebm2python", name, work / f"{name}.py")
+    (work / "main.py").write_text("""import io, json, pickle, sys
+import """ + ", ".join(SOURCES) + """
+def show(f):
+    r = "OK -1 0 "
+    try:
+        f()
+    except Exception as e:
+        assert isinstance(e, sys.modules[type(e).__module__].BgnError), repr(e)
+        assert isinstance(e, EOFError) == (e.kind == "SHORT_INPUT") and str(e).startswith(e.path + ": "), repr(e)
+        again = pickle.loads(pickle.dumps(e))
+        assert (str(again), vars(again)) == (str(e), vars(e))
+        r = f"{e.kind} {-1 if e.offset is None else e.offset} {e.needed} {e}"
+    print("CASE " + r)
+def encode(x, values):
+    for field, value in values.items():
+        setattr(x, field, value if isinstance(value, int) else bytes(value[0]))
+    x.encode(io.BytesIO())
+class Pipe(io.RawIOBase):
+    def __init__(self, data):
+        self.data = io.BytesIO(data)
+    def readable(self):
+        return True
+    def readinto(self, b):
+        return self.data.readinto(b)
+decodes, encodes = json.load(open("cases.json", encoding="utf-8"))
+find = lambda name: getattr(sys.modules[name.split(".")[0]], name.split(".")[1])
+for name, data in decodes:
+    show(lambda: find(name)().decode(io.BytesIO(bytes.fromhex(data))))
+for name, values in encodes:
+    show(lambda: encode(find(name)(), values))
+# the offset is the position in the stream, not from where the decode starts
+def later():
+    stream = io.BytesIO(bytes.fromhex("ffff0561"))
+    stream.read(2)
+    Dns.PureLabel().decode(stream)
+show(later)
+# a stream that cannot seek has no position
+show(lambda: Dns.PureLabel().decode(io.BufferedReader(Pipe(bytes.fromhex("0561")))))
+show(lambda: Probe.Ranges().decode(io.BufferedReader(Pipe(bytes.fromhex("050109090102000000000300")))))
+""", encoding="utf-8")
+    (work / "cases.json").write_text(json.dumps([DECODE_INPUTS, [(format, values) for format, values, *_ in ENCODE]]), encoding="utf-8")
+    return [sys.executable, "-X", "utf8", "main.py"]
+
+
+def ruby(work: pl.Path, generate) -> list:
+    for name in SOURCES:
+        generate("ebm2ruby", name, work / f"{name}.rb")
+    (work / "main.rb").write_text("""require "json"
+require "stringio"
+""" + "".join(f'require_relative "{name}"\n' for name in SOURCES) + """
+def show
+  r = "OK -1 0 "
+  begin
+    yield
+  rescue BgnError => e
+    short = e.kind == "SHORT_INPUT"
+    raise "another class: #{e.class}" unless e.is_a?(short ? EOFError : RuntimeError) && e.is_a?(EOFError) == short && e.message.start_with?(e.path + ": ")
+    r = "#{e.kind} #{e.offset || -1} #{e.needed} #{e.message}"
+  end
+  puts "CASE " + r
+end
+def encode(x, values)
+  values.each { |field, value| x.public_send(field + "=", value.is_a?(Integer) ? value : [0] * value[0]) }
+  x.encode(StringIO.new)
+end
+# the name of a class: Range is one of Ruby, and サンタ does not start with an uppercase letter
+def find(name)
+  format = name.split(".")[1]
+  Object.const_get({"Range" => "Range_ebm", "サンタ" => "Vサンタ"}.fetch(format, format))
+end
+def pipe(hex)
+  reader, writer = IO.pipe(binmode: true)
+  writer.write([hex].pack("H*"))
+  writer.close
+  reader
+end
+decodes, encodes = JSON.parse(File.read("cases.json", encoding: "utf-8"))
+decodes.each { |name, data| show { find(name).new.decode(StringIO.new([data].pack("H*"))) } }
+encodes.each { |name, values| show { encode(find(name).new, values) } }
+# the offset is the position in the stream, not from where the decode starts
+show do
+  stream = StringIO.new(["ffff0561"].pack("H*"))
+  stream.read(2)
+  PureLabel.new.decode(stream)
+end
+# a stream that cannot seek has no position
+show { PureLabel.new.decode(pipe("0561")) }
+show { Ranges.new.decode(pipe("050109090102000000000300")) }
+""", encoding="utf-8")
+    (work / "cases.json").write_text(json.dumps([DECODE_INPUTS, [(format, values) for format, values, *_ in ENCODE]]), encoding="utf-8")
+    return ["ruby", "-Ku", "-Eutf-8", "main.rb"]
+
+
+LANGUAGES = {"java": java, "kotlin": kotlin, "scala": scala, "csharp": csharp, "python": python, "ruby": ruby}
 DECODE_INPUTS = [(format, data.replace(" ", "")) for format, data, *_ in DECODE]
 # what a language says besides the cases above
-MORE = {"kotlin": [("Dns.PureLabel at 2", "SHORT_INPUT 3 4 PureLabel.data: input ends: 5 bytes needed, 1 left (at offset 3)")]}
+STREAM = [
+    ("Dns.PureLabel at 2", "SHORT_INPUT 3 4 PureLabel.data: input ends: 5 bytes needed, 1 left (at offset 3)"),
+    ("Dns.PureLabel of a pipe", "SHORT_INPUT -1 4 PureLabel.data: input ends: 5 bytes needed, 1 left"),
+    ("Probe.Ranges of a pipe", "INVALID -1 0 Inner.x: input ends: 2 bytes needed, 1 left"),
+]
+MORE = {"kotlin": STREAM[:1], "python": STREAM, "ruby": STREAM}
+# Python and Ruby read from the stream that they were given, which does not say where the last read started: the
+# offset of a check is where the stream is then. The bytes of the last read before each check
+LAST_READ = {
+    "PureLabel.length: check failed: length <= 63": 1,
+    "DNSLabel.decode: unexpected label": 1,
+    "Frame.FIN: check failed: FIN == 1": 1,
+    "Magic: Assertion failed": 2,
+    "Magic.n: check failed: n <= LIMIT": 1,
+    "サンタ.decode: check failed: 合計() != 9": 1,
+    "Leaf.b: check failed: b != 0x900": 2,
+}
 
 
 def run(language: str, ebms: pl.Path, work: pl.Path) -> int:
     def generate(tool: str, name: str, output: pl.Path, *flags: str) -> None:
         output.write_bytes(sp.run([WORK_DIR / "tool" / tool, "-i", ebms / f"{name}.ebm", *flags], check=True, capture_output=True).stdout)
 
+    decode = DECODE
+    if language in ("python", "ruby"):
+        decode = [(format, data, kind, offset + LAST_READ.get(message, 0), needed, message) for format, data, kind, offset, needed, message in DECODE]
     cases = [(f"{format} {data}", f"{kind} {offset} {needed} " + (message + (f" (at offset {offset})" if offset >= 0 else "") if message else ""))
-             for format, data, kind, offset, needed, message in DECODE]
+             for format, data, kind, offset, needed, message in decode]
     cases += [(f"{format} {json.dumps(values)}", f"{kind} -1 0 {message}") for format, values, kind, message in ENCODE]
     cases += MORE.get(language, [])
     work.mkdir()

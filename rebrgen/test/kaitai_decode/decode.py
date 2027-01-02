@@ -19,11 +19,19 @@ def norm(name):
     return re.sub("[^a-z0-9]", "", name.lower())
 
 
+# the names that ebm2python gives to the fields that the .bgn does not name (its test info)
+UNNAMED = set()
+
+
+def is_unnamed(name):
+    return name in UNNAMED or re.fullmatch(r"field\d+", name) is not None
+
+
 def ebm_names(obj):
-    """The names of the fields of a value of ebm2python. field<N> holds an arm or a field without a name."""
+    """The names of the fields of a value of ebm2python. An unnamed one holds an arm or a field without a name."""
     out = set()
     for name, value in vars(obj).items():
-        if re.fullmatch(r"field\d+", name):
+        if is_unnamed(name):
             if hasattr(value, "__dict__"):
                 out |= ebm_names(value)
         elif not name.startswith("_"):
@@ -38,7 +46,7 @@ def ebm_get(obj, name):
     # A name of an arm is a property, or a method that takes the state. Only the arm that was read is set.
     found = ABSENT
     for field, value in vars(obj).items():
-        if re.fullmatch(r"field\d+", field) and hasattr(value, "__dict__"):
+        if is_unnamed(field) and hasattr(value, "__dict__"):
             inner = ebm_get(value, name)
             found = inner if inner is not ABSENT else found
     if found is ABSENT and any(hasattr(obj, n) for n in (name, name + "_ebm")):
@@ -123,6 +131,7 @@ def plain(value, types):
 def main():
     with open(sys.argv[1]) as f:
         job = json.load(f)
+    UNNAMED.update(job.get("unnamed", []))
     sys.path[:0] = [job["ksy_dir"], job["ebm_dir"]]
     sys.setrecursionlimit(5000)
     ebm = importlib.import_module(job["ebm_module"])

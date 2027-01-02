@@ -19,6 +19,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "copy.hpp"
 #include "layout.hpp"
 DEFINE_VISITOR(Statement_APPEND) {
     using namespace CODEGEN_NAMESPACE;
@@ -28,6 +29,7 @@ DEFINE_VISITOR(Statement_APPEND) {
     MAYBE(target, ctx.visit(ctx.target));
     ctx.config().is_lvalue = false;  // restore lvalue context for value
     MAYBE(value, ctx.visit(ctx.value));
+    MAYBE_VOID(owned, own_value(ctx, ctx.item_id, ctx.value));
     ctx.config().is_lvalue = current_lvalue;  // restore original lvalue context
     MAYBE(element_type, ctx.get_field<"type.element_type">(ctx.target));
     InitialContext ictx{.visitor = ctx.visitor};

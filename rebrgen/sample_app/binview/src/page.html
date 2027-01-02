@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>binview</title>
+<style>
+:root { color-scheme: light dark; --line: #8884; --mark: #ffd54a; --mark-text: #000; --bad: #c62828; }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; font: 14px system-ui, sans-serif; }
+header { padding: 8px 12px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+header h1 { font-size: 16px; margin: 0; }
+#problems { color: var(--bad); padding: 0 12px; max-height: 20vh; overflow: auto; }
+#problems button { color: inherit; background: none; border: 0; font: inherit; text-align: left; cursor: pointer; padding: 2px 0; }
+main { flex: 1; display: flex; min-height: 0; }
+#tree { flex: 1; overflow: auto; padding: 6px; border-right: 1px solid var(--line); font: 13px ui-monospace, monospace; }
+#tree ul { list-style: none; margin: 0; padding-left: 16px; }
+.row { white-space: pre; cursor: pointer; padding: 1px 4px; border-radius: 3px; }
+.row:hover { background: #8882; }
+.row.selected { background: var(--mark); color: var(--mark-text); }
+.type { opacity: .65; }
+.error { color: var(--bad); }
+.toggle { display: inline-block; width: 1.4em; }
+#hex { width: 640px; max-width: 60vw; overflow: auto; position: relative; font: 13px/18px ui-monospace, monospace; outline-offset: -2px; }
+#rows { position: absolute; left: 0; top: 0; white-space: pre; padding: 0 8px; }
+#rows b { font-weight: normal; cursor: pointer; }
+#rows b.on { background: var(--mark); color: var(--mark-text); }
+#rows .offset { opacity: .6; }
+body.drag { outline: 3px dashed var(--mark); outline-offset: -6px; }
+</style>
+</head>
+<body>
+<header>
+<h1>binview</h1>
+<input type="file" id="file" aria-label="File to open">
+<span id="status">Open a file, or drop it here.</span>
+</header>
+<div id="problems" role="alert"></div>
+<main>
+<div id="tree" aria-label="Structure"></div>
+<div id="hex" tabindex="0" aria-label="Bytes"><div id="space"></div><div id="rows"></div></div>
+</main>
+<script>/*SCRIPT*/</script>
+</body>
+</html>

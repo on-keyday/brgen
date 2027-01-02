@@ -1,0 +1,33 @@
+; a zone answered by dns-proxy itself
+$ORIGIN home.test.
+@        3600 IN SOA ns1 admin 2026122901 3600 600 86400 60
+@        3600 IN NS  ns1
+ns1      3600 IN A   127.0.0.53
+www      300  IN A   127.0.0.10
+www      300  IN AAAA ::1
+alias    300  IN CNAME www
+mail     300  IN MX  10 www
+info     300  IN TXT "hello from the zone" "second string"
+; a type the proxy does not know (RFC 3597)
+odd      300  IN TYPE65280 \# 4 deadbeef
+; many TXT records: more than 512 octets in all, for the TC bit
+big      300  IN TXT "record 00 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 01 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 02 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 03 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 04 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 05 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 06 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 07 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 08 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 09 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 10 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 11 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 12 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 13 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 14 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 15 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 16 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 17 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 18 of a large answer that does not fit in 512 octets"
+big      300  IN TXT "record 19 of a large answer that does not fit in 512 octets"

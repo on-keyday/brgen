@@ -467,6 +467,7 @@ namespace ebmgen {
         // the guards of this statement's own expressions go to the scope its caller gave
         // (nullptr: nowhere, so that they do not move out of a statement converted on the way)
         const auto _guard_scope = ctx.state().enter_guard_scope(ctx.state().take_pending_guard_scope());
+        const auto _order = ctx.state().set_in_order(false);
         ebm::StatementBody body;
         expected<void> result = unexpect_error("Unsupported statement type: {}", node_type_to_string(node->node_type));
 
@@ -630,6 +631,29 @@ namespace ebmgen {
         return {};
     }
 
+    // Whether the evaluation of the expression calls a function
+    static bool has_call(ConverterContext& ctx, ebm::ExpressionRef ref) {
+        auto expr = is_nil(ref) ? nullptr : ctx.repository().get_expression(ref);
+        if (!expr) {
+            return false;
+        }
+        if (expr->body.kind == ebm::ExpressionKind::CALL) {
+            return true;
+        }
+        bool found = false;
+        expr->body.visit([&](auto&& visitor, std::string_view name, auto&& value) -> void {
+            using T = std::decay_t<decltype(value)>;
+            if constexpr (std::is_same_v<T, ebm::ExpressionRef>) {
+                found = found || has_call(ctx, value);
+            }
+            else {
+                VISITOR_RECURSE(visitor, name, value)
+                else VISITOR_RECURSE_ARRAY(visitor, name, value)
+            }
+        });
+        return found;
+    }
+
     expected<void> StatementConverter::derive_match_lowered_if(ebm::MatchStatement& match_stmt, bool trial_match) {
         std::vector<std::pair<ebm::StatementRef, ebm::IfStatement>> lowered_if;
         for (auto& b : match_stmt.branches.container) {
@@ -684,6 +708,15 @@ namespace ebmgen {
         ebm::MatchStatement match_stmt;
         if (node->cond) {
             EBMA_CONVERT_EXPRESSION(target_ref, node->cond->expr);
+            // the condition of each branch reads the target: a function is called once, in front of the match.
+            // The match that says how a format is made has no statement in front of it.
+            if (ctx.state().can_hoist() && has_call(ctx, target_ref)) {
+                MAYBE(target, ctx.repository().get_expression(target_ref));
+                const auto type = target.body.type;
+                EBM_DEFINE_ANONYMOUS_VARIABLE(once, type, target_ref);
+                ctx.state().hoist(once_def, {});
+                target_ref = once;
+            }
             match_stmt.target = target_ref;
         }
         match_stmt.is_exhaustive(node->struct_union_type->exhaustive);
@@ -2553,6 +2586,29 @@ namespace ebmgen {
         return found;
     }
 
+    // input.offset or input.bit_offset written in the type or the arguments of the field (not in a
+    // format it reads, where the position is that of the bytes), or nullptr
+    const char* direct_input_position(const ast::Field& field) {
+        const char* found = nullptr;
+        std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& node) {
+            if (found || !node || ast::as<ast::Format>(node) || ast::as<ast::StructType>(node)) {
+                return;
+            }
+            if (auto io = ast::as<ast::IOOperation>(node)) {
+                if (io->method == ast::IOMethod::input_offset) {
+                    found = "input.offset";
+                }
+                else if (io->method == ast::IOMethod::input_bit_offset) {
+                    found = "input.bit_offset";
+                }
+            }
+            ast::traverse(node, walk);
+        };
+        walk(field.field_type);
+        walk(field.arguments);
+        return found;
+    }
+
     expected<std::vector<FromBytesPlan>> plan_from_bytes(ConverterContext& ctx, const ast::IndentBlock& block) {
         std::vector<FromBytesPlan> plans;
         std::map<const ast::Field*, const ast::Field*> taken;  // data -> the field read from it
@@ -2581,6 +2637,10 @@ namespace ebmgen {
             if (!data_at || *data_at > i) {
                 return unexpect_error("{}: field {}: `input = {}` is not supported: {} is not before the field in the same statements",
                                       at_text, name, ast::tool::source_text(expr), data_name);
+            }
+            if (auto position = direct_input_position(*field)) {
+                return unexpect_error("{}: field {}: `input = {}` is not supported with {} in the field itself: it is not decided which input it counts in",
+                                      at_text, name, ast::tool::source_text(expr), position);
             }
             size_t at = *data_at;
             if (source->length) {
@@ -3464,6 +3524,15 @@ namespace ebmgen {
             if (auto member = union_member_of_store(node->left)) {
                 return convert_union_store(ctx, node, member, body);
             }
+        }
+        // An assignment goes from left to right, too: the indices of the target, and then the value
+        const auto place = node->op == ast::BinaryOp::append_assign && ast::as<ast::Index>(node->left) ? ast::as<ast::Index>(node->left)->expr : node->left;
+        const bool value_changes = node->op != ast::BinaryOp::define_assign && node->op != ast::BinaryOp::const_assign && has_changing_call(ctx, node->right);
+        const bool target_changes = is_reassignment(node->op) && has_changing_call(ctx, node->left);
+        const auto _order = ctx.state().set_in_order(target_changes || (value_changes && !ast::as<ast::Ident>(strip_paren(node->left))));
+        SettledIndices settled(ctx.state());
+        if (is_reassignment(node->op) && (value_changes || target_changes)) {
+            MAYBE_VOID(ok, settle_place(ctx, place, settled));
         }
         if (node->op == ast::BinaryOp::assign) {
             body.kind = ebm::StatementKind::ASSIGNMENT;

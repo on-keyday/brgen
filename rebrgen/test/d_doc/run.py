@@ -37,6 +37,9 @@ format Chain:
     if value == 255:
         next :Chain
 
+BASE ::= 3
+DOUBLE ::= BASE * 2
+
 format Opt:
     tag :u8
     if tag == 1:
@@ -149,6 +152,9 @@ void main() {
         shared_.next().value = 8;
         check(c.next().value == 8 && copied.next().value == 7, "chain copy");
     }
+    // a constant of the file is known when compiled, and cannot be changed
+    static assert(DOUBLE == 6);
+    static assert(!__traits(compiles, { DOUBLE = 7; }));
     // a field in a condition
     {
         auto o = Opt.decode([ubyte(1), ubyte(0), ubyte(5)]);

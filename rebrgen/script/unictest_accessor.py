@@ -23,6 +23,10 @@ import re
 RESULT_PREFIX = "ACCESSOR_RESULT "
 
 
+# the fields that the .bgn does not name, by their name in the generated code (test_info.json)
+UNNAMED = set()
+
+
 def load(test_info_path):
     """The accessor list of the test-info file: {struct id: struct}, or None if there is none."""
     path = pl.Path(test_info_path)
@@ -30,6 +34,8 @@ def load(test_info_path):
         return None
     with open(path, encoding="utf-8") as f:
         info = json.load(f)
+    UNNAMED.clear()
+    UNNAMED.update(info.get("unnamed_fields", []))
     accessors = info.get("accessors")
     if not accessors:
         return None
@@ -339,7 +345,8 @@ def python_run_calls(a, calls, encode):
                 try:
                     res["returned"] = getattr(a, call["call"])(*call.get("args", []))
                 except Exception as e:
-                    if type(e) is not Exception:  # the generated code raises Exception itself
+                    # the generated code raises Exception or its own BgnError; anything else is a bug
+                    if type(e) is not Exception and not any(c.__name__ == "BgnError" for c in type(e).__mro__):
                         raise
                     res["returned"] = FAILED
             try:
@@ -444,7 +451,7 @@ def python_arm_holds_value(arm):
     for name, value in vars(arm).items():
         if value is None:
             continue  # an inner union that is not set
-        if re.fullmatch(r"field\d+", name) and isinstance(value, (bytes, bytearray)):
+        if name in UNNAMED and isinstance(value, (bytes, bytearray)):
             continue  # no name in the .bgn: a constant that the format writes, not a value of the user
         if type(value).__qualname__.startswith(prefix) and not python_arm_holds_value(value):
             continue  # an inner arm without a value

@@ -20,6 +20,7 @@
 #include <bit>
 #include "ebmcodegen/stub/url.hpp"
 #include "escape/escape.h"
+#include "runtime.hpp"
 
 namespace CODEGEN_NAMESPACE {
 
@@ -32,8 +33,60 @@ namespace CODEGEN_NAMESPACE {
     }
 
     // The IO parameter ({view, offset}) literal type in TS form.
-    inline std::string ts_io_param_type() {
-        return "{view: DataView, offset: number, resizeLimit?: number}";
+    inline std::string ts_io_param_type(bool trace = false) {
+        return trace ? "{view: DataView, offset: number, resizeLimit?: number, trace?: DecodeTrace, traceState?: DecodeTraceState}"
+                     : "{view: DataView, offset: number, resizeLimit?: number}";
+    }
+
+    inline std::string ts_string_literal(std::string_view text) {
+        return "\"" + futils::escape::escape_str<std::string>(text) + "\"";
+    }
+
+    // The kind of an error, a value of BgnErrorKind
+    inline std::string_view ts_error_kind(ebm::ErrorKind kind) {
+        switch (kind) {
+            case ebm::ErrorKind::SHORT_INPUT:
+                return "BgnErrorKind.SHORT_INPUT";
+            case ebm::ErrorKind::INVALID:
+                return "BgnErrorKind.INVALID";
+            case ebm::ErrorKind::VALUE:
+                return "BgnErrorKind.VALUE";
+            case ebm::ErrorKind::SHORT_OUTPUT:
+                return "BgnErrorKind.SHORT_OUTPUT";
+            case ebm::ErrorKind::UNSUPPORTED:
+                return "BgnErrorKind.UNSUPPORTED";
+            default:
+                return "BgnErrorKind.UNSPECIFIED";
+        }
+    }
+
+    // A failure (ADR 0074). what: an expression. The place comes from bgnPlacedIn(), where the error
+    // leaves the decode.
+    inline std::string ts_new_error(ebm::ErrorKind kind, std::string_view path, std::string_view what) {
+        return std::format("new BgnError({}, {}, {})", ts_error_kind(kind), ts_string_literal(path), what);
+    }
+
+    // The variables with the place of the bytes of a field in the input (util::RangeSourcePlaces):
+    // where they start in a buffer, and the buffer
+    inline std::string ts_place_variable(std::string_view variable) {
+        return std::format("bgn{}", variable);
+    }
+    inline std::string ts_place_buffer(std::string_view variable) {
+        return std::format("bgn{}_buf", variable);
+    }
+
+    // The place of an error (BgnError only: another error, of a fn of the user, passes as it is)
+    // and what it means for the one outside. call: bgnPlacedIn, bgnInRange, ... with its arguments
+    inline void ts_write_guarded(CodeWriter& w, const CodeWriter& inner, std::string_view call) {
+        w.writeln("try {");
+        {
+            auto scope = w.indent_scope();
+            w.write(inner);
+        }
+        w.writeln("} catch (bgn_e) {");
+        w.indent_writeln("if (bgn_is_error(bgn_e)) bgn_e.", call, ";");
+        w.indent_writeln("throw bgn_e;");
+        w.writeln("}");
     }
 
     // A literal with a value for every field of a struct of integers, enums and
@@ -157,6 +210,94 @@ namespace CODEGEN_NAMESPACE {
             return false;
         }
         return fn->kind == ebm::FunctionKind::DECODE;
+    }
+
+    // The name of the reader that a decode function has as a parameter
+    inline expected<std::string> ts_reader_param(auto& ctx, const ebm::FunctionDecl& fn) {
+        for (auto& param : fn.params.container) {
+            auto type = ctx.template get_field<"param_decl.param_type">(param);
+            if (type && ctx.is(ebm::TypeKind::DECODER_INPUT, *type)) {
+                return std::string(ctx.identifier(param));
+            }
+        }
+        return unexpect_error("--trace: a decode function without a reader");
+    }
+
+    // Writes lines that are indented by 4 spaces
+    inline void ts_write_text(CodeWriter& w, std::string_view text) {
+        while (!text.empty()) {
+            const auto end = text.find('\n');
+            auto line = text.substr(0, end);
+            text = end == text.npos ? std::string_view() : text.substr(end + 1);
+            const auto level = std::min(line.find_first_not_of(' '), line.size()) / 4;
+            auto scope = w.indent_scope(level);
+            w.writeln(line.substr(level * 4));
+        }
+    }
+
+    // --trace: the types and the functions that the decode functions call
+    inline std::string ts_trace_helpers(bool is_js) {
+        auto type = [&](std::string_view text) { return is_js ? std::string() : std::string(text); };
+        std::string code;
+        if (!is_js) {
+            code += R"(/**
+ * Is told where in the input each part of a decoded value is. Give it as `trace` of the reader.
+ * `at` is the number of bytes from the start of the view of that reader, in a subrange too, and `bit` (0 to 7)
+ * the number of bits of the byte `at` that the fields before have taken. If decode fails, the calls of `end`
+ * and `leave` of what was being read do not come.
+ */
+export interface DecodeTrace {
+    /** A format begins. `value` is the object that decode fills. */
+    enter(type: string, value: object, at: number): void;
+    /**
+     * A field (`name` is its name, or "" if it has none: tell such fields apart by `at` and `bit`) or an element of
+     * an array (`name` is its index) begins. `lsb`: the bits of a byte are taken from the lowest one.
+     * `source`: the field whose bytes are the input here (`input = data`); `at` counts from their start.
+     */
+    begin(name: string | number, type: string, at: number, bit: number, lsb: boolean, source?: string): void;
+    /** The field or the element that began last has been read. */
+    end(value: unknown, at: number, bit: number): void;
+    /** The format that was entered last has been read. */
+    leave(at: number): void;
+}
+/** Used by the decode functions. */
+export interface DecodeTraceState { base: number; bits: number; source?: string; open: { start: number; elements: number; inner: boolean }[] }
+type TracedReader = { offset: number; trace?: DecodeTrace; traceState?: DecodeTraceState };
+)";
+        }
+        code += "// the position in bits from the start of the reader: a group of bits has taken more bytes than its fields so far\n";
+        code += "function trace_position(r" + type(": TracedReader") + ", state" + type(": DecodeTraceState") + ")" + type(": number") + " {\n"
+                "    return state.bits % 8 !== 0 ? state.bits : r.offset * 8;\n}\n";
+        code += "function trace_enter(r" + type(": TracedReader") + ", type" + type(": string") + ", value" + type(": object") + ")" + type(": void") + " {\n"
+                "    if (!r.trace) {\n        return;\n    }\n"
+                "    const state = r.traceState ?\?= { base: 0, bits: 0, open: [] };\n"
+                "    r.trace.enter(type, value, state.base + r.offset);\n}\n";
+        code += "function trace_leave(r" + type(": TracedReader") + ")" + type(": void") + " {\n"
+                "    r.trace?.leave(r.traceState" + type("!") + ".base + r.offset);\n}\n";
+        code += "function trace_begin(r" + type(": TracedReader") + ", name" + type(": string | null") + ", type" + type(": string") + ", lsb" + type(": boolean") + ")" + type(": void") + " {\n"
+                "    if (!r.trace) {\n        return;\n    }\n"
+                "    const state = r.traceState" + type("!") + ";\n"
+                "    const start = trace_position(r, state);\n"
+                "    const outer = state.open[state.open.length - 1];\n"
+                "    if (outer) {\n        outer.inner = true;\n    }\n"
+                "    const source = state.source;\n"
+                "    state.source = undefined;\n"
+                "    state.open.push({ start, elements: 0, inner: false });\n"
+                "    r.trace.begin(name ?? outer" + type("!") + ".elements++, type, state.base + Math.floor(start / 8), start % 8, lsb, source);\n}\n";
+        code += "// bits: the size of what was read if it is fixed, or -1\n";
+        code += "function trace_end(r" + type(": TracedReader") + ", value" + type(": unknown") + ", bits" + type(": number") + ")" + type(": void") + " {\n"
+                "    if (!r.trace) {\n        return;\n    }\n"
+                "    const state = r.traceState" + type("!") + ";\n"
+                "    const { start, inner } = state.open.pop()" + type("!") + ";\n"
+                "    const end = bits >= 0 && !inner ? start + bits : trace_position(r, state);\n"
+                "    state.bits = end;\n"
+                "    r.trace.end(value, state.base + Math.floor(end / 8), end % 8);\n}\n";
+        code += "// what the reader of a part of the input needs. start: where the part starts in `from`. source: see DecodeTrace.begin\n";
+        code += "function trace_part(r" + type(": TracedReader") + ", start" + type(": number") + ", source" + type("?: string") + ", from" + type(": TracedReader") + " = r)" + type(": { trace?: DecodeTrace; traceState?: DecodeTraceState }") + " {\n"
+                "    if (!r.trace) {\n        return {};\n    }\n"
+                "    const base = source !== undefined ? 0 : (from.traceState?.base ?? 0) + start;\n"
+                "    return { trace: r.trace, traceState: { base, bits: 0, source, open: r.traceState" + type("!") + ".open } };\n}\n";
+        return code;
     }
 
     inline bool ts_return_belongs_to_encode(auto& ctx, const ebm::WeakStatementRef& related) {
@@ -838,7 +979,7 @@ DEFINE_VISITOR(entry_before) {
     config.encoder_return_type = is_js ? "" : "void";
     config.decoder_return_type = is_js ? "" : "void";  // overridden per-decoder
     config.encoder_input_type = is_js ? "" : ts_io_param_type();
-    config.decoder_input_type = is_js ? "" : ts_io_param_type();
+    config.decoder_input_type = is_js ? "" : ts_io_param_type(ctx.flags().trace);
     config.property_setter_return_type = is_js ? "" : "boolean";
     config.meta_type_name = is_js ? "" : "any";
 
@@ -940,12 +1081,12 @@ DEFINE_VISITOR(entry_before) {
     };
     config.struct_type_custom = [](Context_Type_STRUCT& sctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(name, get_identifier_layer_str(sctx, from_weak(sctx.id), "_"));
+        MAYBE(name, get_identifier_layer_str(sctx, from_weak(sctx.id), "_", ebmcodegen::util::LayerState::root, true));
         return Result(name);
     };
     config.recursive_struct_type_custom = [](Context_Type_RECURSIVE_STRUCT& sctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(name, get_identifier_layer_str(sctx, from_weak(sctx.id), "_"));
+        MAYBE(name, get_identifier_layer_str(sctx, from_weak(sctx.id), "_", ebmcodegen::util::LayerState::root, true));
         return Result(name);
     };
     config.enum_type_name_wrapper = [](Result name) -> expected<Result> { return name; };
@@ -1031,7 +1172,7 @@ DEFINE_VISITOR(entry_before) {
         }
         auto kind = pctx.get_kind(pctx.param_decl.param_type);
         if (kind == ebm::TypeKind::ENCODER_INPUT || kind == ebm::TypeKind::DECODER_INPUT) {
-            return CODE(name, ": ", ts_io_param_type());
+            return CODE(name, ": ", ts_io_param_type(kind == ebm::TypeKind::DECODER_INPUT && pctx.flags().trace));
         }
         return CODE(name, ": ", type.to_writer());
     };
@@ -1078,6 +1219,10 @@ DEFINE_VISITOR(entry_before) {
             else {
                 w.writeln(export_, "function ", fname, "(", params, "): ", struct_name, " {");
                 w.indent_writeln(let_or_const, " obj: ", struct_name, " = ", init, ";");
+            }
+            if (fctx.flags().trace && !is_wrapper) {
+                MAYBE(io_, ts_reader_param(fctx, fctx.func_decl));
+                w.indent_writeln("trace_enter(", io_, ", \"", struct_name, "\", obj);");
             }
             return w;
         }
@@ -1133,6 +1278,24 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // where an error leaves a decode it gets its place, and one of an encode is a value that cannot be
+    // written
+    config.function_body_wrapper = [is_js](Context_Statement_FUNCTION_DECL& fctx, Result body) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        const bool decode = fctx.func_decl.kind == ebm::FunctionKind::DECODE;
+        if ((!decode && fctx.func_decl.kind != ebm::FunctionKind::ENCODE) || fctx.func_decl.params.container.empty()) {
+            return body;
+        }
+        CodeWriter w;
+        for (auto& place : fctx.config().range_source_places.variables) {
+            w.writeln("let ", ts_place_variable(place), " = -1;");
+            w.writeln("let ", ts_place_buffer(place), is_js ? "" : ": ArrayBufferLike | null", " = null;");
+        }
+        fctx.config().range_source_places.variables.clear();
+        ts_write_guarded(w, body.to_writer(), decode ? std::format("bgnPlacedIn({})", fctx.identifier(fctx.func_decl.params.container[0])) : "bgnInEncode()");
+        return w;
+    };
+
     // IS_PRESENT: a getter gives a null value when the property is not there
     config.getter_presence_test = " != null";
 
@@ -1155,7 +1318,8 @@ DEFINE_VISITOR(entry_before) {
         if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
             // Encoder requires the union to already be the expected variant.
             w.writeln("if (", field_txt.to_writer(), " == null) {");
-            w.indent_writeln("throw new Error(\"union not initialized for encoding\");");
+            MAYBE(path, ebmcodegen::util::union_error_path(ictx, ictx.init_check));
+            w.indent_writeln("throw ", ts_new_error(ebm::ErrorKind::VALUE, path, ts_string_literal(ebmcodegen::util::union_error_text)), ";");
             w.writeln("}");
         }
         else if (ictx.init_check.init_check_type == ebm::InitCheckType::union_get) {
@@ -1242,13 +1406,30 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("throw ", err.to_writer(), ";");
         return w;
     };
+    config.failure_is_exception = true;
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& rctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(lit_text, error_text(rctx, rctx.error_report));  // ADR 0074: <path>: <what>
-        auto text = futils::escape::escape_str<std::string>(lit_text);
-        CodeWriter w;
-        w.writeln("throw new Error(\"", text, "\");");
-        return w;
+        // <path>: <what>, which BgnError puts together
+        MAYBE(text, error_text(rctx, rctx.error_report));
+        MAYBE(path, error_path(rctx, from_weak(rctx.error_report.related_field)));
+        if (!path.empty()) {
+            text = text.substr(path.size() + 2);
+        }
+        auto error = ts_new_error(rctx.error_report.kind, path, ts_string_literal(text));
+        // a SHORT_INPUT can say how many bytes are missing and how many are left
+        if (const auto& arguments = rctx.error_report.arguments.container; rctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && !arguments.empty()) {
+            if (arguments.size() != 2) {
+                return unexpect_error("ebm2ts: a report of SHORT_INPUT has {} arguments, not the missing and the left bytes", arguments.size());
+            }
+            MAYBE(missing, rctx.visit(arguments[0]));
+            MAYBE(left, rctx.visit(arguments[1]));
+            error += std::format(".bgnMissing(Number({}), Number({}))", missing.to_string(), left.to_string());
+        }
+        return CODELINE("throw ", error, ";");
+    };
+    config.function_body_prologue = [](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+        fctx.config().range_source_places.variables.clear();
+        return Result{};
     };
     config.return_visitor = [](Context_Statement_RETURN& rctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -1274,6 +1455,11 @@ DEFINE_VISITOR(entry_before) {
                 }
             }
             if (from_decode) {
+                auto fn = rctx.get_field<"func_decl">(rctx.related_function.id);
+                if (rctx.flags().trace && !fn->attribute.is_wrapper()) {
+                    MAYBE(io_, ts_reader_param(rctx, *fn));
+                    w.writeln("trace_leave(", io_, ");");
+                }
                 w.writeln("return obj;");
             }
             else {
@@ -1452,9 +1638,10 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(target_str, lctx.visit(lctx.length_check.target));
         MAYBE(expected_str, lctx.visit(lctx.length_check.expected_length));
+        MAYBE(path, error_path(lctx, from_weak(lctx.length_check.related_field)));
         CodeWriter w;
         w.writeln("if (Number(", target_str.to_writer(), ") !== Number(", expected_str.to_writer(), ")) {");
-        w.indent_writeln("throw new Error(\"length mismatch\");");
+        w.indent_writeln("throw ", ts_new_error(ebm::ErrorKind::VALUE, path, CODE("Number(", target_str.to_writer(), ") + \" elements, but the length is \" + Number(", expected_str.to_writer(), ")").to_string()), ";");
         w.writeln("}");
         return w;
     };
@@ -1538,10 +1725,11 @@ DEFINE_VISITOR(entry_before) {
     config.subrange_offset_is_followed = true;
     config.whole_input_init_wrapper = [](Context_Statement_ASSIGNMENT& actx, Result runtime_state, std::string io_) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        return CODELINE(runtime_state.to_writer(), ".whole_input = { view: ", io_, ".view, offset: ", io_, ".offset };");
+        return CODELINE(runtime_state.to_writer(), ".whole_input = { view: ", io_, ".view, offset: ", io_, ".offset", actx.flags().trace ? CODE(", traceState: ", io_, ".traceState") : CODE(""), " };");
     };
     config.sub_byte_range_at_offset_wrapper = [is_js](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, Result offset, std::optional<Result> length, Result inner) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE(path, ebmcodegen::util::range_error_path(sctx, sctx.sub_byte_range));
         CodeWriter w;
         w.writeln("{");
         {
@@ -1556,22 +1744,28 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("const _sub_len = Math.max(_whole_len - _sub_offset, 0);");
             }
             w.writeln("if (_sub_offset < 0 || _sub_len < 0 || _sub_offset + _sub_len > _whole_len) {");
-            w.indent_writeln("throw new Error(\"subrange out of the input: \" + _sub_len + \" bytes at offset \" + _sub_offset + \", but the input has \" + _whole_len);");
+            w.indent_writeln("throw bgn_range_out(_whole, _sub_offset, ", length ? "_sub_len" : "null", ", ", ts_string_literal(path), ");");
             w.writeln("}");
             w.writeln("const ", io_, " = {");
             w.indent_writeln("view: new DataView(_whole.view.buffer, _whole.view.byteOffset + _whole.offset + _sub_offset, _sub_len),");
             w.indent_writeln("offset: 0,");
+            if (sctx.flags().trace) {
+                w.indent_writeln("...trace_part(", sctx.identifier(sctx.sub_byte_range.parent_io_ref), ", _whole.offset + _sub_offset, undefined, _whole),");
+            }
             w.writeln("};");
             w.writeln("const _rs_start = runtime_state.offset;");
             w.writeln("runtime_state.offset = _sub_offset;");
-            w.write(inner.to_writer());
+            const bool fixed = ebmcodegen::util::range_end(sctx, sctx.sub_byte_range) == ebmcodegen::util::RangeEnd::fixed;
+            ts_write_guarded(w, inner.to_writer(), std::format("{}({})", fixed ? "bgnInRange" : "bgnInWholeInput", io_));
             w.writeln("runtime_state.offset = _rs_start;");
         }
         w.writeln("}");
         return w;
     };
+    // a range of the next n bytes: too few bytes inside it are wrong data
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, std::string parent_io_, Result length_str, Result inner, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE(path, ebmcodegen::util::range_error_path(sctx, sctx.sub_byte_range));
         CodeWriter w;
         w.writeln("{");
         {
@@ -1580,17 +1774,22 @@ DEFINE_VISITOR(entry_before) {
             if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
                 // DataView() only checks the end of the buffer, not that of the parent
                 w.writeln("if (_sub_len < 0 || _sub_len > ", parent_io_, ".view.byteLength - ", parent_io_, ".offset) {");
-                w.indent_writeln("throw new Error(\"unexpected EOF: need \" + _sub_len + \" bytes\");");
+                w.indent_writeln("throw bgn_failed_read(", parent_io_, ", _sub_len, ", ts_string_literal(path), ", \"the range needs \");");
                 w.writeln("}");
                 w.writeln("const ", io_, " = {");
                 w.indent_writeln("view: new DataView(", parent_io_, ".view.buffer, ", parent_io_, ".view.byteOffset + ", parent_io_, ".offset, _sub_len),");
                 w.indent_writeln("offset: 0,");
+                if (sctx.flags().trace) {
+                    w.indent_writeln("...trace_part(", parent_io_, ", ", parent_io_, ".offset),");
+                }
                 w.writeln("};");
+                w.writeln("bgn_last_io = ", parent_io_, ";");
+                w.writeln("bgn_last = ", parent_io_, ".offset;");
                 w.writeln(parent_io_, ".offset += _sub_len;");
                 if (track_offset) {
                     w.writeln("const _rs_start = runtime_state.offset;");
                 }
-                w.write(inner.to_writer());
+                ts_write_guarded(w, inner.to_writer(), std::format("bgnInRange({})", io_));
                 if (track_offset) {
                     w.writeln("runtime_state.offset = _rs_start + _sub_len;");
                 }
@@ -1598,9 +1797,13 @@ DEFINE_VISITOR(entry_before) {
             else {
                 w.writeln("const _sub_buf = new ArrayBuffer(_sub_len);");
                 w.writeln("const ", io_, " = { view: new DataView(_sub_buf), offset: 0 };");
-                w.write(inner.to_writer());
+                // the room of the range is all there is: more is a value that does not fit
+                ts_write_guarded(w, inner.to_writer(), "bgnOverRange()");
                 w.writeln("if (", io_, ".offset !== _sub_len) {");
-                w.indent_writeln("throw new Error(\"sub-range size mismatch\");");
+                w.indent_writeln("throw ", ts_new_error(ebm::ErrorKind::VALUE, path, std::format("\"subrange length mismatch: expected \" + _sub_len + \", got \" + {}.offset", io_)), ";");
+                w.writeln("}");
+                w.writeln("if (_sub_len > ", parent_io_, ".view.byteLength - ", parent_io_, ".offset) {");
+                w.indent_writeln("throw bgn_short_output(", parent_io_, ", _sub_len, ", ts_string_literal(path), ");");
                 w.writeln("}");
                 w.writeln("new Uint8Array(", parent_io_, ".view.buffer, ", parent_io_, ".view.byteOffset + ", parent_io_, ".offset, _sub_len).set(new Uint8Array(_sub_buf));");
                 w.writeln(parent_io_, ".offset += _sub_len;");
@@ -1610,7 +1813,7 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
-    // `x :T(input = data)` (ADR 0070)
+    // `x :T(input = data)` (ADR 0070): the place of the bytes is known if this function has read them
     config.sub_byte_range_bytes_wrapper = [](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, Result bytes, Result inner) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
@@ -1619,15 +1822,29 @@ DEFINE_VISITOR(entry_before) {
             auto s = w.indent_scope();
             if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
                 w.writeln("const _sub_src = ", bytes.to_writer(), ";");
-                w.writeln("const ", io_, " = { view: new DataView(_sub_src.buffer, _sub_src.byteOffset, _sub_src.byteLength), offset: 0 };");
-                w.write(inner.to_writer());
+                CodeWriter trace;
+                if (sctx.flags().trace) {
+                    MAYBE(source, sctx.sub_byte_range.expression());
+                    trace.write(", ...trace_part(", sctx.identifier(sctx.sub_byte_range.parent_io_ref), ", 0, \"", ebmcodegen::util::trace_member_name(sctx, source), "\")");
+                }
+                w.writeln("const ", io_, " = { view: new DataView(_sub_src.buffer, _sub_src.byteOffset, _sub_src.byteLength), offset: 0", trace, " };");
+                const auto place = ebmcodegen::util::range_source_place(sctx, sctx.sub_byte_range);
+                const bool fixed = ebmcodegen::util::range_end(sctx, sctx.sub_byte_range) == ebmcodegen::util::RangeEnd::fixed;
+                ts_write_guarded(w, inner.to_writer(), std::format("bgnInBytes({}, {}, {}, {})", io_, place ? ts_place_buffer(*place) : "null", place ? ts_place_variable(*place) : "-1", fixed ? "true" : "false"));
             }
             else {
-                // the length of x is known only after it is written: a DataView out of its end
-                // throws RangeError, and the write is tried again with twice the room
+                // the length of x is known only after it is written: where the room ends, the write
+                // is tried again with twice the room
+                const bool has_position = has_absolute_offset(sctx, sctx.sub_byte_range.io_ref);
+                if (has_position) {
+                    w.writeln("const _sub_start = runtime_state.offset;");
+                }
                 w.writeln("for (let _sub_size = 16; ; _sub_size *= 2) {");
                 {
                     auto s2 = w.indent_scope();
+                    if (has_position) {
+                        w.writeln("runtime_state.offset = _sub_start;  // a try before this one moved it");
+                    }
                     w.writeln("const ", io_, " = { view: new DataView(new ArrayBuffer(_sub_size)), offset: 0 };");
                     w.writeln("try {");
                     {
@@ -1635,7 +1852,7 @@ DEFINE_VISITOR(entry_before) {
                         w.write(inner.to_writer());
                     }
                     w.writeln("} catch (e) {");
-                    w.indent_writeln("if (e instanceof RangeError && _sub_size < (1 << 30)) continue;");
+                    w.indent_writeln("if (bgn_is_error(e) && e.kind === BgnErrorKind.SHORT_OUTPUT && _sub_size < (1 << 30)) continue;");
                     w.indent_writeln("throw e;");
                     w.writeln("}");
                     w.writeln(bytes.to_writer(), " = new Uint8Array(", io_, ".view.buffer.slice(0, ", io_, ".offset));");
@@ -2084,6 +2301,29 @@ DEFINE_VISITOR(entry_before) {
         }
     };
 
+    // --trace -----------------------------------------------------------------
+    config.trace_spelling = std::remove_reference_t<decltype(config)>::TraceSpelling{
+        .begin = [](Context_Statement_READ_DATA& rctx, std::string io_, std::optional<std::string> name, std::string type) -> expected<Result> {
+            const auto endian = rctx.read_data.attribute.endian();
+            CodeWriter lsb;
+            if (endian == ebm::Endian::dynamic || endian == ebm::Endian::native) {
+                ebm::Expression is_little;
+                is_little.body.kind = ebm::ExpressionKind::IS_LITTLE_ENDIAN;
+                auto dynamic = rctx.read_data.attribute.dynamic_ref();
+                is_little.body.endian_expr(dynamic ? *dynamic : ebm::StatementRef{});
+                MAYBE(text, rctx.visit(is_little));
+                lsb.write(text.to_writer());
+            }
+            else {
+                lsb.write(endian == ebm::Endian::little ? "true" : "false");
+            }
+            return CODELINE("trace_begin(", io_, ", ", name ? "\"" + *name + "\"" : "null", ", \"", type, "\", ", lsb, ");");
+        },
+        .end = [](Context_Statement_READ_DATA&, std::string io_, Result value, std::optional<std::uint64_t> bits) -> expected<Result> {
+            return CODELINE("trace_end(", io_, ", ", value.to_writer(), ", ", bits ? std::to_string(*bits) : "-1", ");");
+        },
+    };
+
     // READ_DATA / WRITE_DATA: inline DataView accessors (json2ts style). -------
     config.read_data_custom = [](Context_Statement_READ_DATA& rctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
@@ -2108,14 +2348,15 @@ DEFINE_VISITOR(entry_before) {
         const auto bytes = bits / 8;
         const bool le = rctx.read_data.attribute.endian() == ebm::Endian::little;
         auto io_ = rctx.identifier(rctx.read_data.io_ref);
+        MAYBE(path, ebmcodegen::util::io_error_path(rctx, from_weak(rctx.read_data.field)));
         CodeWriter w;
-        // DataView's get*() already throws "Offset is outside the bounds"
-        // on overflow, but the message hides the cause. Surface our own
-        // truncation error so the test driver classifies it as a decode
-        // error (exit 10) instead of an internal error.
+        // checked before the read: DataView's get*() throws a RangeError, which is also that of other
+        // causes. Where the read starts is kept for the place of a check after it.
         w.writeln("if (", io_, ".offset + ", std::to_string(bytes), " > ", io_, ".view.byteLength) {");
-        w.indent_writeln("throw new Error(\"unexpected EOF: need ", std::to_string(bytes), " bytes\");");
+        w.indent_writeln("throw bgn_failed_read(", io_, ", ", std::to_string(bytes), ", ", ts_string_literal(path), ", \"\");");
         w.writeln("}");
+        w.writeln("bgn_last_io = ", io_, ";");
+        w.writeln("bgn_last = ", io_, ".offset;");
         if (bits == 8) {
             w.writeln(target.to_writer(), " = ", io_, ".view.get", kind, "(", io_, ".offset);");
         }
@@ -2134,12 +2375,28 @@ DEFINE_VISITOR(entry_before) {
             return pass;
         }
         const bool track_offset = !rctx.read_data.attribute.is_peek();
+        MAYBE(path, ebmcodegen::util::io_error_path(rctx, from_weak(rctx.read_data.field)));
         CodeWriter w;
+        // where the read starts: for the place of a check after it, and for another field that is read
+        // from these bytes (`input = data`)
+        auto keep_place = [&] {
+            auto s = w.indent_scope();
+            w.writeln("bgn_last_io = ", io_, ";");
+            w.writeln("bgn_last = ", io_, ".offset;");
+            if (!track_offset) {
+                return;
+            }
+            if (auto place = ebmcodegen::util::keep_range_source_place(rctx, from_weak(rctx.read_data.field))) {
+                w.writeln(ts_place_variable(*place), " = ", io_, ".view.byteOffset + ", io_, ".offset;");
+                w.writeln(ts_place_buffer(*place), " = ", io_, ".view.buffer;");
+            }
+        };
         if (auto dyn = rctx.read_data.size.ref(); dyn && rctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
             // Drain whatever remains; cannot underflow.
             w.writeln("{");
             w.indent_writeln("const _n = ", io_, ".view.byteLength - ", io_, ".offset;");
             w.indent_writeln(target.to_writer(), " = new Uint8Array(", io_, ".view.buffer.slice(", io_, ".view.byteOffset + ", io_, ".offset, ", io_, ".view.byteOffset + ", io_, ".offset + _n));");
+            keep_place();
             w.indent_writeln(io_, ".offset += _n;");
             if (track_offset) {
                 auto s = w.indent_scope();
@@ -2157,9 +2414,10 @@ DEFINE_VISITOR(entry_before) {
         // Size may be bigint under --use-bigint; coerce to number.
         w.indent_writeln("const _n = Number(", size_str, ");");
         w.indent_writeln("if (_n < 0 || _n > ", io_, ".view.byteLength - ", io_, ".offset) {");
-        w.indent_writeln("    throw new Error(\"unexpected EOF: need \" + _n + \" bytes\");");
+        w.indent_writeln("    throw bgn_failed_read(", io_, ", _n, ", ts_string_literal(path), ", \"\");");
         w.indent_writeln("}");
         w.indent_writeln(target.to_writer(), " = new Uint8Array(", io_, ".view.buffer.slice(", io_, ".view.byteOffset + ", io_, ".offset, ", io_, ".view.byteOffset + ", io_, ".offset + _n));");
+        keep_place();
         // a peek takes nothing
         if (track_offset) {
             auto s = w.indent_scope();
@@ -2188,7 +2446,12 @@ DEFINE_VISITOR(entry_before) {
         const auto bytes = bits / 8;
         const bool le = wctx.write_data.attribute.endian() == ebm::Endian::little;
         auto io_ = wctx.identifier(wctx.write_data.io_ref);
+        MAYBE(path, ebmcodegen::util::io_error_path(wctx, from_weak(wctx.write_data.field)));
         CodeWriter w;
+        // checked before the write, as a read is
+        w.writeln("if (", io_, ".offset + ", std::to_string(bytes), " > ", io_, ".view.byteLength) {");
+        w.indent_writeln("throw bgn_short_output(", io_, ", ", std::to_string(bytes), ", ", ts_string_literal(path), ");");
+        w.writeln("}");
         if (bits == 8) {
             w.writeln(io_, ".view.set", kind, "(", io_, ".offset, ", target.to_writer(), ");");
         }
@@ -2209,11 +2472,15 @@ DEFINE_VISITOR(entry_before) {
         // Honor the explicit size if EBM provides one; otherwise fall back
         // to the source's full length.
         MAYBE(size_str, get_size_str(wctx, wctx.write_data.size));
+        MAYBE(path, ebmcodegen::util::io_error_path(wctx, from_weak(wctx.write_data.field)));
         CodeWriter w;
         w.writeln("{");
         w.indent_writeln("const _bytes = ", target.to_writer(), ";");
         // Size may be bigint under --use-bigint; coerce to number.
         w.indent_writeln("const _n = Number(", size_str, ");");
+        w.indent_writeln("if (_n > ", io_, ".view.byteLength - ", io_, ".offset) {");
+        w.indent_writeln("    throw bgn_short_output(", io_, ", _n, ", ts_string_literal(path), ");");
+        w.indent_writeln("}");
         w.indent_writeln("new Uint8Array(", io_, ".view.buffer, ", io_, ".view.byteOffset + ", io_, ".offset, _n).set(_bytes.subarray(0, _n));");
         w.indent_writeln(io_, ".offset += _n;");
         {
@@ -2248,6 +2515,7 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("/* eslint-disable */");
         }
         w.writeln();
+        w.write_unformatted(ts_runtime(is_js));
         CodeWriter decls;
         for (auto& stmt_ref : pctx.block.container) {
             MAYBE(d, pctx.visit(stmt_ref));
@@ -2282,6 +2550,10 @@ DEFINE_VISITOR(entry_before) {
             }
             w.writeln("}");
         }
+        if (pctx.flags().trace) {
+            ts_write_text(w, ts_trace_helpers(is_js));
+            w.writeln();
+        }
         if (pctx.config().use_safe_integer_helpers) {
             // A number holds integers exactly only up to 2^53 - 1
             w.writeln("function brgen_to_number(value", is_js ? "" : ": bigint", ")", is_js ? "" : ": number", " {");
@@ -2289,7 +2561,7 @@ DEFINE_VISITOR(entry_before) {
                 auto scope = w.indent_scope();
                 w.writeln("const result = Number(value);");
                 w.writeln("if (!Number.isSafeInteger(result)) {");
-                w.indent_writeln("throw new Error(\"integer \" + value + \" is out of the range a number represents exactly; generate with --use-bigint to handle it\");");
+                w.indent_writeln("throw new BgnError(BgnErrorKind.UNSUPPORTED, \"\", \"integer \" + value + \" is out of the range a number represents exactly; generate with --use-bigint to handle it\");");
                 w.writeln("}");
                 w.writeln("return result;");
             }
@@ -2298,7 +2570,7 @@ DEFINE_VISITOR(entry_before) {
             {
                 auto scope = w.indent_scope();
                 w.writeln("if (!Number.isSafeInteger(value)) {");
-                w.indent_writeln("throw new Error(value + \" is not an integer in the range a number represents exactly; generate with --use-bigint to handle it\");");
+                w.indent_writeln("throw new BgnError(BgnErrorKind.UNSUPPORTED, \"\", value + \" is not an integer in the range a number represents exactly; generate with --use-bigint to handle it\");");
                 w.writeln("}");
                 w.writeln("return BigInt(value);");
             }
@@ -2351,7 +2623,8 @@ DEFINE_VISITOR(entry_before) {
             {
                 auto scope = w.indent_scope();
                 w.writeln("if (value == null) {");
-                w.indent_writeln("throw new Error(name + \" is not present\");");
+                // in a decode the input has not the field, and in an encode the value has not
+                w.indent_writeln("throw new BgnError(BgnErrorKind.INVALID, name, \"not present\");");
                 w.writeln("}");
                 w.writeln("return value;");
             }

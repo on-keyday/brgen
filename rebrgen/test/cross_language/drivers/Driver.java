@@ -96,7 +96,7 @@ public class Driver {
             return b.append(']').toString();
         }
         StringBuilder b = new StringBuilder("{");
-        members(v, b);
+        members(v, b, new java.util.HashSet<>());
         return b.append('}').toString();
     }
 
@@ -111,7 +111,7 @@ public class Driver {
     // the storage of a union or of packed bit fields. A key that starts with "?" comes
     // from a getter, which exists for a packed bit field but also for a member of a
     // union, where it gives null when the member is absent.
-    static void members(Object v, StringBuilder b) throws Exception {
+    static void members(Object v, StringBuilder b, java.util.Set<String> names) throws Exception {
         Class<?> c = v.getClass();
         for (Field f : c.getDeclaredFields()) {
             if (Modifier.isStatic(f.getModifiers()) || f.isSynthetic()) {
@@ -124,7 +124,7 @@ public class Driver {
             }
             if (ANONYMOUS.matcher(f.getName()).matches()) {
                 if (isStruct(x)) {
-                    members(x, b);
+                    members(x, b, names);
                 }
                 else if (x.getClass().isArray() || x instanceof Iterable) {
                     put(b, f.getName(), dump(x));
@@ -134,6 +134,7 @@ public class Driver {
             String d = dump(x);
             if (d != null) {
                 put(b, f.getName(), d);
+                names.add(f.getName());
             }
         }
         for (Method m : c.getDeclaredMethods()) {
@@ -141,6 +142,11 @@ public class Driver {
             if (!Modifier.isPublic(mod) || Modifier.isStatic(mod) || m.getParameterCount() != 0 ||
                 m.getReturnType() == void.class || m.isSynthetic() || m.getName().equals("toString") ||
                 m.getName().equals("hashCode")) {
+                continue;
+            }
+            // The storage gave it already, and run.py takes that one. To write both would double the
+            // output for each level of a format that holds itself.
+            if (names.contains(m.getName())) {
                 continue;
             }
             Object x;

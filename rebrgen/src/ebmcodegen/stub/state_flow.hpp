@@ -94,6 +94,7 @@ namespace ebmcodegen::util {
             StateRoots declared;
         };
 
+       public:
         // Calls f for the statements and the expressions right below the body: those that are only
         // referred to (the reader of a read, the declaration of a name) are not below it
         template <class Body, class F>
@@ -123,6 +124,7 @@ namespace ebmcodegen::util {
             });
         }
 
+       private:
         // the first declaration of a state variable of the name
         mutable std::unordered_map<std::string, StateRoot> states;
 

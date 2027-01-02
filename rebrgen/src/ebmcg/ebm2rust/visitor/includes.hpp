@@ -6,6 +6,7 @@
   Available variables:
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
+#include "ebmcodegen/stub/value_lifetime.hpp"
 #include <algorithm>
 #include <format>
 #include <string_view>
@@ -88,24 +89,167 @@ namespace ebm2rust {
         return true;
     }
 
-    // Whether `value` has to be cloned where it is used as a value: a struct (not Copy)
-    // that is a field of another (`self.hdr.type`, `state.conf`), which cannot be moved
-    // out, or held by a variable that is used again later (FUNCTION_DECL_before
-    // computes the last uses into can_move_exprs).
-    ebmgen::expected<bool> needs_clone(auto&& ctx, ebm::ExpressionRef value) {
-        MAYBE(val_type, ctx.template get_field<"type.instance">(value));
-        auto type_kind = val_type.body.kind;
-        if (type_kind != ebm::TypeKind::STRUCT && type_kind != ebm::TypeKind::RECURSIVE_STRUCT) {
+    // Whether a use of a value of the type moves it (it is not Copy)
+    bool is_moved_type(auto&& ctx, ebm::TypeRef ref) {
+        auto type = ctx.get(ref);
+        if (!type) {
             return false;
         }
-        MAYBE(val_expr, ctx.get(value));
-        if (val_expr.body.kind == ebm::ExpressionKind::MEMBER_ACCESS) {
+        switch (type->body.kind) {
+            case ebm::TypeKind::STRUCT:
+            case ebm::TypeKind::RECURSIVE_STRUCT:
+            case ebm::TypeKind::VECTOR:
+                return true;
+            case ebm::TypeKind::ARRAY:
+                return is_moved_type(ctx, *type->body.element_type());
+            default:
+                return false;
+        }
+    }
+
+    const ebmcodegen::util::ValueLifetimes& value_lifetimes(auto&& ctx) {
+        auto& lifetimes = ctx.config().value_lifetimes;
+        if (!lifetimes) {
+            lifetimes = ebmcodegen::util::find_value_lifetimes(ctx);
+        }
+        return *lifetimes;
+    }
+
+    // the name of a parameter that is a `&[T]` (param_visitor), or of a variable that refers to one
+    bool is_slice_parameter(auto&& ctx, ebm::ExpressionRef value) {
+        auto expr = ctx.get(value);
+        auto id = expr && expr->body.kind == ebm::ExpressionKind::IDENTIFIER ? expr->body.id() : nullptr;
+        auto decl = id ? ctx.get(from_weak(*id)) : nullptr;
+        if (decl && ctx.config().slice_variables.contains(get_id(decl->id))) {
             return true;
         }
-        else if (val_expr.body.kind == ebm::ExpressionKind::IDENTIFIER) {
-            return !ctx.config().can_move_exprs.contains(get_id(value));
+        auto param = decl ? decl->body.param_decl() : nullptr;
+        return param && !param->is_mutated() && !param->is_state_variable() && ctx.get_kind(param->param_type) == ebm::TypeKind::VECTOR;
+    }
+
+    // a format that is only read is a parameter `&T`
+    bool is_reference_parameter(auto&& ctx, ebm::StatementRef ref) {
+        auto decl = ctx.get(ref);
+        auto param = decl ? decl->body.param_decl() : nullptr;
+        return param && ctx.get_kind(param->param_type) == ebm::TypeKind::STRUCT && value_lifetimes(ctx).read_parameters.contains(get_id(decl->id));
+    }
+
+    // the name of a variable or a parameter that is a reference
+    bool is_reference_variable(auto&& ctx, ebm::ExpressionRef value) {
+        auto expr = ctx.get(value);
+        auto id = expr && expr->body.kind == ebm::ExpressionKind::IDENTIFIER ? expr->body.id() : nullptr;
+        auto decl = id ? ctx.get(from_weak(*id)) : nullptr;
+        return decl && (ctx.config().reference_variables.contains(get_id(decl->id)) || is_reference_parameter(ctx, decl->id));
+    }
+
+    // Whether `value` has to be cloned where `statement` uses it as a value: one that is not Copy and
+    // is a field of another or an element (`self.hdr.type`, `state.conf`), which cannot be moved
+    // out, or is held by a variable that is used again later.
+    ebmgen::expected<bool> needs_clone(auto&& ctx, std::optional<ebm::StatementRef> statement, ebm::ExpressionRef value) {
+        MAYBE(expr, ctx.get(value));
+        if (!is_moved_type(ctx, expr.body.type)) {
+            return false;
+        }
+        switch (expr.body.kind) {
+            case ebm::ExpressionKind::MEMBER_ACCESS:
+            case ebm::ExpressionKind::INDEX_ACCESS:
+                return true;
+            case ebm::ExpressionKind::IDENTIFIER: {
+                if (!statement || is_slice_parameter(ctx, value) || is_reference_variable(ctx, value)) {
+                    return true;
+                }
+                MAYBE(stmt, ctx.get(*statement));
+                return !value_lifetimes(ctx).last_uses.contains({get_id(stmt.id), get_id(expr.id)});
+            }
+            default:
+                return false;
+        }
+    }
+
+    // `text`, the code of `value`, as a value of its own
+    ebmgen::expected<std::string> owned_value(auto&& ctx, std::optional<ebm::StatementRef> statement, ebm::ExpressionRef value, std::string text) {
+        MAYBE(clone_value, needs_clone(ctx, statement, value));
+        if (!clone_value || text.ends_with(".clone()")) {  // the getter of a property has made one
+            return text;
+        }
+        if (is_slice_parameter(ctx, value)) {
+            return ctx.flags().zero_copy ? "Cow::Owned(" + text + ".to_vec())" : text + ".to_vec()";
+        }
+        return text + ".clone()";
+    }
+
+    // The code of a place that is changed: a Cow on the way to it (--zero-copy) and a field that holds
+    // a recursive format are reached through a mutable reference.
+    auto visit_changed_place(auto&& ctx, ebm::ExpressionRef place) {
+        auto& places = ctx.config().written_places;
+        const auto outer = places;
+        for (auto expr = ctx.get(place); expr;) {
+            places.insert(get_id(expr->id));
+            const auto kind = expr->body.kind;
+            expr = kind == ebm::ExpressionKind::MEMBER_ACCESS || kind == ebm::ExpressionKind::INDEX_ACCESS ? ctx.get(*expr->body.base()) : nullptr;
+        }
+        auto result = ctx.visit(place);
+        places = outer;
+        return result;
+    }
+
+    bool is_changed_place(auto&& ctx, ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        return expr && ctx.config().written_places.contains(get_id(expr->id));
+    }
+
+    // Whether the way to the place has to be written in another way if it is changed
+    bool has_other_way_to_change(auto&& ctx, ebm::ExpressionRef place) {
+        for (auto expr = ctx.get(place); expr;) {
+            const auto kind = expr->body.kind;
+            if (kind != ebm::ExpressionKind::MEMBER_ACCESS && kind != ebm::ExpressionKind::INDEX_ACCESS) {
+                return false;
+            }
+            const auto base = *expr->body.base();
+            expr = ctx.get(base);
+            const auto type = expr ? ctx.get_kind(expr->body.type) : std::nullopt;
+            if (kind == ebm::ExpressionKind::INDEX_ACCESS && type == ebm::TypeKind::VECTOR) {
+                return true;
+            }
+            if (type == ebm::TypeKind::RECURSIVE_STRUCT && expr->body.kind != ebm::ExpressionKind::SELF && !ctx.config().holder_copies.contains(get_id(base))) {
+                return true;
+            }
         }
         return false;
+    }
+
+    bool is_part_of_self(auto&& ctx, ebm::ExpressionRef place) {
+        for (auto expr = ctx.get(place); expr;) {
+            const auto kind = expr->body.kind;
+            if (kind == ebm::ExpressionKind::SELF) {
+                return true;
+            }
+            expr = kind == ebm::ExpressionKind::MEMBER_ACCESS || kind == ebm::ExpressionKind::INDEX_ACCESS ? ctx.get(*expr->body.base()) : nullptr;
+        }
+        return false;
+    }
+
+    // the array that is only read here: a cast of it to a vector makes no new one
+    ebm::ExpressionRef without_vector_cast(auto&& ctx, ebm::ExpressionRef ref) {
+        auto expr = ctx.get(ref);
+        auto cast = expr ? expr->body.type_cast_desc() : nullptr;
+        if (!cast || ctx.get_kind(expr->body.type) != ebm::TypeKind::VECTOR) {
+            return ref;
+        }
+        const auto from = ctx.get_kind(cast->from_type);
+        return from == ebm::TypeKind::VECTOR || from == ebm::TypeKind::ARRAY ? cast->source_expr : ref;
+    }
+
+    // The code of an array of which an element or the length is read, or an element is changed
+    ebmgen::expected<std::string> visit_array_to_read(auto&& ctx, ebm::ExpressionRef array) {
+        MAYBE(code, ctx.visit(without_vector_cast(ctx, array)));
+        auto text = code.to_string();
+        // the getter of a property gives a reference, which is enough here
+        constexpr std::string_view clone = ".unwrap().clone()";
+        if (text.ends_with(clone)) {
+            text.resize(text.size() - std::string_view(".clone()").size());
+        }
+        return text;
     }
 
     enum class FunctionFlags : std::uint64_t {
@@ -341,7 +485,7 @@ namespace ebm2rust {
         if (failed.empty()) {
             return arm_getter(ctx, text, false, variant_index);
         }
-        return std::format("(match &{} {{ {}{}::V{}(x) => x, _ => {} }})", text, ctx.config().variant_prefix, get_id(base_expr.body.type), variant_index, failed);
+        return std::format("(match &{} {{ {}::V{}(x) => x, _ => {} }})", text, get_visitor(ctx).module_.variant_name(base_expr.body.type, ctx.config().variant_prefix), variant_index, failed);
     }
 
     // The value whose methods read and write the shared storage word of a union: `union_field` is
@@ -671,7 +815,8 @@ impl<T: std::io::BufRead + std::io::Seek + ?Sized> BrgenBufReadSeek for T {}
         if (auto it = ctx.config().variant_names.find(get_id(variant)); it != ctx.config().variant_names.end()) {
             return it->second.name;
         }
-        return std::format("{}{}", ctx.config().variant_prefix, get_id(variant));
+        // not a field of a format: the name of its place in the .bgn (question 8)
+        return ctx.module().variant_name(variant, ctx.config().variant_prefix);
     }
 
     // What is read inside of a subrange. A read past the end of a range that is known is wrong data
@@ -692,5 +837,37 @@ impl<T: std::io::BufRead + std::io::Seek + ?Sized> BrgenBufReadSeek for T {}
         }
         w.writeln(is_async ? "}.await;" : "})();");
         w.writeln("_range.map_err(", mark ? "brgen_whole_input_error" : "brgen_range_error", ")?;");
+    }
+
+    // Whether the value of `target.push(value)` reads the variable or the field that the target borrows
+    // before the value is there: `r.to_mut()` and `r[i].list` do, `r.list` does not.
+    inline bool borrows_what_it_reads(std::string_view target, std::string_view value) {
+        const auto end = std::min(target.find('['), target.find(".to_mut()"));
+        if (end == std::string_view::npos) {
+            return false;
+        }
+        auto is_word = [](char c) {
+            return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.';
+        };
+        const auto place = target.substr(0, end);
+        for (auto at = value.find(place); at != std::string_view::npos; at = value.find(place, at + 1)) {
+            const auto next = at + place.size();
+            if ((at == 0 || !is_word(value[at - 1])) && (next == value.size() || value[next] == '.' || !is_word(value[next]))) {
+                return true;
+            }
+        }
+        // a method reads all of the object
+        if (place.starts_with("self.")) {
+            for (auto at = value.find("self."); at != std::string_view::npos; at = value.find("self.", at + 1)) {
+                auto name = at + 5;
+                while (name < value.size() && (is_word(value[name]) && value[name] != '.')) {
+                    name++;
+                }
+                if (name < value.size() && value[name] == '(') {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }  // namespace ebm2rust

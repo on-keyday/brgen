@@ -1,0 +1,80 @@
+# ebm2systemverilog は検証用の class から始め、Verilator で試験する
+
+## 日付
+
+2027-01-02
+
+## 状態
+
+案 (2027-01-02)。code はまだ無い。親の task と operator の確認を待つ。
+
+## 判断
+
+最初の ebm2systemverilog は、testbench で使う形 (検証用) を書く。format は `class`、可変長の配列は動的配列 `byte unsigned x[]`、
+入力と出力は queue `byte unsigned q[$]`、失敗は関数が返す `BgnError` の handle (成功は `null`)。
+試験の道具は image にある Verilator 5.054 (`verilator --binary`)。Icarus Verilog 13.0 は、この形を通せない (下の表) ので使わない。
+合成できる形 (回路) は、固定長の format だけを `typedef struct packed` にする形を、別の ADR で後に考える。
+
+下の「確かめた」は `rebrgen/save/sv_probe/` の手書きの probe で、Verilator 5.054 と Icarus 13.0 で試した物。
+
+## 最初の対象: 検証用か、合成できる形か
+
+| | 検証用 (class、queue、動的配列) | 合成できる形 |
+|---|---|---|
+| 使う人 | testbench で packet を作る・読む人 (scoreboard、UVM の sequence) | 回路の中で header を読む人 |
+| .bgn の範囲 | 全部 (可変長、再帰、union、fn) | 固定長の format だけ。可変長の配列、再帰、動的な memory は合成できない |
+| EBM との距離 | 近い。EBM の順に読む code を、そのまま SV の function に書ける (他の言語と同じ) | 遠い。1 clock に 1 byte の状態機械 (ready/valid) に直す、別の変換が要る |
+| 試験 | unictest をそのまま使える (入力の file を読み、encode して比べる) | 同じ unictest に載せるには testbench が要る |
+
+検証用を先にする。他の言語と同じ EBM の流れで全部の .bgn を扱え、unictest の全件で確かめられる。
+合成できる形のうち、固定長の header (IPv4、UDP、TCP の固定部) を `typedef struct packed` に写す形は小さく、両方の道具で動いた
+(`h = 32'h45000054` で `version=4 ihl=5 total_length=84`)。これは後の別の mode の候補。
+
+## 道具 (network 無しの環境)
+
+| 道具 | 有無 | 結果 |
+|---|---|---|
+| Verilator 5.054 | image にある (`/usr/local/bin/verilator`) | class、継承と virtual、queue、動的配列 (`new[n](old)` も)、unpacked struct、`ref` 引数、`$sformatf`、`$fopen`/`$fgetc`/`$fwrite`、`$value$plusargs`、enum に名前の無い値 (`kind_t'(9)`) が全部動いた。1 つの小さい program の build (C++ の compile) に約 8〜10 秒、`obj_dir` は約 1 MB |
+| Icarus Verilog 13.0 | image にある | 使えない。unpacked struct は `sorry: not supported`、function の引数は input だけ (`ref`/`inout` は error)、class の動的配列の `foreach` は error |
+| yosys、slang、verible、sv2v | 無い | 合成できる形を試す時に yosys を image に足す (その時の ADR で) |
+
+Verilator の注意 (確かめた): tagged union は `Unsupported`。`$fread` は動的配列に読めない (`$fgetc` の繰り返しで読む)。
+`bit` (2 値) では 0 割りと 0 の剰余が 0、`longint` の最小値 ÷ -1 が 0、64 以上の shift が 0 になる。標準では x なので、
+生成した code は他の言語と同じく先に調べて `BgnError` を返す。
+
+## 型と値
+
+| .bgn | SystemVerilog |
+|---|---|
+| 符号無し・符号付きの整数 | `bit [n-1:0]` (u24 は `bit [23:0]`、幅そのまま)、`longint unsigned` / `longint` を計算に。2 値 (`bit`) にして x を持ち込まない |
+| enum | `typedef enum bit [n-1:0]`。名前の無い値も持てる (確かめた。`name()` は空) |
+| format | `class`。handle なので `=` は共有 (Julia と同じ)。.bgn の代入は生成した `copy()` (深い写し) |
+| 固定長の配列 | unpacked の `T x[N]` (値として写る) |
+| 可変長の配列 | 動的配列 `T x[]` |
+| union | tagged union が Verilator に無いので、kind と各 member を持つ class (Julia と同じ形) |
+| 自分を含む format | class の handle (無い事は `null`) |
+| 入力、出力 | `byte unsigned q[$]` と位置 (`ref int pos`)。`decode(const ref byte unsigned data[$], ref int pos)` |
+
+## 失敗の返し方
+
+SV に例外は無い。`decode` と `encode` と fallible な fn は `BgnError` の handle を返し、成功は `null`。生成した code は呼ぶたびに
+`if (e != null) return e;` で伝える。`BgnError` は ADR 0074 の kind (`BGN_SHORT_INPUT` などの enum)、msg、path、offset、needed を持つ。
+`$fatal` と `$error` は使わない (利用者の testbench が止まる)。
+
+## 試験 (unictest)
+
+format ごとに harness の `module` を書き、`verilator --binary` で 1 回 build して入力ごとに走らせる (Julia の precompile と同じ形)。
+build が 1 つ約 10 秒なので、750 の format で 2 並列なら 1 組 1 時間強。C++ の compile は ccache (`OBJCACHE`) で速くなる見込み (未確認)。
+option set の 2 つ目の候補は `-O3` (最適化で結果が変わらない事)。
+
+## 代替案
+
+- 合成できる形を先にする: 可変長と再帰を断ると、.bgn の多くが生成できず、unictest の大半が setup の失敗になる。
+- Icarus でも動く小さい部分集合に書く (class を使わず、module の task と global の配列): 1 つの program に同じ format を 2 つ持てず、再帰を書けない。
+- DPI で C (ebm2c) を呼ぶ: SV の code ではなくなる。既に ebm2c があるので、利用者はそれを使える。
+
+## 問い
+
+1. 最初を検証用にしてよいか。
+2. 合成できる形 (固定長の format の `struct packed`) は、別の ADR で後にする、でよいか。
+3. 名前: `ebm2systemverilog` か `ebm2sv` か。

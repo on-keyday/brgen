@@ -1,0 +1,14 @@
+input.endian = config.endian.big
+
+# names that are words of some languages: the text of an error has them as they are here
+format Words:
+    end :u8
+    type :u8
+    from :u8
+    self_len :u8
+    end < 9
+    type < 9
+    local :[from]u8
+    val :[type]u8
+    begin :u16
+    begin != 7

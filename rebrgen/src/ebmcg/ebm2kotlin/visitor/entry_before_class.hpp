@@ -439,6 +439,23 @@ DEFINE_VISITOR(entry_before) {
         return CODE("bgnCopy(", value, ")");
     };
     config.parameter_copy_prefix = "var ";
+    config.fallible_call_visitor = [](Context_Statement_FALLIBLE_CALL& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        auto add = ctx.add_writer();
+        MAYBE(call, ctx.visit(ctx.fallible_call.call));
+        MAYBE(got, ctx.get_writer());
+        w.write(std::move(got.get()));
+        if (is_nil(ctx.fallible_call.target)) {
+            w.writeln(call.to_writer());
+            return w;
+        }
+        MAYBE(call_type, effective_type(ctx, ctx.fallible_call.call));
+        MAYBE(assign, kotlin_store(ctx, ctx.fallible_call.target, call_type, call.to_string()));
+        w.write(assign);
+        return w;
+    };
+
     config.assignment_custom = [](Context_Statement_ASSIGNMENT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
@@ -633,6 +650,7 @@ DEFINE_VISITOR(entry_before) {
         const bool getter = ctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER || ctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_GETTER;
         const bool as_property = method && getter && ctx.func_decl.params.container.empty() && !ret.empty();
         CodeWriter w;
+        write_fail_reason(ctx, w);
         if (as_property) {
             name = accessor_name(ctx, from_weak(ctx.func_decl.parent_format), name);
             w.writeln("val ", name, ": ", ret);
@@ -772,6 +790,7 @@ DEFINE_VISITOR(entry_before) {
     // Errors are thrown: `if IS_ERROR(x)` is never needed
     config.skip_is_error_if_statement = true;
 
+    config.failure_is_exception = true;
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         // ADR 0074: <path>: <what>, which the constructor puts together

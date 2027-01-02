@@ -1234,7 +1234,7 @@ static inline EBM_MAYBE_UNUSED int ebm_vector_append(DecoderInput* dinput, Encod
                 return {};
             };
             auto write_union = [&](auto&& write_union, Union& u) -> expected<void> {
-                auto ident = std::format("{}{}", ctx.config().variant_prefix, get_id(u.id));
+                auto ident = ctx.module().variant_name(u.id, ctx.config().variant_prefix);
                 CodeWriter parent;
                 CodeWriter union_w;
                 union_w.writeln("typedef union ", ident, " {");
@@ -1257,7 +1257,7 @@ static inline EBM_MAYBE_UNUSED int ebm_vector_append(DecoderInput* dinput, Encod
                 if (!written_unions.insert(v.id).second) {
                     return {};
                 }
-                auto ident = std::format("{}{}", ctx.config().variant_prefix, get_id(v.id));
+                auto ident = ctx.module().variant_name(v.id, ctx.config().variant_prefix);
                 CodeWriter w_var;
                 w_var.writeln("typedef struct {");
                 {

@@ -58,6 +58,9 @@ namespace ebmcodegen::util {
         // that it gets is its own (a copy, or the value of a variable that frees what it holds). That changes the
         // old value for those that share it, which are copied then; the assignment copies as well (ValueCopies::frees)
         bool assign_frees = false;
+        // a variable that gets a value is another name of the place of that value (the interpreter ebm2rmw): an
+        // assignment writes over the place, which changes the value for all names of it
+        bool assign_in_place = false;
     };
 
     // How the elements of an array are copied
@@ -463,7 +466,7 @@ namespace ebmcodegen::util {
             switch (stmt->body.kind) {
                 case ebm::StatementKind::ASSIGNMENT:
                     // an assignment that frees the old value changes it, for the values that share it
-                    stored(node, *stmt->body.target(), freeing.contains(get_id(stmt->id)) ? Store::fill : Store::assign);
+                    stored(node, *stmt->body.target(), sharing.assign_in_place || freeing.contains(get_id(stmt->id)) ? Store::fill : Store::assign);
                     break;
                 case ebm::StatementKind::APPEND:
                     stored(node, *stmt->body.target(), Store::append);
@@ -839,11 +842,11 @@ namespace ebmcodegen::util {
 
             std::set<Id> changed_here;
             each(*root, [&](Node& node) { changed_here.insert(node.changed.begin(), node.changed.end()); });
-            std::set<Id> stored_here;  // a store into an element of it or into all of it
+            std::set<Id> stored_here;  // a store into an element or a field of it or into all of it
             if (sharing.constant_parameters) {
                 each(*root, [&](Node& node) {
                     if (is_store(node)) {
-                        if (auto place = place_of(*node.stmt->body.target()); place && place->path.size() == 1) {
+                        if (auto place = place_of(*node.stmt->body.target()); place && !place->path.empty()) {
                             stored_here.insert(place->path[0]);
                         }
                     }

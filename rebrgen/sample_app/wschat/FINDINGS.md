@@ -16,6 +16,9 @@ of the round that found each point.
   the `.bgn` changes. New since round 1: `case_of_ExtendedPayloadLength` and `case_of_MaskingKey` are plain
   members, but the page does not say whether a user may set them. Which members a user may write directly and
   which only through setters is still not written anywhere.
+- Now (ADR 0083): the packed byte is `bits_FIN_Opcode`, the union types are `Frame_Opcode`,
+  `Frame_PayloadLength` and `Frame_Mask`. The members that hold them are still `tmp160`, `tmp158`, `tmp157`
+  (decided: the holder of a union keeps its name), and the names of the parameters of the setters are numbers.
 - Avoided: only `PayloadLength`, `Mask` and `Payload` are written directly; the rest goes through the setters.
 - Fix: ebmgen / ebm2c (names from the fields, as ebm2rust now does for the branch enums: ADR 0044), and a line in
   c_output.md on the setters.

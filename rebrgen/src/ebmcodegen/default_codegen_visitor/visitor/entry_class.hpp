@@ -18,11 +18,19 @@ DEFINE_VISITOR(entry) {
     using namespace CODEGEN_NAMESPACE;
     auto& root = ctx.visitor.wm.root;
     MAYBE_VOID(no_range, check_no_range_as_length(ctx));
+    if (ctx.flags().trace && !ctx.config().trace_spelling) {
+        return unexpect_error("--trace is not supported by {} yet", ctx.visitor.program_name);
+    }
     if (!ctx.config().subrange_offset_is_followed) {
         MAYBE_VOID(no_offset, check_no_subrange_at_offset(ctx));
     }
     if (!ctx.config().failure_is_exception && !ctx.config().has_fallible_call_hook && !ctx.config().fallible_call_visitor) {
         MAYBE_VOID(no_failing, check_no_failing_function(ctx));
+    }
+    // the parts that the .bgn does not name get names from the format and the place (ADR 0083);
+    // a language that wants another form of them enables them first, with its style
+    if (!ctx.module().location_names_enabled()) {
+        ctx.module().enable_location_names();
     }
     MAYBE(entry_point, ctx.get_entry_point());
     MAYBE(result, ctx.visit(entry_point));
@@ -35,6 +43,23 @@ DEFINE_VISITOR(entry) {
         }
         if (auto raw = ctx.module().get_identifier(stmt.id)) {
             ctx.output().type_names.emplace_back(raw->body.data, ctx.identifier(stmt.id));
+        }
+    }
+    // the names of the fields that the .bgn does not name (the tests leave them out by these names,
+    // not by their form)
+    {
+        auto& unnamed = ctx.output().unnamed_fields;
+        // as the fields of the formats refer to them: two fields that are the same (`:"\0"` twice) are
+        // one statement and an alias of it, each with a name (tftp.bgn: unnamed1, unnamed2)
+        for (auto& ref : ctx.module().unnamed_fields()) {
+            unnamed.push_back(std::string(ctx.identifier(ref)));
+        }
+        std::ranges::sort(unnamed);
+        unnamed.erase(std::unique(unnamed.begin(), unnamed.end()), unnamed.end());
+        for (auto& type : ctx.module().module().types) {
+            if (type.body.kind == ebm::TypeKind::STRUCT_UNION || type.body.kind == ebm::TypeKind::VARIANT) {
+                ctx.output().union_types.push_back(ctx.module().variant_name(type.id));
+            }
         }
     }
     if (ctx.config().auto_output_root) {

@@ -1,0 +1,23 @@
+[package]
+name = "pcapstat"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+publish = false
+
+[[bin]]
+name = "pcapstat"
+path = "src/main.rs"
+
+# not in src/bin/, which the .gitignore of the repository leaves out
+[[bin]]
+name = "mkpcap"
+path = "src/mkpcap/main.rs"
+
+# No dependencies: the generated code needs only the standard library.
+[dependencies]
+
+[profile.release]
+debug = 1
+
+[workspace]

@@ -9,14 +9,15 @@ import re
 import struct
 import sys
 
-# These come from an explicit check in the generated code. Any other exception type
-# (TypeError, IndexError, ...) is reported as a crash.
+# These, a BgnError and an Exception that is of no other class come from an explicit check in the
+# generated code. Any other exception type (TypeError, IndexError, ...) is reported as a crash.
 EXPLICIT = (EOFError, AssertionError)
 ANONYMOUS = re.compile(r"^field\d+$")
 
 
 def is_crash(e):
-    return not (type(e) is Exception or isinstance(e, EXPLICIT))
+    # every generated module has a BgnError of its own
+    return not (type(e) is Exception or isinstance(e, EXPLICIT) or any(c.__name__ == "BgnError" for c in type(e).__mro__))
 
 
 def dump(v):

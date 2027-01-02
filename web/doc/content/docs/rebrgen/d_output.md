@@ -77,7 +77,7 @@ format Message:
 |---|---|
 | 符号無し整数 | 入る幅の `ubyte` `ushort` `uint` `ulong` (u24 は `uint`)。encode の時に幅に入るかを調べる |
 | 符号付き整数 | `byte` `short` `int` `long` |
-| 浮動小数点 | f16 と f32 は `float`、f64 は `double`。f32 の signaling NaN の bit は読み書きで残る。既定の値は `0` (D の `.init` の NaN ではない) |
+| 浮動小数点 | f32 は `float`、f16 と f64 は `double`。f32 の signaling NaN の bit は読み書きで残る。既定の値は `0` (D の `.init` の NaN ではない) |
 | 固定長の配列 `[4]u8` | `ubyte[4]` (値として struct の中に入る。要素の合計が 64 KiB を超える物は、生成の時に warning が出る。thread と fiber の stack を超えうるため。既定の `core.thread.Fiber` では 64 KiB で落ちた) |
 | 長さの変わる配列 | `T[]` (GC の slice) |
 | enum | `enum Kind : ubyte`。名前の無い値も持てる (`cast(Kind) 7`)。既定の値は `0` の値 (D の `.init` の最初の member ではない) |

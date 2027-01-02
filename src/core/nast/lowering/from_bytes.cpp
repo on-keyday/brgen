@@ -67,18 +67,27 @@ namespace brgen::nast::lowering {
                 if (auto* req = c.tables.table<Requirements>().get(inner)) {
                     state = state || !req->decode_state_read.empty() || !req->decode_state_write.empty() ||
                             !req->encode_state_read.empty() || !req->encode_state_write.empty();
-                    offset = req->decode_offset || req->encode_offset;
                 }
-                offset = offset || reads_at_offset(c, inner);
+                offset = reads_at_offset(c, inner);
                 // data より前に 1 byte も読まないと、読む物が減らず、終わらない
                 recursive = decode_reaches(c, inner, fmt) &&
                             (p.fixed || element_progress(c, fmt.ref(a)->struct_type) != Progress::some);
+            }
+            // x の型や引数に直に書いた input.offset (`x :[input.offset]u8(input = data)`) は、
+            // 外と中のどちらの位置かが決まっていない
+            bool direct = any_node(a, p.field, [&](NodeAny n) {
+                auto m = n.as_any<MemberAccess>();
+                auto base = m ? strip_paren(a, m.ref(a)->base).as_any<SpecialLiteral>() : Node<SpecialLiteral>{};
+                return base && base.ref(a)->kind == SpecialLiteralKind::input_ && (ident_text(a, m.ref(a)->member) == "offset" || ident_text(a, m.ref(a)->member) == "bit_offset");
+            });
+            if (direct) {
+                return "the field itself uses input.offset, and it is not decided which input it counts in";
             }
             if (state) {
                 return "the field uses a state variable";
             }
             if (offset) {
-                return "the field uses the position in the input";
+                return "the field reads a part of the input at an offset (input.subrange(n, offset))";
             }
             if (recursive) {
                 return std::format("format {} reads itself again from the same bytes, which can go on without end", name_of(a, fmt));

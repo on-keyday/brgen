@@ -37,6 +37,15 @@ def main():
             f"""const std = @import("std");
 const generated = @import("generated.zig");
 
+// encode has an allocator only where it needs one
+fn encode(target: anytype, writer: anytype, allocator: std.mem.Allocator) !void {{
+    if (comptime @typeInfo(@TypeOf(@TypeOf(target.*).encode)).@"fn".params.len == 3) {{
+        try target.encode(writer, allocator);
+    }} else {{
+        try target.encode(writer);
+    }}
+}}
+
 pub fn main() !void {{
     var gpa = std.heap.GeneralPurposeAllocator(.{{}}){{}}; 
     defer _ = gpa.deinit();
@@ -74,7 +83,7 @@ pub fn main() !void {{
     // Encode
     var output_buf: std.ArrayList(u8) = .{{}};
     defer output_buf.deinit(allocator);
-    target.encode(output_buf.writer(allocator)) catch |err| {{
+    encode(&target, output_buf.writer(allocator), allocator) catch |err| {{
         std.debug.print("Encode error: {{}}\\n", .{{err}});
         if (@errorReturnTrace()) |trace| {{
             std.debug.dumpStackTrace(trace.*);
@@ -104,7 +113,7 @@ pub fn main() !void {{
     }};
     var again_buf: std.ArrayList(u8) = .{{}};
     defer again_buf.deinit(allocator);
-    target.encode(again_buf.writer(allocator)) catch |err| {{
+    encode(&target, again_buf.writer(allocator), allocator) catch |err| {{
         std.debug.print("Encode error after a second decode into the same object: {{}}\\n", .{{err}});
         std.process.exit(30);
     }};

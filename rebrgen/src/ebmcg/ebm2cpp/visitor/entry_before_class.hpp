@@ -33,6 +33,234 @@ namespace CODEGEN_NAMESPACE {
         return ret.substr(6);
     }
 
+    // ADR 0074: a failure of the generated code. BRGEN_RT_ERROR (the runtime written at the top of
+    // the file) makes ::futils::error::Error<>(text, Category::lib, kind); with BRGEN_ERROR_DETAIL it
+    // also keeps the path, the offset and the bytes that are missing. offset and needed are
+    // expressions that are evaluated only with BRGEN_ERROR_DETAIL.
+    inline std::string cpp_error(ebm::ErrorKind kind, std::string_view path, std::string_view what, std::string_view offset = "-1", std::string_view needed = "0") {
+        auto text = path.empty() ? std::string(what) : std::format("{}: {}", path, what);
+        return std::format("BRGEN_RT_ERROR({}, \"{}\", \"{}\", {}, {})", static_cast<std::uint32_t>(kind),
+                           futils::escape::escape_str<std::string>(text), futils::escape::escape_str<std::string>(std::string(path)), offset, needed);
+    }
+
+    // where a read or a write of io starts, from the start of the input of the outermost decode
+    // (the RuntimeState companion), or -1 where it is not counted (`input = data`)
+    inline std::string cpp_error_offset(auto&& ctx, ebm::StatementRef io_ref) {
+        if (ebmcodegen::util::has_absolute_offset(ctx, io_ref)) {
+            return "static_cast<std::int64_t>(runtime_state.offset)";
+        }
+        return "-1";
+    }
+
+    // ADR 0074: too few bytes inside of a range of a known length are invalid data, not a short
+    // input; inside of a range that ends with the whole input they stay a short input, also in a
+    // range of a known length around it. The range is read in a lambda, whose error is changed
+    // where it leaves the range.
+    // `base`: of `input = data`, where the bytes of data start in the input of this decode ("-1": not
+    // known). An offset in the error of the range counts from the start of data; it is moved to count
+    // from the start of the input, or is made -1 (brgen::rt::rebase).
+    inline void read_range_body(auto&& ctx, CodeWriter& w, Result& do_io, std::optional<std::string> base = std::nullopt) {
+        using ebmcodegen::util::RangeEnd;
+        const auto end = ebmcodegen::util::range_end(ctx, ctx.sub_byte_range);
+        if (end == RangeEnd::end_of_parent && !base) {
+            w.write(do_io.to_writer());
+            return;
+        }
+        w.writeln("if (auto _range_err = [&]() -> ::futils::error::Error<> {");
+        {
+            auto scope = w.indent_scope();
+            w.write(do_io.to_writer());
+            w.writeln("return ::futils::error::Error<>();");
+        }
+        w.writeln("}()) {");
+        std::string err = "std::move(_range_err)";
+        if (end != RangeEnd::end_of_parent) {
+            err = std::format("::brgen::rt::{}({})", end == RangeEnd::fixed ? "invalid_if_short" : "keep_short", err);
+        }
+        if (base) {
+            err = std::format("::brgen::rt::rebase({}, {})", err, *base);
+        }
+        w.indent_writeln("return ", err, ";");
+        w.writeln("}");
+    }
+
+    // The runtime of the errors (ADR 0074), once for all the generated files of a program.
+    constexpr auto cpp_error_runtime = R"brgenrt(#ifndef BRGEN_RT_ERROR_DEFINED
+#define BRGEN_RT_ERROR_DEFINED
+// A failure of the generated code is a ::futils::error::Error<> of Category::lib whose
+// sub_category is its kind (brgen::rt::error_kind). Its text is "<path>: <what>", with the names of
+// the .bgn.
+// Define BRGEN_ERROR_DETAIL before the first generated header to also get brgen::rt::ErrorDetail
+// (the path, the offset, the bytes that are missing) from err.as<brgen::rt::ErrorDetail>(): a
+// failure then allocates once (an allocation that fails gives the error without the detail). The
+// success path is the same. BRGEN_ERROR_DETAIL has to be the same in the whole program: the
+// generated functions are inline, and two definitions of one of them must not differ.
+namespace brgen::rt {
+    enum class ErrorKind : std::uint32_t {
+        unspecified = 0,
+        short_input = 1,   // the input ended: more bytes may make it decode
+        invalid = 2,       // a check of the .bgn, error(), or a guard failed on the input
+        value = 3,         // encode: a value cannot be encoded
+        short_output = 4,  // encode: the output is full
+        unsupported = 5,   // the generated code cannot do it yet
+    };
+    // a short input in a range that ends with the whole input, which a range of a known length
+    // around it does not make invalid
+    constexpr std::uint32_t keep_short_bit = 0x80000000u;
+    // The kind of err: unspecified unless its category is lib and its sub_category one of the kinds
+    // (the errors of futils itself and of the functions of a .bgn that return another error too).
+    // A short input has one of two sub_category values: 1, or keep_short_bit | 1 where it comes from
+    // a range that ends with the whole input. The mark is not taken off where the decode returns
+    // (that would cost a branch on every return): look at the kind with this function, not at
+    // sub_category() itself.
+    template <class E>
+    constexpr ErrorKind error_kind(const E& err) noexcept {
+        if (err.category() != ::futils::error::Category::lib) {
+            return ErrorKind::unspecified;
+        }
+        auto s = static_cast<std::uint32_t>(err.sub_category());
+        if (s == (keep_short_bit | 1u)) {
+            return ErrorKind::short_input;
+        }
+        return s >= 1 && s <= 5 ? static_cast<ErrorKind>(s) : ErrorKind::unspecified;
+    }
+    // the name of a kind, for a text that a person reads
+    constexpr const char* to_string(ErrorKind kind) noexcept {
+        switch (kind) {
+            case ErrorKind::short_input:
+                return "short_input";
+            case ErrorKind::invalid:
+                return "invalid";
+            case ErrorKind::value:
+                return "value";
+            case ErrorKind::short_output:
+                return "short_output";
+            case ErrorKind::unsupported:
+                return "unsupported";
+            default:
+                return "unspecified";
+        }
+    }
+#ifdef BRGEN_ERROR_DETAIL
+    inline namespace error_detail_v1 {
+        struct ErrorDetail {
+            ErrorKind kind = ErrorKind::unspecified;
+            const char* text = "";     // <path>: <what>
+            const char* path = "";     // the names of the .bgn (Message.body), or ""
+            std::int64_t offset = -1;  // where the read or the write starts, from the start of the input of the
+                                       // outermost decode; -1: not known (a check, a field of `input = data`)
+            std::uint64_t needed = 0;  // of a short_input: the bytes that are missing at least; 0: not known
+            std::uint32_t flags = 0;   // keep_short_bit
+            void error(auto&& out) const {
+                ::futils::strutil::append(out, text);
+                if (offset >= 0) {
+                    ::futils::strutil::append(out, " (at offset ");
+                    ::futils::number::to_string(out, offset);
+                    ::futils::strutil::append(out, ")");
+                }
+            }
+            constexpr ::futils::error::Category category() const noexcept {
+                return ::futils::error::Category::lib;
+            }
+            constexpr std::uint32_t sub_category() const noexcept {
+                return static_cast<std::uint32_t>(kind) | flags;
+            }
+        };
+        template <class T>
+        struct ErrorDetailAllocator {
+            using value_type = T;
+            constexpr ErrorDetailAllocator() = default;
+            template <class U>
+            constexpr ErrorDetailAllocator(const ErrorDetailAllocator<U>&) noexcept {}
+            T* allocate(std::size_t n) noexcept {
+                return static_cast<T*>(::operator new(n * sizeof(T), std::nothrow));
+            }
+            void deallocate(T* p, std::size_t) noexcept {
+                ::operator delete(p);
+            }
+            template <class U>
+            friend constexpr bool operator==(const ErrorDetailAllocator&, const ErrorDetailAllocator<U>&) noexcept {
+                return true;
+            }
+        };
+        inline ::futils::error::Error<> make_error(ErrorDetail detail) {
+            ::futils::error::Error<ErrorDetailAllocator<::futils::byte>> detailed{detail};
+            if (detailed.type() != ::futils::error::ErrorType::ptr) {
+                // the allocation failed: the error without the detail, never a success
+                return ::futils::error::Error<>(detail.text, ::futils::error::Category::lib, detail.sub_category());
+            }
+            return ::futils::error::Error<>(detailed);
+        }
+        inline ::futils::error::Error<> make_error(std::uint32_t kind, const char* text, const char* path, std::int64_t offset, std::uint64_t needed) {
+            return make_error(ErrorDetail{static_cast<ErrorKind>(kind), text, path, offset, needed});
+        }
+    }  // namespace error_detail_v1
+#define BRGEN_RT_ERROR(kind, text, path, offset, needed) ::brgen::rt::make_error(kind, text, path, offset, needed)
+#else
+#define BRGEN_RT_ERROR(kind, text, path, offset, needed) ::futils::error::Error<>(text, ::futils::error::Category::lib, kind)
+#endif
+    namespace internal {
+        struct ErrorTextOf {
+            const char* text = nullptr;
+            constexpr void push_back(char) {}
+        };
+        struct ErrorTextTraits {
+            static constexpr void null_error(auto&&, ::futils::error::Category, std::uint32_t) {}
+            static constexpr void num_error(auto&&, std::int64_t, ::futils::error::Category, std::uint32_t) {}
+            static constexpr void str_error(auto&& out, const char* str, ::futils::error::Category, std::uint32_t) {
+                out.text = str;
+            }
+            static constexpr void categories(auto&&, ::futils::error::ErrorType, ::futils::error::Category, std::uint32_t) {}
+        };
+        // the same error with another kind; err as it is if it is not made by the generated code
+        inline ::futils::error::Error<> with_kind(::futils::error::Error<>&& err, std::uint32_t sub_category) {
+#ifdef BRGEN_ERROR_DETAIL
+            if (auto d = err.as<ErrorDetail>()) {
+                ErrorDetail changed = *d;
+                changed.kind = static_cast<ErrorKind>(sub_category & ~keep_short_bit);
+                changed.flags = sub_category & keep_short_bit;
+                changed.needed = changed.kind == ErrorKind::short_input ? changed.needed : 0;
+                return make_error(changed);
+            }
+#endif
+            if (err.type() != ::futils::error::ErrorType::c_str) {
+                return std::move(err);
+            }
+            ErrorTextOf out;
+            ::futils::error::Error<std::allocator<::futils::byte>, void, std::uint32_t, ErrorTextTraits>(err).error(out);
+            return ::futils::error::Error<>(out.text, ::futils::error::Category::lib, sub_category);
+        }
+    }  // namespace internal
+    // where `input = data` is left: an offset of the error counts from the start of data; base is where
+    // data starts in the input around it (-1: not known, and the offset is not known either)
+    inline ::futils::error::Error<> rebase(::futils::error::Error<>&& err, [[maybe_unused]] std::int64_t base) {
+#ifdef BRGEN_ERROR_DETAIL
+        if (auto d = err.as<ErrorDetail>(); d && d->offset >= 0) {
+            ErrorDetail changed = *d;
+            changed.offset = base >= 0 ? base + d->offset : -1;
+            return make_error(changed);
+        }
+#endif
+        return std::move(err);
+    }
+    // where a range of a known length is left: a short input in it is invalid data
+    inline ::futils::error::Error<> invalid_if_short(::futils::error::Error<>&& err) {
+        if (err.category() != ::futils::error::Category::lib || err.sub_category() != 1u) {
+            return std::move(err);  // another kind, or a short input that ends with the whole input
+        }
+        return internal::with_kind(std::move(err), static_cast<std::uint32_t>(ErrorKind::invalid));
+    }
+    // where a range that ends with the whole input is left: its short input stays one
+    inline ::futils::error::Error<> keep_short(::futils::error::Error<>&& err) {
+        if (err.category() != ::futils::error::Category::lib || err.sub_category() != 1u) {
+            return std::move(err);
+        }
+        return internal::with_kind(std::move(err), keep_short_bit | 1u);
+    }
+}  // namespace brgen::rt
+#endif
+)brgenrt";
+
 }  // namespace CODEGEN_NAMESPACE
 
 DEFINE_VISITOR(entry_before) {
@@ -200,6 +428,10 @@ DEFINE_VISITOR(entry_before) {
         if (ctx.param_decl.is_state_variable() || ctx.param_decl.is_runtime_state()) {
             return CODE(typ.to_writer(), "&");
         }
+        MAYBE(stmt, ctx.get(ctx.item_id));
+        if (ebm2cpp::value_lifetimes(ctx).read_parameters.contains(get_id(stmt.id))) {
+            return CODE("const ", typ.to_writer(), "&");
+        }
         return typ;
     };
 
@@ -211,14 +443,22 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(val, ctx.visit(ctx.value));
             return CODELINE("return ", val.to_writer(), ";");
         }
-        return CODELINE("return ::futils::error::Error<>(\"error\", ::futils::error::Category::lib);");
+        return CODELINE("return ::futils::error::Error<>(\"error\", ::futils::error::Category::lib);");  // no kind: unspecified
     };
 
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(literal_text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
+        MAYBE(path, error_path(ctx, from_weak(ctx.error_report.related_field)));
+        // of a SHORT_INPUT: [the bytes that are missing at least, the bytes that are left]
+        std::string needed = "0";
+        if (ctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && ctx.error_report.arguments.container.size() >= 1) {
+            MAYBE(missing, ctx.visit(ctx.error_report.arguments.container[0]));
+            needed = std::format("static_cast<std::uint64_t>({})", missing.to_string());
+        }
         auto text = futils::escape::escape_str<std::string>(literal_text);
-        return CODELINE(std::format("return ::futils::error::Error<>(\"{}\", ::futils::error::Category::lib);", text));
+        auto path_text = futils::escape::escape_str<std::string>(path);
+        return CODELINE(std::format("return BRGEN_RT_ERROR({}, \"{}\", \"{}\", -1, {});", static_cast<std::uint32_t>(ctx.error_report.kind), text, path_text, needed));
     };
 
     config.is_error_visitor = [](Context_Expression_IS_ERROR& ctx) -> expected<Result> {
@@ -359,7 +599,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("// Some data is found by its offset, which can be before the current position:");
         w.writeln("// a stream may have dropped it already.");
         w.writeln("if (", io_, ".is_stream()) {");
-        w.indent_writeln("return ::futils::error::Error<>(\"decode: this format has data that is found by its offset, so the whole input has to be in memory, not a stream\", ::futils::error::Category::lib);");
+        w.indent_writeln("return ", cpp_error(ebm::ErrorKind::UNSUPPORTED, "", "decode: this format has data that is found by its offset, so the whole input has to be in memory, not a stream"), ";");
         w.writeln("}");
         w.writeln(runtime_state.to_writer(), ".whole_input = ", io_, ".remain();");
         return w;
@@ -376,12 +616,17 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("const std::uint64_t _sub_len = ", length->to_writer(), ";");
             }
             w.writeln("if (_sub_offset > runtime_state.whole_input.size()", length ? " || _sub_len > _sub_rest" : "", ") {");
-            w.indent_writeln("return ::futils::error::Error<>(\"decode: subrange out of the input\", ::futils::error::Category::lib);");
+            // the bytes of the range are outside of the whole input: more of it can have them, also where
+            // a range of a known length is around this one (keep_short)
+            MAYBE(range_path, range_error_path(ctx, ctx.sub_byte_range));
+            w.indent_writeln("return ::brgen::rt::keep_short(", cpp_error(ebm::ErrorKind::SHORT_INPUT, range_path, "input ends: the range is outside of the input", "static_cast<std::int64_t>(_sub_offset)",
+                                                  length ? "(_sub_offset > runtime_state.whole_input.size() ? _sub_offset - runtime_state.whole_input.size() : 0) + (_sub_len > _sub_rest ? _sub_len - _sub_rest : 0)" : "_sub_offset - runtime_state.whole_input.size()"),
+                             ");");
             w.writeln("}");
             w.writeln("::futils::binary::reader ", io_, "{runtime_state.whole_input.substr(static_cast<size_t>(_sub_offset), static_cast<size_t>(", length ? "_sub_len" : "_sub_rest", "))};");
             w.writeln("const auto _rs_start = runtime_state.offset;");
             w.writeln("runtime_state.offset = static_cast<size_t>(_sub_offset);");
-            w.write(do_io.to_writer());
+            read_range_body(ctx, w, do_io);
             w.writeln("runtime_state.offset = _rs_start;");
         }
         w.writeln("}");
@@ -398,14 +643,18 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("const size_t _sub_len = ", length_str.to_writer(), ";");
                 // substr() just stops at the end of the input
                 w.writeln("if (!", parent_io_, ".load_stream(_sub_len)) {");
-                w.indent_writeln("return ::futils::error::Error<>(\"decode: sub_byte_range is longer than the input\", ::futils::error::Category::lib);");
+                {
+                    // the n bytes of the range are not there yet: a shortage of the parent
+                    MAYBE(range_path, range_error_path(ctx, ctx.sub_byte_range));
+                    w.indent_writeln("return ", cpp_error(ebm::ErrorKind::SHORT_INPUT, range_path, "input ends", cpp_error_offset(ctx, from_weak(ctx.sub_byte_range.parent_io_ref)), std::format("_sub_len - {}.remain().size()", parent_io_)), ";");
+                }
                 w.writeln("}");
                 w.writeln("auto _sub_view = ", parent_io_, ".remain().substr(0, _sub_len);");
                 w.writeln("::futils::binary::reader ", io_, "{_sub_view};");
                 if (track_offset) {
                     w.writeln("const auto _rs_start = runtime_state.offset;");
                 }
-                w.write(do_io.to_writer());
+                read_range_body(ctx, w, do_io);
                 w.writeln(parent_io_, ".offset(_sub_len);");
                 if (track_offset) {
                     w.writeln("runtime_state.offset = _rs_start + _sub_len;");
@@ -421,13 +670,14 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("std::string _sub_buf;");
                 w.writeln("::futils::binary::writer ", io_, "{::futils::binary::resizable_buffer_writer<std::string>(), &_sub_buf, _sub_buf};");
                 w.write(do_io.to_writer());
+                MAYBE(range_path, range_error_path(ctx, ctx.sub_byte_range));
                 w.writeln("if (_sub_buf.size() != static_cast<size_t>(", length_str.to_writer(), ")) {");
-                w.indent_writeln("return ::futils::error::Error<>(\"encode: sub_byte_range length mismatch\", ::futils::error::Category::lib);");
+                w.indent_writeln("return ", cpp_error(ebm::ErrorKind::VALUE, range_path, "the range is not as long as its length"), ";");
                 w.writeln("}");
                 w.writeln("if (!", parent_io_, ".write(_sub_buf)) {");
                 {
                     auto scope2 = w.indent_scope();
-                    w.writeln("return ::futils::error::Error<>(\"encode: sub_byte_range write failed\", ::futils::error::Category::lib);");
+                    w.writeln("return ", cpp_error(ebm::ErrorKind::SHORT_OUTPUT, range_path, "output full", cpp_error_offset(ctx, from_weak(ctx.sub_byte_range.parent_io_ref)), std::format("_sub_buf.size() - {}.remain().size()", parent_io_)), ";");
                 }
                 w.writeln("}");
             }
@@ -452,7 +702,8 @@ DEFINE_VISITOR(entry_before) {
             if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
                 w.writeln("const auto& _sub_src = ", bytes.to_writer(), ";");
                 w.writeln("::futils::binary::reader ", io_, "{::futils::view::rvec(_sub_src.data(), _sub_src.size())};");
-                w.write(do_io.to_writer());
+                // the place of the bytes is known if this function has read them from its input
+                read_range_body(ctx, w, do_io, ebmcodegen::util::range_source_place(ctx, ctx.sub_byte_range).value_or("-1"));
             }
             else {
                 w.writeln("std::string _sub_buf;");
@@ -477,7 +728,8 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("if (!", target_txt.to_writer(), ") {");
                 {
                     auto scope = w.indent_scope();
-                    w.writeln("return ::futils::error::Error<>(\"field not initialized\", ::futils::error::Category::lib);");
+                    MAYBE(field_path, error_path(ctx, from_weak(ctx.init_check.related_function)));
+                    w.writeln("return ", cpp_error(ebm::ErrorKind::VALUE, field_path, "a recursive field is not present"), ";");
                 }
                 w.writeln("}");
                 return w;
@@ -518,7 +770,8 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("if (!std::holds_alternative<", expect_type.to_writer(), ">(", target.to_writer(), ")) {");
             {
                 auto scope = w.indent_scope();
-                w.writeln("return ::futils::error::Error<>(\"unexpected variant type\", ::futils::error::Category::lib);");
+                MAYBE(union_path, union_error_path(ctx, ctx.init_check));
+                w.writeln("return ", cpp_error(ebm::ErrorKind::VALUE, union_path, union_error_text), ";");
             }
             w.writeln("}");
         }
@@ -577,6 +830,43 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // Struct union type: emit inner struct definitions, then generate std::variant
+    // `a = b` of the language copies all but what a std::shared_ptr holds
+    config.value_sharing = ebmcodegen::util::ValueSharing{.recursive_format = true};
+    config.value_copy_wrapper = [](ebmcodegen::util::ValueForm /*form*/, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        return CODE("bgn_copy(", tidy_condition_brace(value), ")");
+    };
+    // A variable that is not used after it gives its value away
+    config.identifier_custom = [](Context_Expression_IDENTIFIER& ictx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto& statements = ictx.config().statements_in_progress;
+        if (statements.empty() || statements.back().depth != 1) {
+            return pass;
+        }
+        MAYBE(expr, ictx.get(ictx.item_id));
+        const auto kind = ictx.get_kind(ictx.type);
+        if ((kind != ebm::TypeKind::VECTOR && kind != ebm::TypeKind::STRUCT && kind != ebm::TypeKind::RECURSIVE_STRUCT) ||
+            !ebm2cpp::value_lifetimes(ictx).last_uses.contains({statements.back().id, get_id(expr.id)}) ||
+            ebm2cpp::is_return(ictx, statements.back().id)) {
+            return pass;
+        }
+        return CODE("std::move(", ictx.identifier(ictx.id), ")");
+    };
+    // A variable that is only read, of a value that stays as it is, refers to it: nothing is copied
+    config.variable_decl_custom = [](Context_Statement_VARIABLE_DECL& vctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        const auto value = vctx.var_decl.initial_value;
+        const auto kind = vctx.get_kind(vctx.var_decl.var_type);
+        const bool is_large = kind == ebm::TypeKind::VECTOR || kind == ebm::TypeKind::ARRAY || kind == ebm::TypeKind::STRUCT || kind == ebm::TypeKind::RECURSIVE_STRUCT;
+        MAYBE(stmt, vctx.get(vctx.item_id));
+        if (vctx.var_decl.is_reference() || is_nil(value) || !is_large || !ebm2cpp::value_lifetimes(vctx).references.contains(get_id(stmt.id)) ||
+            !ebmcodegen::util::is_plain_place(vctx, value)) {
+            return pass;
+        }
+        MAYBE(type, vctx.visit(vctx.var_decl.var_type));
+        MAYBE(text, vctx.visit(value));
+        return CODELINE("const ", type.to_writer(), "& ", vctx.identifier(), " = ", text.to_writer(), ";");
+    };
     // Assignment whose target is a MEMBER_ACCESS to a PROPERTY cannot use
     // the default `target = value` form because the getter returns
     // `const T*` and dereferencing it isn't writable. Call the overloaded
@@ -720,6 +1010,7 @@ DEFINE_VISITOR(entry_before) {
     config.program_decl_custom = [](Context_Statement_PROGRAM_DECL& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         rename_main_function(ctx);
+        MAYBE(name_space, ebm2cpp::output_namespace(ctx));
         CodeWriter w;
 
         // Phase 0: Header prologue
@@ -734,6 +1025,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("#include <optional>");
         w.writeln("#include <variant>");
         w.writeln("#include <memory>");
+        w.writeln("#include <utility>");
         w.writeln("#include <string>");
         w.writeln("");
         w.writeln("#include <binary/flags.h>");
@@ -741,6 +1033,10 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("#include <view/iovec.h>");
         w.writeln("#include <binary/number.h>");
         w.writeln("#include <error/error.h>");
+        w.writeln("#include <new>");
+        w.writeln("#include <utility>");
+        w.writeln("");
+        w.write_unformatted(cpp_error_runtime);
         w.writeln("");
         if (has_f16(ctx)) {
             w.write_unformatted(R"(#ifndef BRGEN_F16_HELPERS
@@ -800,6 +1096,21 @@ inline float brgen_to_f16(double value) {
             w.writeln("");
         }
 
+        const auto& copies = ctx.config().value_copies;
+        const bool has_copies = copies && (!copies->values.empty() || !copies->parameters.empty());
+        if (!name_space.empty()) {
+            // what all the generated files of a program share is before it
+            if (has_copies) {
+                w.write_unformatted(ebm2cpp::copy_helpers);
+            }
+            w.writeln("namespace ", name_space, " {");
+            if (has_copies) {
+                // the bgn_copy of a struct of this file would hide them
+                w.writeln("using ::bgn_copy;");
+            }
+            w.writeln("");
+        }
+
         // Phase 1: Enum definitions + top-level constants + struct forward declarations
         for (const auto& stmt : ctx.module().module().statements) {
             auto enum_decl = stmt.body.enum_decl();
@@ -855,6 +1166,13 @@ inline float brgen_to_f16(double value) {
         }
         w.writeln("");
 
+        if (has_copies) {
+            if (name_space.empty()) {
+                w.write_unformatted(ebm2cpp::copy_helpers);
+            }
+            MAYBE_VOID(copy_functions, ebm2cpp::write_copy_functions(ctx, w));
+        }
+
         // Phase 3: Out-of-class method definitions (full bodies)
         ctx.config().output_phase = OutputPhase::FunctionBodyOnly;
         for (auto& func_ref : outside_functions) {
@@ -871,6 +1189,9 @@ inline float brgen_to_f16(double value) {
         }
 
         ctx.config().output_phase = OutputPhase::Normal;
+        if (!name_space.empty()) {
+            w.writeln("}  // namespace ", name_space);
+        }
         return w;
     };
 
@@ -892,13 +1213,20 @@ inline float brgen_to_f16(double value) {
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         const bool track_offset = !ctx.read_data.attribute.is_peek();
         CodeWriter w;
+        // a field that a later `input = data` reads: where its bytes start, for the offsets of the errors
+        // in it (only where the offset of the input is counted)
+        if (track_offset && ebmcodegen::util::has_absolute_offset(ctx, ctx.read_data.io_ref)) {
+            if (auto place = ebmcodegen::util::keep_range_source_place(ctx, from_weak(ctx.read_data.field))) {
+                w.writeln(*place, " = static_cast<std::int64_t>(runtime_state.offset);");
+            }
+        }
         if (cand == BytesType::array) {
             // Read only size_str bytes; the backing std::array may be larger (e.g. alignment padding).
             w.writeln("if (!", io_name, ".read(::futils::view::wvec(", target.to_writer(), ".data(), ", size_str, "))) {");
             {
                 auto scope = w.indent_scope();
-                MAYBE(layer_str, get_identifier_layer_str(ctx, from_weak(ctx.read_data.field)));
-                w.writeln(std::format("return ::futils::error::Error<>(\"decode: {}: read byte array failed\", ::futils::error::Category::lib);", layer_str));
+                MAYBE(path, io_error_path(ctx, from_weak(ctx.read_data.field)));
+                w.writeln("return ", cpp_error(ebm::ErrorKind::SHORT_INPUT, path, "input ends", cpp_error_offset(ctx, ctx.read_data.io_ref), std::format("{0} - {1}.remain().size()", size_str.to_string(), io_name)), ";");
             }
             w.writeln("}");
             if (track_offset) {
@@ -918,8 +1246,8 @@ inline float brgen_to_f16(double value) {
                 w.writeln("if (!", io_name, ".read(", target.to_writer(), ", _sz)) {");
                 {
                     auto scope2 = w.indent_scope();
-                    MAYBE(layer_str, get_identifier_layer_str(ctx, from_weak(ctx.read_data.field)));
-                    w.writeln(std::format("return ::futils::error::Error<>(\"decode: {}: read bytes failed\", ::futils::error::Category::lib);", layer_str));
+                    MAYBE(path, io_error_path(ctx, from_weak(ctx.read_data.field)));
+                    w.writeln("return ", cpp_error(ebm::ErrorKind::SHORT_INPUT, path, "input ends", cpp_error_offset(ctx, ctx.read_data.io_ref), std::format("_sz - {}.remain().size()", io_name)), ";");
                 }
                 w.writeln("}");
                 if (track_offset) {
@@ -953,8 +1281,8 @@ inline float brgen_to_f16(double value) {
         }
         {
             auto scope = w.indent_scope();
-            MAYBE(layer_str, get_identifier_layer_str(ctx, from_weak(ctx.write_data.field)));
-            w.writeln(std::format("return ::futils::error::Error<>(\"encode: {}: write failed\", ::futils::error::Category::lib);", layer_str));
+            MAYBE(path, io_error_path(ctx, from_weak(ctx.write_data.field)));
+            w.writeln("return ", cpp_error(ebm::ErrorKind::SHORT_OUTPUT, path, "output full", cpp_error_offset(ctx, ctx.write_data.io_ref), std::format("{0} - {1}.remain().size()", size_str.to_string(), io_name)), ";");
         }
         w.writeln("}");
         ebmcodegen::util::append_runtime_offset(ctx, ctx.write_data.io_ref, w, size_str);
@@ -1081,6 +1409,23 @@ inline float brgen_to_f16(double value) {
     // When the method is const (not mutable) AND returns a pointer type,
     // wrap the pointee with const (T* -> const T*) so that &member from within
     // the const method type-checks.
+    // the places of the fields that `input = data` reads (keep_range_source_place), for each function
+    config.function_body_prologue = [](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+        fctx.config().range_source_places.variables.clear();
+        return Result{};
+    };
+    config.function_body_wrapper = [](Context_Statement_FUNCTION_DECL& fctx, Result body) -> expected<Result> {
+        auto places = std::exchange(fctx.config().range_source_places.variables, {});
+        if (places.empty()) {
+            return body;
+        }
+        CodeWriter w;
+        for (auto& place : places) {
+            w.writeln("[[maybe_unused]] std::int64_t ", place, " = -1;");
+        }
+        w.write(body.to_writer());
+        return w;
+    };
     auto format_return_type = [](Context_Statement_FUNCTION_DECL& ctx, Result ret_type) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(ret_type_info, ctx.get(ctx.func_decl.return_type));
@@ -1138,7 +1483,10 @@ inline float brgen_to_f16(double value) {
             w.writeln("inline ", ret_type.to_writer(), " ", name, "(", params, ") {");
             {
                 auto scope = w.indent_scope();
-                MAYBE(body, ctx.visit(ctx.func_decl.body));
+                MAYBE(prologue_, ctx.config().function_body_prologue(ctx));  // as the default flow does
+                (void)prologue_;
+                MAYBE(body_, ctx.visit(ctx.func_decl.body));
+                MAYBE(body, ctx.config().function_body_wrapper(ctx, std::move(body_)));
                 w.write(body.to_writer());
             }
             w.writeln("}");
@@ -1176,7 +1524,10 @@ inline float brgen_to_f16(double value) {
         w.writeln("inline ", ret_type.to_writer(), " ", struct_name, "::", prefix, name, "(", params, ")", const_suffix, " {");
         {
             auto scope = w.indent_scope();
-            MAYBE(body, ctx.visit(ctx.func_decl.body));
+            MAYBE(prologue_, ctx.config().function_body_prologue(ctx));  // as the default flow does
+            (void)prologue_;
+            MAYBE(body_, ctx.visit(ctx.func_decl.body));
+            MAYBE(body, ctx.config().function_body_wrapper(ctx, std::move(body_)));
             w.write(body.to_writer());
         }
         w.writeln("}");

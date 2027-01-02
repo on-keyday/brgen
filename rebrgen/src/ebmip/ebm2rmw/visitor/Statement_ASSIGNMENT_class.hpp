@@ -19,16 +19,21 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "copy.hpp"
 #include "store.hpp"
 DEFINE_VISITOR(Statement_ASSIGNMENT) {
     using namespace CODEGEN_NAMESPACE;
     if (whole_input_init(ctx, ctx.target, ctx.value)) {
         return {};  // the interpreter has the whole input itself
     }
+    if (is_runtime_position(ctx, ctx.target)) {
+        return {};  // the interpreter counts the position itself (PUSH_SUB_INPUT, PUSH_SUB_OUTPUT)
+    }
     /*here to write the hook*/
     auto current_lvalue = ctx.config().is_lvalue;
     ctx.config().is_lvalue = false;
     MAYBE(val, ctx.visit(ctx.value));
+    MAYBE_VOID(owned, own_value(ctx, ctx.item_id, ctx.value));
     ctx.config().is_lvalue = current_lvalue;
     return store_to_target(ctx, ctx.target, val.str_repr);
 }

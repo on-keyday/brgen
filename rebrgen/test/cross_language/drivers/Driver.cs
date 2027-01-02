@@ -77,7 +77,7 @@ public static class Driver {
             return b.Append(']').ToString();
         }
         var s = new StringBuilder("{");
-        MembersOf(v, s);
+        MembersOf(v, s, new HashSet<string>());
         return s.Append('}').ToString();
     }
 
@@ -96,7 +96,7 @@ public static class Driver {
     // the storage of a union or of packed bit fields. A key that starts with "?" comes
     // from a getter (get_X), which exists for a packed bit field but also for a member of
     // a union, where it gives null when the member is absent.
-    static void MembersOf(object v, StringBuilder b) {
+    static void MembersOf(object v, StringBuilder b, HashSet<string> names) {
         Type t = v.GetType();
         foreach (FieldInfo f in t.GetFields(Members)) {
             if (f.IsStatic || f.Name.Contains("<")) {
@@ -108,7 +108,7 @@ public static class Driver {
             }
             if (Anonymous.IsMatch(f.Name)) {
                 if (IsStruct(x)) {
-                    MembersOf(x, b);
+                    MembersOf(x, b, names);
                 }
                 else if (x is IEnumerable) {
                     Put(b, f.Name, Dump(x));
@@ -118,10 +118,17 @@ public static class Driver {
             string d = Dump(x);
             if (d != null) {
                 Put(b, f.Name, d);
+                names.Add(f.Name);
             }
         }
         foreach (MethodInfo m in t.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)) {
             if (m.IsSpecialName || m.GetParameters().Length != 0 || m.ReturnType == typeof(void) || m.IsGenericMethodDefinition) {
+                continue;
+            }
+            string name = m.Name.StartsWith("get_") ? m.Name.Substring(4) : m.Name;
+            // The storage gave it already, and run.py takes that one. To write both would double the
+            // output for each level of a format that holds itself.
+            if (names.Contains(name)) {
                 continue;
             }
             object x;
@@ -133,7 +140,6 @@ public static class Driver {
             }
             string d = Dump(x);
             if (d != null) {
-                string name = m.Name.StartsWith("get_") ? m.Name.Substring(4) : m.Name;
                 Put(b, "?" + name, d);
             }
         }

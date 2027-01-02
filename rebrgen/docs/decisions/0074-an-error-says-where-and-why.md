@@ -163,7 +163,12 @@ EBM に足す物:
     `(at offset N)` を付ける。種類と位置は、範囲の境目と decode / encode の出口の `catch` で決める。
   - Kotlin (`BgnException` の `kind`、`path`、`offset`、`needed`)、Scala (`BgnError` の同じ名前、種類は `BgnErrorKind`)、C# (`Kind`、`Path`、
     `Offset`、`Needed`、種類は `BgnErrorKind`): Java と同じ。同じ入力に同じ種類・位置・文を返す (`test/exception_errors`)。
-- Python と Ruby: 今「足りない」は `EOFError`、他は `Exception` / `RuntimeError`。この分け方は残し、文を変える。
+- Python と Ruby: 「足りない」は `EOFError`、他は `Exception` / `RuntimeError` という前からの分け方を、継承で残す。どちらも属性 `kind` (文字列、`"SHORT_INPUT"` など)、`path`、`offset`、`needed` を持つ。種類・path・不足の数・文は Java と同じ (`test/exception_errors`)。
+  - Python: `BgnError(Exception)` と、種類が SHORT_INPUT の時だけ `BgnShortInput(BgnError, EOFError)`。file ごとに別の class になるので、複数の file の誤りをまとめて受けるなら `EOFError` / `Exception` か、それぞれの `BgnError` を書く。
+  - Ruby: module `BgnError` を、`BgnFailure < RuntimeError` と `BgnShortInput < EOFError` が include する。`rescue BgnError` で両方を受ける。
+  - `offset` は、渡された stream の中の位置 (`tell` / `pos`)。decode を始めた所からではない。読み取りの不足では読み始めの位置、検査の失敗ではその時の stream の位置 (Java は最後の読み取りの始まり。stream はそれを覚えていない)。範囲と `input = data` の中は外の stream の位置に直す。出せない時 (位置の無い stream、stream から読んだのでない data) と encode では `None` / `nil`。位置は失敗した時だけ調べる。
+  - 前から変わる所: 範囲の長さの不一致と union の不一致は、Python では `AssertionError` だった (今は `BgnError`)。配列の後の field が足りない時は `Exception` / `RuntimeError` だった (今は `BgnShortInput` = `EOFError`)。Ruby で `rescue RuntimeError` だけの program は、後の方を受けられなくなる。負の長さと 2^63 以上の長さは、`EOFError` から INVALID (`BgnError` / `BgnFailure`) になった。
+- Ada: `Bgn.Error` の `Needed` は、この言語だけ意味が違い、要る byte 数 (`Left` の残り + 不足)。他の言語の `needed` は不足している byte 数。
 - C と LLVM: 下で分ける。
 
 ### 5. C / C++ / LLVM: 文の大きさの逃げ道
@@ -218,6 +223,31 @@ EBM に足す物:
   - 測った (clang -Os、上の表と同じ 3 つ): `.rodata` dns 5174 → 2518 (見積もり 2237)、websocket 1556 → 1234、elf 15620 → 6778。`EBM_NO_ERROR_TEXT` で 40 / 9 / 37。`.text` は dns 8648 → 7931、文を消した時 6562 → 6729 (種類・offset・値を渡す分)。
 - LLVM: 今は `ret i32 -1` だけで、文は IR の comment にしか無い。C と同じ struct と表を、global の定数で持つ。既定は表を持たない (LLVM の利用者は大きさを気にする)。flag で持たせる。
 - C++: `futils::error::Error` は文を持つ。既定は文を持つ。
+- C++ の実装 (gen/cpp-errors-0074):
+  - 戻り値の型は今の `::futils::error::Error<>` のまま。category は今と同じ `lib` で、今まで 0 だった sub_category に種類 (1〜5) を入れる。取り出すのは `brgen::rt::error_kind(err)` (enum `brgen::rt::ErrorKind`、名前は `brgen::rt::to_string`)。category が `lib` で sub_category が 1〜5 の時だけ種類を返し、他 (futils 自身の error、`lib` の 0x101 など、.bgn の fn が返す別の error) は `unspecified`。
+  - `brgen::rt` は全ての生成 header が `#ifndef BRGEN_RT_ERROR_DEFINED` の中に出すので、1 つの program に何個 include しても 1 度だけ定義される。
+  - 既定では、失敗の所は文字列 literal 1 つと sub_category の即値だけで、確保も例外も無い。成功の道は今と同じ。
+  - include の前に `BRGEN_ERROR_DETAIL` を定義すると、失敗の所で `brgen::rt::ErrorDetail` (種類、道、offset、足りない byte 数) を 1 回確保し、`err.as<brgen::rt::ErrorDetail>()` で取れる。文の最後に ` (at offset N)` が付く。確保に失敗した時は、詳細の無い literal の error を返す (成功にはならない)。生成関数は inline なので、`BRGEN_ERROR_DETAIL` は program 全体で同じにすること (ODR)。混ぜても link は通り、気付けない。生成関数の記号は `BRGEN_ERROR_DETAIL` で変わらず (変えるには全ての生成関数の namespace を変える)、標準の C++ で link の食い違いを誤りにする手段は無い (`#pragma detect_mismatch` は MSVC と clang-cl だけ)。bgp-speaker のように、生成 header を include する翻訳単位を 1 つにするのが確かな形。
+  - offset は、decode が `RuntimeState::offset` を数える format (入力全体を持つ形) の読み取りの所だけ。検査の失敗、encode、`RuntimeState` の無い format は -1 (分からない)。`input = data` の中の offset は、中では data の先頭から数え (ebmgen が位置を 0 にする)、範囲を出る所 (`brgen::rt::rebase`) で、data を読み始めた位置 (ebmcodegen::util の `range_source_places`) を足して入力の先頭からにする。data をこの関数が入力から読んでいない時は -1。
+  - 既定の build の `err.error()` の文は、futils が付ける ` category=lib sub_category=N` で終わる (今までも ` category=lib` が付いていた)。
+  - 範囲の中の不足: 範囲の中を lambda で受け、境目で `brgen::rt::invalid_if_short` (終わりの決まった範囲) か `keep_short` (入力全体で終わる範囲) を呼ぶ。入力全体で終わる範囲の「足りない」は sub_category が `0x80000001` になる (外の範囲が「誤り」に変えないための印)。decode の出口で印を消すと全ての return に分岐が増えるので消さない。種類は必ず `error_kind` で見る。
+  - 試験: `test/cpp_errors/run.py` (CI の checks の generate)。dns、websocket、bgp の header を 1 つの program に入れ、既定と `BRGEN_ERROR_DETAIL` の 2 回 build して、種類、文、道、offset、足りない byte 数、範囲の境目、偽の種類が出ない事を見る。
+  - 文の前と後 (example/dns.bgn):
+
+    | 起きた事 | 前 (int-0102g) | 後 |
+    | --- | --- | --- |
+    | label の途中で入力が終わる | `decode: DNSLabel::tmp470::label: read bytes failed` | `DNSLabel.label: input ends` |
+    | union が条件と別の case を持つ (encode) | `unexpected variant type` | `DNSLabel: the union holds another case than its condition chooses` |
+    | 書く先が足りない | `encode: DNSLabel::tmp470::len: write failed` | `DNSLabel.len: output full` |
+
+  - 測った (clang++ -O2、lab-s2、before/after を交互に 5 回ずつ。成功の道の decode + encode):
+    - dns の 10 入力: 1 周の中央値 7456 ns → 6240 ns。揺れ (5500〜8800 ns) の中。
+    - runner_protocol_message.bgn の 413 入力: 18.20 ms → 18.04 ms。
+    - 遅くはなっていない。
+    - 大きさ: `.text` / `.rodata`
+      - dns: 31604 / 5303 → 31636 / 4807。
+      - message: `.text` 818488 → 821896、`.rodata` は 32.5 KB 減 (入力の data を含む)。
+      - `BRGEN_ERROR_DETAIL` では `.text` が dns 43088、message 1221000 (+49%)。
 
 ## 範囲の中の不足は「足りない」ではなく「誤り」(2026-12-29 承認)
 
@@ -250,14 +280,115 @@ EBM に足す物:
 
 | 言語 | 形 | 「誤り」 |
 |---|---|---|
-| python、ruby、zig | 範囲の reader を別の型にし、不足の error を reader の型で決める | `Exception`、`RuntimeError`、`error.ValidationFailed` |
+| python、ruby、zig | 範囲の reader を別の型にし、不足の error を reader の型で決める | `BgnError`、`BgnFailure` (どちらも `kind` が `"INVALID"`)、`error.ValidationFailed` |
 | rust、rattle | 範囲の中を closure (async は async block) で受け、境目で種類を変える。async の reader と slice の decode には、error を変えられる reader の型が無い | `DecodeError(場所, InvalidData)`、`ArrayLengthMismatch` |
 | go | 範囲の中を関数で囲み、境目で `BgnInvalidIfShort` を呼ぶ (上の「Go の形」) | `BgnKind()` が `invalid` |
 | elixir | 範囲の中を fn で囲み (`Runtime.within`)、境目で種類を変える。入力全体の終わりでの不足は内部の種類 `:end_of_input` にし、外の範囲は変えず、公開の `decode` が `:short_input` にする。`off` が入力の終わりより先の `subrange(.., off)` も「足りない」 | `kind` が `:invalid` |
 | wuffs | 読む前に範囲の残りを見る。範囲の外の byte を待って中断しない | `#validation failed` |
 | java、kotlin、scala、csharp | 範囲の中を `try` で受け、境目で種類を変える。通常の道では何もしない | `BgnError.Kind.INVALID` (kotlin は `BgnException.Kind.INVALID`、scala と csharp は `BgnErrorKind.INVALID`) |
+| cpp | 範囲の中を lambda で受け、境目で `brgen::rt::invalid_if_short` / `keep_short` を呼ぶ。成功の道では空の error を比べるだけ | `brgen::rt::error_kind(err)` が `ErrorKind::invalid` |
 
 試験は `test/range_short` (どちらの種類になるか) と `failing_reader.py` (読み手の失敗)。
+
+## Rust と Zig の種類 (提案、2027-01-02、未承認)
+
+4 の「型・enum で分けられる」の Rust と Zig の形。公開 API が変わるので operator の判断を待つ。
+
+### Rust: 今
+
+```rust
+#[derive(Debug)]
+pub enum Error {
+    PropertySetterError(&'static str),
+    EncodeError(&'static str, std::io::Error),
+    DecodeError(&'static str, std::io::Error),
+    TryFromIntError(std::num::TryFromIntError),
+    ArrayLengthMismatch(&'static str, usize, usize),
+    AssertError(&'static str),
+    InvalidUnionVariant(&'static str),   // 生成 code は使わない
+    BackwardError(usize, usize),         // 生成 code は使わない
+}
+```
+
+種類は variant から決まらない。`AssertError` は decode の検査 (invalid)、同じ文の encode の検査 (value)、
+`Input is too short for the fields after the array` (short input)、`cannot be written yet` (unsupported)、
+`unexpected value` (union)、`Unexpected data` (`decode_exact` の余り) の全部に使われ、
+`ArrayLengthMismatch` も decode (範囲の中が余る) と encode (要素の数) の両方にある。生成器は各所で種類を知っているので、値に持たせる。
+
+### Rust: 案 (勧める: R-b)
+
+```rust
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BgnErrorKind { Unspecified, ShortInput, Invalid, Value, ShortOutput, Unsupported }
+
+#[derive(Debug)]
+pub struct BgnFailure {
+    pub path: &'static str,                    // "DNSLabel.label"、分からなければ ""
+    pub what: std::borrow::Cow<'static, str>,  // "input ends: 5 bytes needed"、"check failed: n <= 10"
+    pub offset: Option<u64>,                   // 読み始め。slice の decode と範囲の中では分かる。std::io::Read では None
+    pub needed: u64,                           // short input / short output の要る byte 数。分からなければ 0
+    pub source: Option<std::io::Error>,        // reader / writer の error
+}
+
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum Error {
+    ShortInput(Box<BgnFailure>),
+    Invalid(Box<BgnFailure>),
+    Value(Box<BgnFailure>),
+    ShortOutput(Box<BgnFailure>),
+    Unsupported(Box<BgnFailure>),
+    Io(std::io::Error),                        // reader / writer のその他の error
+    PropertySetterError(&'static str),         // setter だけが返す。今のまま
+    TryFromIntError(std::num::TryFromIntError),// From があるので残す
+}
+impl Error {
+    pub fn kind(&self) -> BgnErrorKind;        // Io, TryFromIntError は Unspecified、PropertySetterError は Value
+    pub fn failure(&self) -> Option<&BgnFailure>;
+}
+```
+
+`Display` は他の言語と同じ `"<path>: <what> (at offset N)"`。
+今の読み込みの失敗の文には生成器の名前が出る (pcapstat で見つかった: `IPv4Header` の空の入力で
+`tmp466 unexpected EOF: need 1 bytes from tmp17`)。案では path が .bgn の名前 (`IPv4Header.version`) になり、tmp の名前は出ない。
+
+| 失敗 | 今 | 案 |
+|---|---|---|
+| decode: 入力が終わる | `DecodeError("E::data", io UnexpectedEof "unexpected EOF: need 5 bytes from ...")` | `ShortInput { path: "E.data", what: "input ends: 5 bytes needed, 1 left", offset, needed: 4 }` (std::io::Read は残りを言わないので needed 0、offset None) |
+| decode: 長さの決まった範囲の中で終わる | `DecodeError(field, io InvalidData "the range ends early: ...")` | `Invalid { path: 中の field, offset }` |
+| decode: 配列の後ろの field が入らない | `AssertError("Tail.body: Input is too short ...")` | `ShortInput { needed: 最小 }` |
+| decode: 検査、union、範囲の中の余り、`decode_exact` の余り | `AssertError(..)`、`ArrayLengthMismatch(io, n, got)` | `Invalid` |
+| encode: 検査、union、要素の数 | `AssertError(..)`、`ArrayLengthMismatch("E::data", want, got)` | `Value { what: "2 elements, but the length is 3" }` |
+| encode: 書く先が足りない | `EncodeError("E::x", io WriteZero)` | `ShortOutput { source: Some(io), needed: 分かれば }` |
+| まだ書けない形 | `AssertError("... cannot be written yet")` | `Unsupported` |
+| setter | `PropertySetterError("setter failed")` | 今のまま (`bool` の代わりの `Result<(), Error>`) |
+
+利用者の変更:
+
+- `Err(Error::DecodeError(_, e)) if e.kind() == UnexpectedEof` → `Err(e) if e.kind() == BgnErrorKind::ShortInput` (または `Error::ShortInput(_)`)。
+- `AssertError(s)` / `ArrayLengthMismatch(..)` を見ていた所 → `Invalid(_)` / `Value(_)`。文を比べていた所は `failure().path` と `what` で。
+- 自分の error 型に `impl From<brgen の Error>` を書いた所: そのまま通る (型の名前は同じ)。中で variant を全部 match していれば、
+  `#[non_exhaustive]` のため `_` の腕が要る。`?` で `std::io::Error` から変換する所は無い (生成 code は From<io::Error> を出さない)。
+
+古い variant を新しい物と並べて残すか: 残さないのを勧める。生成 code が出さなくなった variant を残すと、利用者の
+`Error::AssertError(_)` の match は compile は通るが黙って当たらなくなる。消せば compile error で直す所が分かる。
+`PropertySetterError` (setter が今も返す) と `TryFromIntError` (From) だけ残す。
+`InvalidUnionVariant` と `BackwardError` は今も使われていないので消す。
+
+大きさ: `size_of::<Error>()` は今 40 byte (`ArrayLengthMismatch` の `&str` + 2 つの `usize`)。`BgnFailure` を中に直に持つと 80、
+`Box` にすると 40 のまま。dns の decode (std::io::Cursor、成功だけ、7 回を交互に、中央値) は 今 207 ns / 直 201 ns / Box 204 ns で
+差は見えない (成功の道は大きさに関係しない)。失敗の時だけ 1 回の確保が増えるので `Box` を勧める (`Result<T, Error>` を小さく保つ)。
+
+R-a (1 つの `Bgn(Box<BgnFailure>)` に `kind` を持たせる) は、利用者が種類で match する時に guard が要るので、R-b を勧める。
+
+### Zig
+
+- 今: `error.EndOfStream` (short input、std の reader の物。2027-01-02 から ebmgen の検査が見つけた入力の終わりも)、`error.ValidationFailed` (decode の invalid と encode の value、まだ書けない形も)、`error.LengthMismatch` (encode の範囲の長さ)、writer の error (short output)。
+- 案: `error.EndOfStream` は short input のまま残す (std の `readNoEof` が返す物で、全ての読みで変えると余計な分岐が要る)。
+- `error.ValidationFailed` は invalid / value のまま (どちらかは decode か encode かで分かる)。`error.LengthMismatch` を `error.ValidationFailed` にまとめる。
+- 新しい名前は `error.Unsupported` 1 つ (まだ書けない形)。short output は writer の error (`error.NoSpaceLeft`) のまま。
+- 勧める: この 3 行の変更だけ。5 つの名前にそろえる (`error.ShortInput` など) と、std の reader の error を全部の読みで変換することになり、得る物が無い。
 
 ## これは X を意味しない
 
@@ -268,7 +399,7 @@ EBM に足す物:
 ## 試験への影響
 
 - unictest: 文を比べていない。`UNICTEST_ERROR: <phase>: <reason>` の reason は出力から 1 行拾うだけ (`script/unictest_report.py`)。文が変わると reason が読みやすくなるだけで、合否は変わらない。合否は exit code (decode の失敗は 10) と `inputs.json` の `failure_case` で決まる。
-- cross_language: 「decode できたか / 拒んだか」と「落ちたか (`c`)」だけを比べ、文は表示するだけ (`run.py` の compare、README)。ただし「落ちたか」は例外の class で決めている (`driver.py` の `type(e) is Exception`、`driver.rb` の `instance_of?(RuntimeError)`、Java / C# の `BgnError`)。Python や Ruby で例外の class を変えると、検査の失敗が「落ちた」と見なされる。だから class は変えず、種類は field にする。
+- cross_language: 「decode できたか / 拒んだか」と「落ちたか (`c`)」だけを比べ、文は表示するだけ (`run.py` の compare、README)。ただし「落ちたか」は例外の class で決めている (`driver.py` の `type(e) is Exception`、`driver.rb` の `instance_of?(RuntimeError)`、Java / C# の `BgnError`)。Python と Ruby は class を足したので、driver も `BgnError` を検査の失敗と見る (名前で見る。今までの class そのものも)。
 - 種類を足したら、cross_language の driver の JSON に `k` (種類) を足し、言語の間で種類が同じかを比べられる。これは実装の後の段。
 - cross_language の nast の driver (`drivers/driver_nast.ts`) は、文が `^\w+(::\w+)*: ` で始まるかで検査の失敗を見分けている。nast は別の生成器だが、同じ文の形にするなら、この正規表現を `.` の道に合わせて変える。
 
@@ -276,6 +407,6 @@ EBM に足す物:
 
 - **言語ごとに文を良くする**: 今のやり方の延長。言語の数だけ同じ判断を書き、文がずれる。却下。
 - **generator が EBM の式を .bgn の形で書き直して条件の文にする**: EBM の式は cast などが足された後なので、元の文と違う物になる。ebmgen が brgen の AST から書く方が正しい。
-- **例外の class を種類ごとに増やす**: Java などでは自然だが、cross_language の「落ちたか」の判断と、Python / Ruby の既存の class の使い方を壊す。field にする。
+- **例外の class を種類ごとに増やす**: Java などでは自然だが、cross_language の「落ちたか」の判断を壊す。field にする。Python と Ruby だけは、前からの 2 つの class (`EOFError` とその他) を継承で残す。
 - **C で値も文字列にする**: snprintf と buffer が生成 code に入り、大きさと「どこに書くか」の問題が出る。値は struct で渡す (handler の型は変えず、macro で足す)。
 - **Go で決まった名前の型を各 file に出す** (前の案): 1 つの package に生成 file を何個でも置ける今の使い方を壊す。3 の表の (a)〜(c) も並べたが、(d) を勧める。

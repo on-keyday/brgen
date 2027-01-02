@@ -348,6 +348,8 @@ static int room(int n) { return (int) java.lang.Math.min(java.lang.Integer.MAX_V
 static byte[] append(byte[] a, int n, long v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = (byte) v; return a; }
 static int[] append(int[] a, int n, long v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = (int) v; return a; }
 static long[] append(long[] a, int n, long v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = v; return a; }
+// an f32 stays a float: a way through a double makes a signalling NaN quiet
+static float[] append(float[] a, int n, float v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = v; return a; }
 static float[] append(float[] a, int n, double v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = (float) v; return a; }
 static double[] append(double[] a, int n, double v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = v; return a; }
 static boolean[] append(boolean[] a, int n, boolean v) { if (n == a.length) { a = java.util.Arrays.copyOf(a, room(n)); } a[n] = v; return a; }
@@ -658,6 +660,7 @@ DEFINE_VISITOR(entry_before) {
         }
         return w;
     };
+    config.failure_is_exception = true;
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& rctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         // ADR 0074: <path>: <what>, which the constructor puts together

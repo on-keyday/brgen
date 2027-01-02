@@ -8,22 +8,54 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include <escape/escape.h>
+#include "ebmcodegen/stub/util.hpp"
+#include "../runtime.hpp"
 #include "ebmcodegen/stub/remaining_length.hpp"
 
 namespace ebm2ruby {
+    // The form of a name that Ruby takes as a constant (classes, modules, enum members)
+    inline void ruby_constant_name(std::string& name) {
+        if (!name.empty() && std::islower(static_cast<unsigned char>(name[0]))) {
+            name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+        }
+        // `_32 = 1` is a local variable, and `E::_32` a method. Of the letters outside of ASCII only
+        // some are uppercase (`Σ`, but not `種`): all of them get the V
+        if (name.starts_with('_') || (!name.empty() && static_cast<unsigned char>(name[0]) >= 0x80)) {
+            name.insert(0, "V");
+        }
+    }
+
+    // A string literal: "#{" and "#$" in it are no interpolation
+    std::string ruby_text(std::string_view text) {
+        std::string literal = "\"";
+        for (char c : futils::escape::escape_str<std::string>(text)) {
+            literal += c == '#' ? std::string("\\#") : std::string(1, c);
+        }
+        return literal + "\"";
+    }
+
+    // The expression that makes an error (ADR 0074); what is an expression, too
+    std::string ruby_error(auto&& ctx, ebm::ErrorKind kind, std::string_view path, std::string_view what, std::string_view missing = "") {
+        auto error = std::format("_bgn_error(\"{}\", {}, {}", ebmcodegen::util::error_kind_name(ebmcodegen::util::error_kind_here(ctx, kind)), ruby_text(path), what);
+        if (!ctx.config().error_input.empty()) {
+            error += ", " + ctx.config().error_input;
+            if (!missing.empty()) {
+                error += std::format(", {}", missing);
+            }
+        }
+        return error + ")";
+    }
+
     // The class of the stream of a subrange that is read
     std::string range_reader(auto&& ctx) {
         switch (ebmcodegen::util::range_end(ctx, ctx.sub_byte_range)) {
             case ebmcodegen::util::RangeEnd::fixed:
                 return "BgnRange";
             case ebmcodegen::util::RangeEnd::end_of_parent:
-                if (ctx.config().has_fixed_range) {
-                    return std::format("({}.is_a?(BgnRange) ? BgnRange : StringIO)", ctx.identifier(ctx.sub_byte_range.parent_io_ref));
-                }
-                break;
+                return std::format("({}.is_a?(BgnRange) ? BgnRange : BgnData)", ctx.identifier(ctx.sub_byte_range.parent_io_ref));
             case ebmcodegen::util::RangeEnd::end_of_input:
                 break;
         }
-        return "StringIO";
+        return "BgnData";
     }
 }  // namespace ebm2ruby

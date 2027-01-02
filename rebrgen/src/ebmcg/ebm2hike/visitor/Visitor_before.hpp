@@ -21,3 +21,8 @@ std::map<std::string, std::string> slice_array_types;
 std::set<std::string> toplevel_names;
 // the types that have a function that copies a value of them
 std::set<std::uint64_t> copied_types;
+// the Hike names of the names of the place (ADR 0083), by the name of the place, and the names that
+// are taken: hikec finds `len` in any name that ends with `_len` (NotZero_len), so a name of the
+// place has no `_`
+std::map<std::string, std::string> place_names;
+std::set<std::string> place_names_taken;

@@ -523,7 +523,10 @@ namespace ebmcodegen::util {
         as_expr,
     };
 
-    ebmgen::expected<std::vector<std::pair<ebm::StatementKind, std::string>>> get_identifier_layer(auto&& ctx, ebm::StatementRef stmt, LayerState state = LayerState::root) {
+    // place_name_is_whole: a union case named after its place (ADR 0083) already starts with its
+    // format, so, for a language that joins the layers into one name, it is not under the layers of
+    // its holder (`PubSubRequest_kind_JOIN`, not `PubSubRequest_PubSubRequest_kind_JOIN`).
+    ebmgen::expected<std::vector<std::pair<ebm::StatementKind, std::string>>> get_identifier_layer(auto&& ctx, ebm::StatementRef stmt, LayerState state = LayerState::root, bool place_name_is_whole = false) {
         auto& visitor = get_visitor(ctx);
         MAYBE(statement, visitor.module_.get_statement(stmt));
         if (state == LayerState::root) {
@@ -538,10 +541,10 @@ namespace ebmcodegen::util {
         auto ident = visitor.module_.get_associated_identifier(stmt);
         std::vector<std::pair<ebm::StatementKind, std::string>> layers;
         if (const ebm::StructDecl* decl = statement.body.struct_decl()) {
-            if (auto related_varint = decl->related_variant()) {
+            if (auto related_varint = decl->related_variant(); related_varint && !(place_name_is_whole && state == LayerState::as_type && visitor.module_.location_name(get_id(stmt)))) {
                 MAYBE(type, visitor.module_.get_type(*related_varint));
                 MAYBE(desc, type.body.struct_union_desc());
-                MAYBE(upper_layers, get_identifier_layer(visitor, from_weak(desc.related_field), state));
+                MAYBE(upper_layers, get_identifier_layer(visitor, from_weak(desc.related_field), state, place_name_is_whole));
                 layers.insert(layers.end(), upper_layers.begin(), upper_layers.end());
                 if (state == LayerState::as_expr) {
                     return layers;
@@ -550,7 +553,7 @@ namespace ebmcodegen::util {
         }
         if (const ebm::FieldDecl* field = statement.body.field_decl()) {
             if (!is_nil(field->parent_struct)) {
-                MAYBE(upper_layers, get_identifier_layer(visitor, from_weak(field->parent_struct), state));
+                MAYBE(upper_layers, get_identifier_layer(visitor, from_weak(field->parent_struct), state, place_name_is_whole));
                 layers.insert(layers.end(), upper_layers.begin(), upper_layers.end());
             }
             if (state == LayerState::as_type) {
@@ -559,7 +562,7 @@ namespace ebmcodegen::util {
         }
         if (const ebm::PropertyDecl* prop = statement.body.property_decl()) {
             if (!is_nil(prop->parent_format)) {
-                MAYBE(upper_layers, get_identifier_layer(visitor, from_weak(prop->parent_format), state));
+                MAYBE(upper_layers, get_identifier_layer(visitor, from_weak(prop->parent_format), state, place_name_is_whole));
                 layers.insert(layers.end(), upper_layers.begin(), upper_layers.end());
             }
             if (state == LayerState::as_type) {
@@ -570,13 +573,31 @@ namespace ebmcodegen::util {
         return layers;
     }
 
-    ebmgen::expected<std::string> get_identifier_layer_str(auto&& ctx, ebm::StatementRef stmt, std::string_view joint = "::", LayerState state = LayerState::root) {
-        MAYBE(layers, get_identifier_layer(ctx, stmt, state));
+    ebmgen::expected<std::string> get_identifier_layer_str(auto&& ctx, ebm::StatementRef stmt, std::string_view joint = "::", LayerState state = LayerState::root, bool place_name_is_whole = false) {
+        MAYBE(layers, get_identifier_layer(ctx, stmt, state, place_name_is_whole));
         std::vector<std::string> layer_strs;
         for (auto& [kind, name] : layers) {
             layer_strs.push_back(name);
         }
         return join(joint, layer_strs);
+    }
+
+    // The same for the text of an error: a name that the language does not take is the one of the .bgn
+    ebmgen::expected<std::string> get_source_layer_str(auto&& ctx, ebm::StatementRef stmt) {
+        auto& module_ = get_visitor(ctx).module_;
+        MAYBE(layers, get_identifier_layer(ctx, stmt));
+        std::vector<std::string> names;
+        for (auto& [kind, name] : layers) {
+            names.push_back(name);
+            for (const auto& [id, source] : ctx.config().names_of_source) {
+                auto ident = module_.get_identifier(ebm::IdentifierRef{id});
+                if (ident && ident->body.data == name) {
+                    names.back() = source;
+                    break;
+                }
+            }
+        }
+        return join("::", names);
     }
 
     // The path that names an error (ADR 0074): the names as written in the .bgn, not those of the
@@ -594,6 +615,12 @@ namespace ebmcodegen::util {
         }
         MAYBE(statement, module_.get_statement(stmt));
         auto bgn_name = [&](const ebm::IdentifierRef& ref) -> std::string {
+            if constexpr (requires { ctx.config().names_of_source; }) {
+                const auto& names = ctx.config().names_of_source;
+                if (auto found = names.find(get_id(ref)); found != names.end()) {
+                    return found->second;
+                }
+            }
             auto ident = module_.get_identifier(ref);
             return ident ? ident->body.data : std::string();
         };
@@ -881,6 +908,27 @@ namespace ebmcodegen::util {
         return name && parent_name && name->body.data == "whole_input" && parent_name->body.data == "RuntimeState";
     }
 
+    // `runtime_state.offset` or `runtime_state.bit_offset`
+    bool is_runtime_position(auto&& ctx, ebm::ExpressionRef ref) {
+        const ebmgen::MappingTable& mapping = get_visitor(ctx).module_;
+        auto access = mapping.get_expression(ref);
+        auto member = access && access->body.kind == ebm::ExpressionKind::MEMBER_ACCESS ? mapping.get_expression(*access->body.member()) : nullptr;
+        if (!member || member->body.kind != ebm::ExpressionKind::IDENTIFIER) {
+            return false;
+        }
+        const auto field = from_weak(*member->body.id());
+        auto decl = ctx.template get_field<"field_decl">(field);
+        auto parent = decl ? ctx.template get_field<"struct_decl">(from_weak(decl->parent_struct)) : nullptr;
+        auto parent_name = parent ? ctx.get(parent->name) : nullptr;
+        return parent_name && parent_name->body.data == "RuntimeState" && !is_whole_input_field(ctx, field);
+    }
+
+    // the name of the RuntimeState struct in the generated code (<first format>RuntimeState, ADR 0083)
+    inline std::string runtime_state_name(auto&& ctx) {
+        ebmgen::MappingTable& module_ = get_visitor(ctx).module_;
+        return module_.get_associated_identifier(module_.runtime_state_struct());
+    }
+
     struct WholeInputInit {
         ebm::ExpressionRef runtime_state;
         ebm::StatementRef io;
@@ -1000,6 +1048,23 @@ namespace ebmcodegen::util {
             default:
                 return "UNSPECIFIED";
         }
+    }
+
+    // At the start of a function: which one it is and what its input is, for the errors in it
+    void enter_error_function(auto&& ctx) {
+        ctx.config().error_function = ctx.func_decl.kind;
+        ctx.config().error_input.clear();
+        if (ctx.func_decl.kind == ebm::FunctionKind::DECODE && !ctx.func_decl.params.container.empty()) {
+            ctx.config().error_input = ctx.identifier(ctx.func_decl.params.container[0]);
+        }
+    }
+
+    // The kind of an error in this function: an encode has no input that could be wrong or go on
+    ebm::ErrorKind error_kind_here(auto&& ctx, ebm::ErrorKind kind) {
+        if (ctx.config().error_function == ebm::FunctionKind::ENCODE && (kind == ebm::ErrorKind::INVALID || kind == ebm::ErrorKind::SHORT_INPUT)) {
+            return ebm::ErrorKind::VALUE;
+        }
+        return kind;
     }
 
     // The path of an error of a range: that of the first read or write in it
@@ -1145,6 +1210,111 @@ namespace ebmcodegen::util {
             }
         }
         return "(unnamed)";
+    }
+
+    // --trace: the name in the .bgn of the field that this READ_DATA reads as a whole ("" if it has no name).
+    // Nothing for a read of a part of a field or into a temporary.
+    std::optional<std::string> trace_field_name(auto&& ctx, const ebm::IOData& read) {
+        if (is_nil(read.target)) {
+            return std::nullopt;
+        }
+        auto target = ctx.get(read.target);
+        if (!target || target->body.kind != ebm::ExpressionKind::MEMBER_ACCESS) {
+            return std::nullopt;
+        }
+        auto member = ctx.get(*target->body.member());
+        if (!member || member->body.kind != ebm::ExpressionKind::IDENTIFIER || get_id(*member->body.id()) != get_id(read.field)) {
+            return std::nullopt;
+        }
+        auto stmt = ctx.get(from_weak(read.field));
+        auto decl = stmt ? stmt->body.field_decl() : nullptr;
+        if (!decl) {
+            return std::nullopt;
+        }
+        if (is_nil(decl->name)) {
+            return std::string();
+        }
+        auto name = ctx.get(decl->name);
+        return name ? std::optional(std::string(name->body.data)) : std::nullopt;
+    }
+
+    // --trace: the type as it is written in the .bgn (u16), the name in the generated code for a format
+    // and an enum, and [] before the type of the elements for an array
+    ebmgen::expected<std::string> trace_type_name(auto&& ctx, ebm::TypeRef ref) {
+        MAYBE(type, ctx.get(ref));
+        switch (type.body.kind) {
+            case ebm::TypeKind::UINT:
+                return std::format("u{}", type.body.size()->value());
+            case ebm::TypeKind::INT:
+                return std::format("i{}", type.body.size()->value());
+            case ebm::TypeKind::FLOAT:
+                return std::format("f{}", type.body.size()->value());
+            case ebm::TypeKind::BOOL:
+                return "bool";
+            case ebm::TypeKind::ENUM:
+            case ebm::TypeKind::STRUCT:
+            case ebm::TypeKind::RECURSIVE_STRUCT:
+                return std::string(ctx.identifier(from_weak(*type.body.id())));
+            case ebm::TypeKind::ARRAY:
+            case ebm::TypeKind::VECTOR: {
+                MAYBE(element, trace_type_name(ctx, *type.body.element_type()));
+                return "[]" + element;
+            }
+            default:
+                return ebmgen::unexpect_error("--trace: a field of the type {} is not supported yet", to_string(type.body.kind));
+        }
+    }
+
+    // --trace: the name of the field that `x.name` is
+    std::string trace_member_name(auto&& ctx, ebm::ExpressionRef expr) {
+        if (auto access = ctx.get(expr); access && access->body.member()) {
+            if (auto member = ctx.get(*access->body.member()); member && member->body.id()) {
+                auto decl = ctx.template get_field<"field_decl">(from_weak(*member->body.id()));
+                if (auto name = decl ? ctx.get(decl->name) : nullptr) {
+                    return name->body.data;
+                }
+            }
+        }
+        return "";
+    }
+
+    // Nothing if the size is not fixed
+    std::optional<std::uint64_t> trace_type_bits(auto&& ctx, ebm::TypeRef ref) {
+        auto type = ctx.get(ref);
+        if (!type) {
+            return std::nullopt;
+        }
+        if (auto length = type->body.length(); length && type->body.kind == ebm::TypeKind::ARRAY) {
+            auto element = trace_type_bits(ctx, *type->body.element_type());
+            return element ? std::optional(*element * length->value()) : std::nullopt;
+        }
+        if (type->body.kind == ebm::TypeKind::ENUM) {
+            return trace_type_bits(ctx, *type->body.base_type());
+        }
+        if (type->body.kind == ebm::TypeKind::STRUCT) {
+            auto decl = ctx.template get_field<"struct_decl">(from_weak(*type->body.id()));
+            auto size = decl ? decl->size() : nullptr;
+            if (!size || !size->size() || (size->unit != ebm::SizeUnit::BIT_FIXED && size->unit != ebm::SizeUnit::BYTE_FIXED)) {
+                return std::nullopt;
+            }
+            return size->size()->value() * (size->unit == ebm::SizeUnit::BYTE_FIXED ? 8 : 1);
+        }
+        return type->body.size() ? std::optional<std::uint64_t>(type->body.size()->value()) : std::nullopt;
+    }
+
+    // --trace: the bits of a field that is read with nothing traced inside it: an integer, a string of bytes
+    // or a format that is a part of a group of bits
+    std::optional<std::uint64_t> trace_fixed_bits(auto&& ctx, const ebm::IOData& read) {
+        if (read.size.unit == ebm::SizeUnit::BIT_FIXED) {
+            return read.size.size()->value();
+        }
+        if (read.size.unit == ebm::SizeUnit::BYTE_FIXED) {
+            return read.size.size()->value() * 8;
+        }
+        if (read.size.unit == ebm::SizeUnit::ELEMENT_FIXED) {
+            return trace_type_bits(ctx, read.data_type);
+        }
+        return std::nullopt;
     }
 
     ebmgen::expected<void> check_no_subrange_at_offset(auto&& ctx) {
@@ -1969,6 +2139,18 @@ namespace ebmcodegen::util {
                 ident.body.data = change_rule(ident.body.data);
             }
         }
+    }
+
+    // The same, and the errors keep to the names of the .bgn (error_path)
+    void modify_keyword_identifier(auto&& ctx, const std::unordered_set<std::string_view>& keyword_list, auto&& change_rule)
+        requires requires { ctx.config().names_of_source; }
+    {
+        for (const auto& ident : ctx.ebm.identifiers) {
+            if (keyword_list.contains(ident.body.data)) {
+                ctx.config().names_of_source.emplace(get_id(ident.id), ident.body.data);
+            }
+        }
+        modify_keyword_identifier(ctx.ebm, keyword_list, change_rule);
     }
 
     ebmgen::expected<size_t> get_struct_union_index(auto&& visitor, ebm::TypeRef variant_type, ebm::TypeRef candidate_type) {

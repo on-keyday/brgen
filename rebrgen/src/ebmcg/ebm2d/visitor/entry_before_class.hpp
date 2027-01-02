@@ -39,6 +39,9 @@ DEFINE_VISITOR(entry_before) {
     ctx.module().register_default_prefix(ebm::StatementKind::VARIABLE_DECL, "tmp");
     ctx.module().register_default_prefix(ebm::StatementKind::PARAMETER_DECL, "tmp");
     ctx.module().register_default_prefix(ebm::StatementKind::ENDIAN_VARIABLE, "tmp");
+    // the parts that the .bgn does not name get names from the format and the place (ADR 0083),
+    // before the names of the unions are made from them
+    ctx.module().enable_location_names();
 
     MAYBE_VOID(unions, d_collect_unions(ctx));
     config.flow = std::make_shared<ebmcodegen::util::StateFlow>(ctx.module(), true);
@@ -521,7 +524,11 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value_expr, ctx.get(ctx.value));
         auto elem = element_type_of(ctx, target_expr.body.type);
         std::string v = value.to_string();
-        if (elem) {
+        if (d_is_f32_element(ctx, ctx.value) && elem && ctx.is(ebm::TypeKind::FLOAT, *elem)) {
+            MAYBE(kept, d_place(ctx, ctx.value));
+            v = std::move(kept);
+        }
+        else if (elem) {
             MAYBE(k, d_to_kept(ctx, value_expr.body.type, *elem, v));
             v = std::move(k);
         }
@@ -756,6 +763,9 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(v, d_to_value(ctx, ctx.type, std::string(ctx.identifier(from_weak(ctx.id)))));
             return Result(v);
         }
+        if (auto var = ctx.template get_field<"var_decl">(from_weak(ctx.id)); var && d_is_f32_element(ctx, *var) && !ctx.config().as_place) {
+            return CODE(std::format("cast(double) ({})", ctx.identifier(from_weak(ctx.id))));
+        }
         return pass;
     };
 
@@ -824,6 +834,9 @@ DEFINE_VISITOR(entry_before) {
         }
         const bool global = ctx.config().global_variables.contains(get_id(ctx.item_id));
         MAYBE(type, d_value_type(ctx, ctx.var_decl.var_type));
+        if (d_is_f32_element(ctx, ctx.var_decl)) {
+            type = "float";
+        }
         std::string value;
         CodeWriter before;
         if (is_nil(ctx.var_decl.initial_value)) {
@@ -848,6 +861,13 @@ DEFINE_VISITOR(entry_before) {
                 before.writeln(value, ";");
             }
             return before;
+        }
+        if (global && ctx.var_decl.decl_kind() == ebm::VariableDeclKind::CONSTANT && before.to_string().find_first_not_of(" \r\n") == std::string::npos) {
+            // a constant (`::=`) has its value when compiled: a manifest constant, which is the same
+            // in every thread (a module variable is one of a thread, and one that D did not make
+            // sees it 0), cannot be changed, and needs no module constructor
+            ctx.config().global_section.writeln("enum ", type, " ", ctx.identifier(), " = ", value, ";");
+            return Result{};
         }
         if (global) {
             // a variable of the file: the module constructor sets it
@@ -933,7 +953,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(path, d_io_path(ctx, ctx.read_data.field));
         std::string read;
         if (io->method == "float") {
-            read = std::format("cast(double) bgnF{}({}.bgnReadUint({}, {}{}))", io->bytes * 8, io_, io->bytes, io->little, path);
+            read = std::format("bgnF{}({}.bgnReadUint({}, {}{}))", io->bytes * 8, io_, io->bytes, io->little, path);
         }
         else {
             read = std::format("{}.bgnRead{}({}, {}{})", io_, io->method == "int" ? "Int" : "Uint", io->bytes, io->little, path);

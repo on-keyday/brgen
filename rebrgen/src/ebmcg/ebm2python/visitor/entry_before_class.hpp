@@ -242,9 +242,19 @@ DEFINE_VISITOR(entry_before) {
     config.failure_is_exception = true;
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        MAYBE(literal_text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
-        auto text = futils::escape::escape_str<std::string>(literal_text);
-        return CODELINE("raise Exception(\"", text, "\")");
+        // ADR 0074: <path>: <what>, which _bgn_error puts together
+        MAYBE(text, error_text(ctx, ctx.error_report));
+        MAYBE(path, error_path(ctx, from_weak(ctx.error_report.related_field)));
+        if (!path.empty()) {
+            text = text.substr(path.size() + 2);
+        }
+        // a SHORT_INPUT can say how many bytes are missing
+        std::string missing;
+        if (const auto& arguments = ctx.error_report.arguments.container; ctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && !arguments.empty()) {
+            MAYBE(missing_str, ctx.visit(arguments[0]));
+            missing = missing_str.to_string();
+        }
+        return CODELINE("raise ", python_error(ctx, ctx.error_report.kind, path, python_text(text), missing));
     };
 
     config.field_decl_custom = [](Context_Statement_FIELD_DECL& ctx) -> expected<Result> {
@@ -275,7 +285,9 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(init_check_type, ctx.visit(expect_expr.body.type));
         CodeWriter w;
         if (ctx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
-            w.writeln("assert isinstance(", init_check_field.to_writer(), ", ", init_check_type.to_writer(), ")");
+            MAYBE(path, union_error_path(ctx, ctx.init_check));
+            w.writeln("if not isinstance(", init_check_field.to_writer(), ", ", init_check_type.to_writer(), "):");
+            w.indent_writeln("raise ", python_error(ctx, ebm::ErrorKind::VALUE, path, python_text(union_error_text)));
         }
         else {
             w.writeln("if not isinstance(", init_check_field.to_writer(), ", ", init_check_type.to_writer(), "):");
@@ -312,42 +324,7 @@ DEFINE_VISITOR(entry_before) {
             w.writeln(imp);
         }
         w.writeln();
-        // read() of a stream returns what is left if that is less
-        // one text: write_unformatted takes the indentation that all lines share away
-        std::string helpers = R"(def _bgn_read_exact(stream, size):
-    # A size from the input can be larger than the memory, or than what read takes
-    limit = 1 << 24
-    data = stream.read(min(size, limit)) if size >= 0 else b""
-    if size > limit:
-        parts = [data]
-        rest = size - builtins.len(data)
-        while rest > 0 and parts[-1]:
-            parts.append(stream.read(min(rest, limit)))
-            rest -= builtins.len(parts[-1])
-        data = b"".join(parts)
-    if builtins.len(data) != size:
-)";
-        ctx.config().has_fixed_range = reads_fixed_range(ctx);
-        if (ctx.config().has_fixed_range) {
-            helpers += R"(        raise _bgn_shortage(stream, f"need {size} bytes but got {builtins.len(data)}")
-    return data
-
-class _BgnRange(io.BytesIO):
-    """The bytes of a range whose end is known."""
-
-def _bgn_shortage(stream, message):
-    # EOFError: more input can help. In a range with too few bytes it does not.
-    if isinstance(stream, _BgnRange):
-        return Exception(f"the range ends early: {message}")
-    return EOFError(f"unexpected EOF: {message}")
-)";
-        }
-        else {
-            helpers += R"(        raise EOFError(f"unexpected EOF: need {size} bytes but got {builtins.len(data)}")
-    return data
-)";
-        }
-        w.write_unformatted(helpers);
+        w.write_unformatted(std::string(python_runtime));
         w.writeln();
         CodeWriter body;
         for (auto& stmt_ref : ctx.block.container) {
@@ -437,6 +414,7 @@ def _bgn_remaining(stream):
         if (ctx.config().needs_whole_input) {
             w.write_unformatted(R"(class _BgnWholeReader:
     """A stream that cannot seek, with every byte that was read from it kept in memory."""
+    bgn_source = None
     def __init__(self, stream):
         self.stream = stream
         self.data = bytearray()
@@ -473,22 +451,33 @@ def _bgn_remaining(stream):
         self.position -= builtins.len(data)
         return data
 
-def _bgn_read_at(whole, offset, size=None):
+def _bgn_read_at(whole, offset, size, path):
     """Reads size bytes, or all up to the end, at offset from where decode was called. The position stays."""
     stream, start = whole
     current = stream.tell()
     position = start + offset
-    if offset < 0 or (size is not None and size < 0):
-        raise EOFError(f"subrange out of the input: {size} bytes at offset {offset}")
     try:
         needed = position + (size or 0)
-        end = stream.fill(needed) if isinstance(stream, _BgnWholeReader) else stream.seek(0, 2)
-        if needed > end:
-            raise EOFError(f"subrange out of the input: {size or 0} bytes at offset {offset}, but the input has {end - start}")
+        possible = offset >= 0 and (size is None or size >= 0) and needed < 1 << 63
+        end = stream.fill(needed if possible else None) if isinstance(stream, _BgnWholeReader) else stream.seek(0, 2)
+        if not possible or needed > end:
+            stream.seek(position if possible and position <= end else start)
+            what = f"subrange out of the input: {'all' if size is None else size} bytes at offset {offset}, but the input has {end - start}"
+            raise _bgn_error("SHORT_INPUT" if possible else "INVALID", path, what, stream, needed - end if possible else 0)
         stream.seek(position)
-        return stream.read() if size is None else _bgn_read_exact(stream, size)
+        return stream.read() if size is None else _bgn_read_exact(stream, size, path)
     finally:
         stream.seek(current)
+
+)");
+        }
+        if (ctx.config().needs_source_before) {
+            w.write_unformatted(R"(def _bgn_source_before(stream, size):
+    """The place of the size bytes that were just read, for bgn_source."""
+    try:
+        return stream, stream.tell() - size
+    except Exception:
+        return None
 
 )");
         }
@@ -571,11 +560,16 @@ def _bgn_read_at(whole, offset, size=None):
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         const std::string start = io_ + "_start";
-        w.write(io_, " = ", range_reader(ctx), "(_bgn_read_at(runtime_state.whole_input, int(", offset.to_writer(), ")");
+        MAYBE(path, range_error_path(ctx, ctx.sub_byte_range));
+        w.write(io_, " = ", range_reader(ctx), "(_bgn_read_at(runtime_state.whole_input, int(", offset.to_writer(), "), ");
         if (length) {
-            w.write(", int(", length->to_writer(), ")");
+            w.write("int(", length->to_writer(), ")");
         }
-        w.writeln("))");
+        else {
+            w.write("None");
+        }
+        w.writeln(", ", python_text(path), "))");
+        w.writeln(io_, ".bgn_source = (runtime_state.whole_input[0], runtime_state.whole_input[1] + int(", offset.to_writer(), "))");
         w.writeln(start, " = runtime_state.offset");
         w.writeln("runtime_state.offset = int(", offset.to_writer(), ")");
         w.write(do_io.to_writer());
@@ -584,9 +578,11 @@ def _bgn_read_at(whole, offset, size=None):
     };
     config.sub_byte_range_wrapper = [](Context_Statement_SUB_BYTE_RANGE& ctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE(path, range_error_path(ctx, ctx.sub_byte_range));
         CodeWriter w;
         if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
-            w.writeln(io_, " = ", range_reader(ctx), "(_bgn_read_exact(", parent_io_, ", ", length_str.to_writer(), "))");
+            w.writeln(io_, " = ", range_reader(ctx), "(_bgn_read_exact(", parent_io_, ", ", length_str.to_writer(), ", ", python_text(path), ", \"the range needs \"))");
+            w.writeln(io_, ".bgn_source = ", parent_io_);
         }
         else {
             w.writeln(io_, " = io.BytesIO()");
@@ -599,7 +595,9 @@ def _bgn_read_at(whole, offset, size=None):
             w.writeln("runtime_state.offset = _rs_start + int(", length_str.to_writer(), ")");
         }
         if (ctx.sub_byte_range.stream_type == ebm::StreamType::OUTPUT) {
-            w.writeln("assert ", length_str.to_writer(), " == builtins.len(", io_, ".getvalue())");
+            w.writeln("if builtins.len(", io_, ".getvalue()) != int(", length_str.to_writer(), "):");
+            const auto what = std::format("\"subrange length mismatch: expected \" + builtins.str(int({})) + \", got \" + builtins.str(builtins.len({}.getvalue()))", length_str.to_string(), io_);
+            w.indent_writeln("raise ", python_error(ctx, ebm::ErrorKind::VALUE, path, what));
             w.writeln(parent_io_, ".write(", io_, ".getvalue())");
         }
         return w;
@@ -611,6 +609,10 @@ def _bgn_read_at(whole, offset, size=None):
         CodeWriter w;
         if (ctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
             w.writeln(io_, " = ", range_reader(ctx), "(builtins.bytes(", bytes.to_writer(), "))");
+            // the place of the bytes is known if this function has read them from its input
+            if (auto place = range_source_place(ctx, ctx.sub_byte_range)) {
+                w.writeln(io_, ".bgn_source = ", *place);
+            }
             w.write(do_io.to_writer());
         }
         else {
@@ -700,8 +702,17 @@ def _bgn_read_at(whole, offset, size=None):
         // read gives bytes, which cannot be changed
         const bool is_changed = ebmcodegen::util::is_changed_after_read(ctx, *ctx.config().value_copies, ctx.read_data.target, true);
         const std::string_view open = is_changed ? "bytearray(" : "", close = is_changed ? ")" : "";
+        MAYBE(path, io_error_path(ctx, from_weak(ctx.read_data.field)));
+        // for an error in a field that is read from these bytes
+        auto keep_place = [&] {
+            if (auto place = keep_range_source_place(ctx, from_weak(ctx.read_data.field))) {
+                ctx.config().needs_source_before = true;
+                w.writeln(*place, " = _bgn_source_before(", io_, ", builtins.len(", target.to_writer(), "))");
+            }
+        };
         if (auto dyn = ctx.read_data.size.ref(); dyn && ctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *dyn)) {
             w.writeln(target.to_writer(), " = ", open, io_, ".read()", close);
+            keep_place();
             if (track_offset) {
                 ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, CODE("builtins.len(", target.to_writer(), ")"));
             }
@@ -712,7 +723,8 @@ def _bgn_read_at(whole, offset, size=None):
             w.writeln(target.to_writer(), " = ", open, io_, ".read(", size_str, ")", close);
         }
         else {
-            w.writeln(target.to_writer(), " = ", open, "_bgn_read_exact(", io_, ", ", size_str, ")", close);
+            w.writeln(target.to_writer(), " = ", open, "_bgn_read_exact(", io_, ", ", size_str, ", ", python_text(path), ")", close);
+            keep_place();
         }
         if (track_offset) {
             ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
@@ -722,12 +734,8 @@ def _bgn_read_at(whole, offset, size=None):
             // returns, so a wrapper around the stream does not outlive it.
             ctx.config().needs_peek_reader = true;
             w.writeln("if builtins.len(", target.to_writer(), ") < ", size_str, ":");
-            if (ctx.config().has_fixed_range) {
-                w.indent_writeln("raise _bgn_shortage(", io_, ", \"no terminator\")");
-            }
-            else {
-                w.indent_writeln("raise EOFError(\"the input ends in front of a terminator\")");
-            }
+            w.indent_writeln("raise _bgn_short(", io_, ", ", python_text(path), ", ", size_str, ", builtins.len(", target.to_writer(), "))");
+            keep_place();
             w.writeln("if ", io_, ".seekable():");
             w.indent_writeln(io_, ".seek(-builtins.len(", target.to_writer(), "), 1)");
             w.writeln("else:");
@@ -745,11 +753,13 @@ def _bgn_read_at(whole, offset, size=None):
         ctx.config().needs_remaining_helper = true;
         return CODE("_bgn_remaining(", ctx.identifier(ctx.io_ref), ")");
     };
-    config.length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& lctx, Result target, Result expected_len, std::string layer_str) -> expected<Result> {
+    config.length_mismatch_wrapper = [](Context_Statement_LENGTH_CHECK& lctx, Result target, Result expected_len, std::string) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        MAYBE(path, error_path(lctx, from_weak(lctx.length_check.related_field)));
         CodeWriter w;
         w.writeln("if ", target.to_writer(), " != int(", expected_len.to_writer(), "):");
-        w.indent_writeln("raise Exception(f\"size mismatch when writing field ", layer_str, ": expected {int(", expected_len.to_writer(), ")} got {", target.to_writer(), "}\")");
+        const auto what = std::format("builtins.str({}) + \" elements, but the length is \" + builtins.str(int({}))", target.to_string(), expected_len.to_string());
+        w.indent_writeln("raise ", python_error(lctx, ebm::ErrorKind::VALUE, path, what));
         return w;
     };
 

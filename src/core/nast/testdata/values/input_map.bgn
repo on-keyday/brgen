@@ -28,3 +28,29 @@ format DecodeOnly:
     fn inc(b :u8, i :u64) -> u8:
         return u8(b + 1)
     data :[2]u8(input = input.map(inc))
+
+# in a subrange, and up to the end of the input or to what follows. The index counts from the first byte of the field.
+format Ranges:
+    k :u8
+    fn dec(b :u8, i :u64) -> u8:
+        return u8((u16(b) + 512 - u16(k) - u16(i % 256)) % 256)
+    fn enc(b :u8, i :u64) -> u8:
+        return u8((u16(b) + u16(k) + u16(i % 256)) % 256)
+    n :u8
+    rest :[..]u8(input = input.subrange(n).map(dec, enc))
+    fixed :[2]u8(input = input.subrange(2).map(dec, enc))
+    counted :[n]u8(input = input.subrange(n).map(dec, enc))
+    last :[..]u8(input = input.map(dec, enc))
+    end :u16
+
+format ToEnd:
+    a :u8
+    fn flip(b :u8, i :u64) -> u8:
+        return b ^ 0xff
+    body :[..]u8(input = input.map(flip, flip))
+
+# the size of the subrange is not the size of the field
+format TooLong:
+    fn same(b :u8, i :u64) -> u8:
+        return b
+    data :[2]u8(input = input.subrange(3).map(same, same))

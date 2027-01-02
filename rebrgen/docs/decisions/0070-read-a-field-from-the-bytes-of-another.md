@@ -51,6 +51,14 @@ EBM に新しい形は足さない。`SUB_BYTE_RANGE` の `SubByteRangeType.expr
      その式と比べ、合わなければ object を変える前に encode の失敗にする。
 - 2 度 encode しても同じ byte 列になる (1 度目で `data` と n は x から作った物になり、2 度目も同じ物を作る)。
 - この機能を使わない format の encode は、signature も中身も変わらない。
+- 位置 (2027-01-02 に直した): x の中の `input.offset`、`input.bit_offset`、`input.align` は byte 列の先頭から 0 で数え、
+  読み終えた (encode では作り終えた) 後の外の位置は、前の値のまま。最初の版は外と同じ数え手を進めていて、
+  どの言語でも x の後の位置が `data` の長さだけ大きくなり、x の中の位置は 0 から始まらなかった。
+  ebmgen の `lower_runtime_state` が、範囲の前後に「位置を局所変数に置く、0 にする、戻す」を置く。生成器は何もしなくてよい。
+  出力の buffer を倍にして書き直す go の bit stream と ts は、書き直す前に位置も戻す。rmw は自分で位置を数えるので、この文を飛ばす。
+  試験は `src/test/input_from_bytes_offset.bgn`。
+  x の型や引数に直に書いた位置 (`x :[input.offset]u8(input = data)`) は、外と byte 列のどちらで数えるかが決まって
+  いないので、ebmgen と nast は断る (試験は `test/refused` の `input_from_bytes_position`)。
 - 生成器が書くのは 2 か所だけ: 「byte 列の上の読み口」と「書き口の中身を局所変数へ」。
   既定の visitor に hook (`sub_byte_range_bytes_wrapper`) を 1 つ足し、hook の無い生成器は生成時の error
   (`field <name>: \`input = <bytes>\` ... is not supported yet`) にする。黙って今の入力から読む事は無い。

@@ -52,6 +52,11 @@ import {{ readFileSync, writeFileSync }} from 'node:fs';
 class DecodeError extends Error {{}}
 class EncodeError extends Error {{}}
 
+// the kind of an error of the generated code, as "short_input: "
+function kindOf(e) {{
+    return e instanceof Error && e.name === "BgnError" ? (e as any).kind + ": " : "";
+}}
+
 async function main() {{
     const inputPath = process.argv[2];
     const outputPath = process.argv[3];
@@ -75,7 +80,7 @@ async function main() {{
     try {{
         obj = decode(reader);
     }} catch (e) {{
-        throw new DecodeError(`Decode error: ${{e && e.stack ? e.stack : e}}`);
+        throw new DecodeError(`Decode error: ${{kindOf(e)}}${{e && e.stack ? e.stack : e}}`);
     }}
 
     const writeBuf = new ArrayBuffer({WRITE_BUFFER_BYTES});
@@ -87,7 +92,7 @@ async function main() {{
     try {{
         encode(writer, obj);
     }} catch (e) {{
-        throw new EncodeError(`Encode error: ${{e && e.stack ? e.stack : e}}`);
+        throw new EncodeError(`Encode error: ${{kindOf(e)}}${{e && e.stack ? e.stack : e}}`);
     }}
 
     const out = new Uint8Array(writeBuf, 0, writer.offset);

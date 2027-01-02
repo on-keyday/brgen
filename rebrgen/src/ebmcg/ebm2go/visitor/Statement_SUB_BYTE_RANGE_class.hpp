@@ -127,6 +127,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
                 w.writeln("for ", size, " := 16; ; ", size, " *= 2 {");
                 {
                     auto scope = w.indent_scope();
+                    w.writeln("*runtimeState = ", saved, "  // also the position, which a try before this one moved");
                     w.writeln("runtimeState.CurrentBit, runtimeState.CurrentByte = 0, 0");
                     w.writeln(io_, " := make([]byte, ", size, ")");
                     w.writeln(offset_var(io_), "Base := 0");

@@ -105,7 +105,7 @@ UNICTEST_ACCESSOR: ok|fail|unsupported|skipped: <理由> | copied=N absent=M ski
   - union の property の getter は、arm が違えば `nil` の pointer を返す (test info の `get_returns` が `pointer`)。型が複数で共通の型に揃う property も、値が無い事がありうれば pointer を返す。
   - 1 bit の property の getter は `*bool` を返す (setter と同じく bool)。
   - どの arm にもある property (union の match が全ての値を覆い、どの case にもその field がある。`..` の error だけの case は、他の case が値を覆いきる時は数えない) で型が共通の型に揃うなら、getter は値を返す (`get_returns` が `value`)。union に条件の arm が入っていない時 (decode していない値) は 0 を返すので、getter からは「無い」が分からない。そのため setter が false を返したら、`absent` に数える。`a` にある arm を setter が拒んだ場合は、`b` にその arm が無いので、`b` の encode が失敗するか bytes が違って fail になる。
-  - 内側の arm の accessor で、Go が外の struct に小文字の名前 (`tmp706Data` など) で書く物は、package の外から使えない。外の accessor が同じ field に届くので、`not exported` として写さない。
+  - 内側の arm の accessor で、Go が外の struct に小文字の名前 (`http2Frame_header_type_DATAPadding` など) で書く物は、package の外から使えない。外の accessor が同じ field に届くので、`not exported` として写さない。
   - `calls` の名前は .bgn の名前 (`put_mid`) で書く。Go の method 名 (`PutMid`) は test info の `methods` の `bgn_name` から引く。
 - C++: getter と setter は同じ名前の method (`x()` と `x(v) -> bool`)。配列の長さも書く setter は `set_x`。
   - union の property の getter は、`const T*` か `std::optional<T>` を返す (`get_returns` が `pointer` か `optional`)。どちらも arm が違えば空で、Go の値を返す getter に当たる物も `std::optional` なので、「無い」が分かる。
@@ -113,7 +113,7 @@ UNICTEST_ACCESSOR: ok|fail|unsupported|skipped: <理由> | copied=N absent=M ski
 - C: getter と setter は struct を取る関数 (`Struct_get_x(&a)` と `Struct_set_x(&b, v) -> bool`)。test info の style は `function`。
   - union の property の getter は、pointer か `OPTIONAL_OF(T)` (`has_value` が false なら無い) を返す。
   - 写した物は、vector の中身と recursive な struct を `a` と共有する。struct を持つ vector と recursive な struct は、確認の側で確保して写し、終わりに確認の側で解放する。`a` は生成された free 関数で解放する。
-  - 内側の arm の accessor で、C が内側の struct の名前で書く物 (`tmp724_get_settings(Http2Frame*)` など) も写す。これらは外の arm の条件も見る (ebmgen の derive_property が外の property の match から作る)。C の union には今の arm を示す物が無いので、条件で見るしかない。
+  - 内側の arm の accessor で、C が内側の struct の名前で書く物 (`Http2Frame_header_type_SETTINGS_get_settings(Http2Frame*)` など) も写す。これらは外の arm の条件も見る (ebmgen の derive_property が外の property の match から作る)。C の union には今の arm を示す物が無いので、条件で見るしかない。
 - Ada: getter は関数 `Get_X (A)`、setter は手続き `Set_X (B, V, Done)`。test info の style は `function`。
   - 「無い」事がありうる property には `Has_X (A)` もある (`get_returns` が `optional`)。`Get_X` は `Has_X` が True の時だけ呼べる。2 つの名前の番号は同じ (`Get_X_2` と `Has_X_2`)。
   - 変数や引数の型は test info からは書けないので、生成した package の宣言から読む (`script/ada_spec.py`)。

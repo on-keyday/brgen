@@ -27,7 +27,11 @@ type format interface {
 	EncodedSize() (int, error)
 }
 
-var anonymous = regexp.MustCompile(`^tmp\d+$`)
+// A field that the .bgn does not name (the holder of a union, the storage of a group of bit fields,
+// a field without a name) is not exported: ebm2go exports every name of the .bgn and none of its own
+// (ADR 0044). unnamedFields (formats.go, from the test_info.json of ebm2go) has the names of the place
+// of them too. A union of the noheap mode is a struct that holds every variant: its type is in
+// unionTypes (the union_types of the test_info.json).
 var noheapUnion = regexp.MustCompile(`^Variant\d+$`)
 
 type result struct {
@@ -79,6 +83,11 @@ func dump(v reflect.Value) any {
 	return "unknown:" + v.Type().String()
 }
 
+// plain is a name without case and _, as run.py compares it. A name with ? in front keeps it.
+func plain(name string) string {
+	return strings.ToLower(strings.ReplaceAll(name, "_", ""))
+}
+
 // members puts the fields of v into out. A key that starts with "?" comes from a getter:
 // a getter exists for a packed bit field, which has no field of its own, but also for a
 // member of a union, where it gives nil when the member is absent.
@@ -100,10 +109,10 @@ func members(v reflect.Value, out map[string]any) {
 			}
 			inner = inner.Elem()
 		}
-		if anonymous.MatchString(name) {
+		if unnamedFields[name] || !t.Field(i).IsExported() {
 			switch inner.Kind() {
 			case reflect.Struct:
-				if f.Kind() == reflect.Struct && noheapUnion.MatchString(f.Type().Name()) {
+				if f.Kind() == reflect.Struct && (unionTypes[f.Type().Name()] || noheapUnion.MatchString(f.Type().Name())) {
 					// it holds every variant; the getters give the members of the active one
 					noheap = true
 					continue
@@ -119,9 +128,18 @@ func members(v reflect.Value, out map[string]any) {
 			out[name] = d
 		}
 	}
+	stored := map[string]bool{}
+	for name := range out {
+		stored[plain(name)] = true
+	}
 	p := v.Addr()
 	for i := 0; i < p.NumMethod(); i++ {
 		m := p.Type().Method(i)
+		// The storage gave it already, and run.py takes that one. To write both would double the
+		// output for each level of a format that holds itself.
+		if stored[plain(m.Name)] {
+			continue
+		}
 		if noheap && isStateGetter(m) {
 			if args, ok := stateArgs(m.Type, 1); !ok {
 				out["#unread"] = 1

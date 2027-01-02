@@ -15,7 +15,7 @@
     "option_sets": [
         {
             "name": "default",
-            "setup_options": [],
+            "setup_options": ["--namespace=unictest::generated"],
             "run_options": []
         }
     ]

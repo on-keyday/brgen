@@ -24,6 +24,7 @@
 // 整数 (ebm2ts と同じ意味):
 //   32 ビット以下      number。演算は int32 のまま行い、最後に型へ合わせる
 //                      (u32 は >>> 0、i32 は | 0、uN は & mask、iN は << k >> k)
+//                      u4 や u24 の + - * << / は、nast2go と同じく 8 / 16 / 32 ビットで計算する
 //   33 から 64 ビット  --use-bigint なら bigint。無ければ number で持ち、
 //                      2^53-1 を超える値は toNumber が throw する。ビット演算と
 //                      桁あふれしうる演算は bigint で計算し、最後に number へ戻す
@@ -238,6 +239,11 @@ namespace {
         // 無いものは、place が綴りを見て「原子でなければ包む」に倒す。
         std::optional<BinaryOp> top;
         bool unary = false;
+            std::size_t fits = 0;  // r.bits より狭い幅に収まると分かっている値の、その幅 (0 は分からない)
+            Val&& within(std::size_t bits) && {
+                fits = bits;
+                return std::move(*this);
+            }
     };
 
     // 値の決まった整数。負の値はリテラル (Repr::K::lit、符号を持たない) にせず、符号付きの数にする。
@@ -531,6 +537,20 @@ namespace {
             r.k = bits > 32 && use_bigint ? Repr::K::big : Repr::K::num;
             r.bits = bits;
             r.sign = sign;
+            return r;
+        }
+
+        // 計算する幅。u4 や u24 の途中の値は型の幅で切らず、nast2go が使う Go の整数と同じ
+        // 8 / 16 / 32 / 64 ビットで計算する (`u8(x * 4)` の x が u4 でも、5 * 4 は 20)。
+        static std::size_t compute_bits(std::size_t bits) {
+            return bits == 0 ? 0 : bits <= 8 ? 8 : bits <= 16 ? 16 : bits <= 32 ? 32 : 64;
+        }
+
+        // 変数・引数・戻り値の表し方。計算した値がそのまま入るので、型の幅を超える値もある。
+        static Repr computed(Repr r) {
+            if (r.is_int()) {
+                r.bits = compute_bits(r.bits);
+            }
             return r;
         }
 
@@ -1075,7 +1095,7 @@ namespace {
             if (inner.top || inner.unary) {
                 return inner;  // 括弧は置く場所が決める (place)
             }
-            return Val{operand(inner.text), inner.r};
+            return Val{operand(inner.text), inner.r}.within(inner.fits);
         }
         if (e.as_any<IntLiteral>() || e.as_any<CharLiteral>()) {
             std::uint64_t v = 0;
@@ -1142,10 +1162,10 @@ namespace {
                 return unexpect_loc_error(e, "uses constant {}, which was skipped", name);
             }
             if (target.as_any<VariableDefinition>()) {
-                return Val{names.of(name_of(a, target)), repr_of(e)};  // 使う所と違う綴りになりうる (separate_module_names)
+                return Val{names.of(name_of(a, target)), computed(repr_of(e))};  // 使う所と違う綴りになりうる (separate_module_names)
             }
             if (target.as_any<Parameter>() || target.as_any<StateVariable>()) {
-                return Val{names.of(name), repr_of(e)};
+                return Val{names.of(name), computed(repr_of(e))};
             }
             return unexpect_loc_error(e, "name referring to {}", kind_text(target.type()));
         }
@@ -1180,11 +1200,8 @@ namespace {
             auto mr = m.ref(a);
             auto base = strip_paren(a, mr->base);
             auto member = ident_text(a, mr->member);
-            if (auto br = base.as_any<Reference>()) {
-                auto* res = tables.table<Resolution>().get(br.ref(a)->name);
-                if (res && res->target.as_any<Enum>()) {
-                    return Val{type_name_of(name_of(a, res->target)) + "." + sanitize(member), repr_of_type(e.ref(a)->type)};
-                }
+            if (auto en = enum_named_by(a, tables, base)) {
+                return Val{type_name_of(name_of(a, en)) + "." + sanitize(member), repr_of_type(e.ref(a)->type)};
             }
             if (auto sp = base.as_any<SpecialLiteral>()) {
                 if (sp.ref(a)->kind == SpecialLiteralKind::input_ && member == "offset" && stream_position) {
@@ -1343,6 +1360,40 @@ namespace {
             }
             want.enum_name.clear();
             auto op = br->op;
+            auto value_bits = [](const Val& x) -> std::size_t {
+                return x.r.k == Repr::K::lit ? std::bit_width(x.r.value) : x.fits ? x.fits : x.r.bits;
+            };
+            // 結果が要りうる幅。型の幅に収まると分かれば、型の幅のままで同じ値になる。
+            const auto lbits = value_bits(l), rbits = value_bits(r);
+            auto needed = std::max(lbits, rbits);  // `& | ^ % >>` は両辺の幅を超えない
+            switch (op) {
+                case BinaryOp::add:
+                    needed += 1;
+                    break;
+                case BinaryOp::mul:
+                    needed = lbits + rbits;
+                    break;
+                case BinaryOp::left_logical_shift:
+                case BinaryOp::left_arithmetic_shift:
+                    needed = r.r.k == Repr::K::lit && r.r.value < 64 ? lbits + r.r.value : 64;
+                    break;
+                case BinaryOp::sub:
+                    needed = 64;  // 負になると、計算する幅で回る
+                    break;
+                case BinaryOp::bit_and:
+                    if (!l.r.sign && !r.r.sign) {
+                        needed = std::min(lbits, rbits);
+                    }
+                    break;
+                default:
+                    break;
+            }
+            // 符号付きの値は幅の見積もりをしない
+            const bool bounded = !want.sign && !l.r.sign && !r.r.sign;
+            if (!bounded || needed > want.bits) {
+                want.bits = compute_bits(want.bits);
+            }
+            const auto fits = bounded ? std::min(needed, want.bits) : 0;
             bool wide = want.bits > 32 || l.r.k == Repr::K::big || r.r.k == Repr::K::big;
             if (wide && !use_bigint && l.r.k != Repr::K::big && r.r.k != Repr::K::big &&
                 (op == BinaryOp::add || op == BinaryOp::sub || op == BinaryOp::mul || op == BinaryOp::mod)) {
@@ -1405,7 +1456,7 @@ namespace {
                     out.k = Repr::K::num;
                     return Val{std::format("Number({})", wrap_big(text, want.bits, want.sign)), out};
                 }
-                return Val{text, out};
+                return Val{text, out}.within(fits);
             }
             auto L = place(l, to_num(l), left_of(op));
             auto R = place(r, to_num(r), right_of(op));
@@ -1449,7 +1500,7 @@ namespace {
             if (want.bits != 0 && want.bits <= 32) {
                 top.reset();  // norm が括弧で包んだ
             }
-            return Val{text, out, top};
+            return Val{text, out, top}.within(fits);
         }
         if (auto u = e.as_any<Unary>()) {
             if (auto n = const_int(a, tables, e); n && n->negative && e.ref(a)->type.as_any<IntLiteralType>()) {
@@ -1512,12 +1563,10 @@ namespace {
             cast_args = c.ref(a)->arguments;
         }
         else if (auto c = e.as_any<Call>()) {
-            auto ref = strip_paren(a, c.ref(a)->callee).as_any<Reference>();
-            auto* res = ref ? tables.table<Resolution>().get(ref.ref(a)->name) : nullptr;
-            if (res && res->target.as_any<Enum>() && e.ref(a)->type) {
+            if (auto en = enum_named_by(a, tables, c.ref(a)->callee); en && e.ref(a)->type) {
                 cast_type = e.ref(a)->type;
                 cast_args = c.ref(a)->arguments;
-                cast_enum = res->target.as_any<Enum>();
+                cast_enum = en;
             }
         }
         if (cast_type) {
@@ -1653,6 +1702,7 @@ namespace {
             if (v.r.sign && to.sign && v.r.bits <= to.bits) {
                 changes = false;
             }
+            const auto fits = v.r.sign || to.sign ? 0 : v.fits ? v.fits : v.r.bits;
             if (to.bits > 32) {
                 if (!changes) {
                     Repr out = v.r;
@@ -1661,9 +1711,9 @@ namespace {
                     out.enum_name.clear();  // 綴りは number のまま。enum の型へは代入の所で as を付ける
                     if (to.k == Repr::K::big && v.r.k != Repr::K::big) {
                         out.k = Repr::K::big;
-                        return Val{to_big(v), out};
+                        return Val{to_big(v), out}.within(fits);
                     }
-                    return Val{v.text, out, v.top, v.unary};
+                    return Val{v.text, out, v.top, v.unary}.within(fits);
                 }
                 Repr out = to;
                 out.k = Repr::K::big;
@@ -1675,7 +1725,7 @@ namespace {
                 return Val{std::format("Number({})", wrap_big(v.text, to.bits, to.sign)), out};
             }
             if (!changes) {
-                return Val{v.text, out, v.top, v.unary};
+                return Val{v.text, out, v.top, v.unary}.within(fits);
             }
             if (to.bits == 0 || to.bits > 32) {
                 return Val{norm(v.text, to.bits, to.sign), out, v.top, v.unary};
@@ -1804,7 +1854,7 @@ namespace {
         called.insert(name);
         Repr r;
         if (auto rt = result_type(a, fn)) {
-            r = repr_of_type(rt);
+            r = computed(repr_of_type(rt));
         }
         return Val{out + ")", r};
     }
@@ -2954,6 +3004,40 @@ namespace {
             return tail;
         }
 
+        // `input = input.map(f, g)`: src の i 番目を fn(b, i) に替えた新しい Uint8Array を作り、その名前を返す。
+        // i はその field の先頭から数える。
+        expected<std::string> map_into(Node<Field> f, Node<Expr> fn, const std::string& src) {
+            auto i = p.names.of(derived_name("i", f));
+            auto mapped = p.names.of(derived_name("mapped", f));
+            auto mc = lowering::byte_map_call(lc, fn);
+            p.replaced[mc.byte.id()] = Val{src + "[" + i + "]", p.int_repr(8, false)};
+            p.replaced[mc.index.id()] = Val{i, p.int_repr(32, false)};
+            MAYBE(called, p.call(mc.call));
+            w.writeln("const ", mapped, " = new Uint8Array(", src, ".length);");
+            block(std::format("for (let {} = 0; {} < {}.length; {}++)", i, i, src, i), mapped + "[" + i + "] = " + p.to_num(called) + ";");
+            return mapped;
+        }
+
+        expected<void> unmap_bytes(Node<Field> f, const lowering::ByteMap& m, const std::string& t, const std::string& raw) {
+            MAYBE(mapped, map_into(f, m.decode, raw));
+            w.writeln(t, " = ", mapped, ";");
+            return {};
+        }
+
+        expected<void> put_mapped(Node<Field> f, const lowering::ByteMap& m, const std::string& t) {
+            if (!m.encode) {
+                w.writeln(p.fail("field " + std::string(name_of(a, f)) + " has no function of encode in input.map"));
+                return {};
+            }
+            if (mode == Mode::count) {
+                put_bytes(t);  // 1 バイトずつ替えても長さは変わらない
+                return {};
+            }
+            MAYBE(mapped, map_into(f, m.encode, t));
+            put_bytes(mapped);
+            return {};
+        }
+
         // 長さの無いバイト列。どこまで読むかは後ろに何が来るか (follow) で決まる。
         expected<void> array_until_end(Node<Field> f, Node<ArrayType> arr, Node<Expr> target,
                                        const lowering::FieldFollow& follow) {
@@ -2968,7 +3052,18 @@ namespace {
             if (!decode) {
                 MAYBE_VOID(checked, check_elements(f, arr, target));
             }
+            auto map = target ? lowering::byte_map(lc, f) : std::nullopt;
+            if (map && !decode) {
+                MAYBE(t, p.expr(target));
+                return put_mapped(f, *map, t.text);
+            }
             MAYBE_VOID(done, bytes_until_end(f, arr, target, follow));
+            if (map) {
+                MAYBE(t, p.expr(target));
+                auto raw = p.names.of(derived_name("raw", f));
+                w.writeln("const ", raw, " = ", t.text, ";");
+                MAYBE_VOID(r, unmap_bytes(f, *map, t.text, raw));
+            }
             return decode ? check_elements(f, arr, target) : expected<void>{};
         }
 
@@ -3397,7 +3492,12 @@ namespace {
                 }
                 type = strip_wrappers(a, type.as_any<ArrayType>().ref(a)->element_type);
             }
-            bool big = (depth ? p.repr_of_type(type) : p.repr_of_field(f)).k == Repr::K::big;
+            bool element = depth > 0;
+            while (auto arr = type.as_any<ArrayType>()) {  // target が要素 1 つ (群の中の format の配列)
+                type = strip_wrappers(a, arr.ref(a)->element_type);
+                element = true;
+            }
+            bool big = (element ? p.repr_of_type(type) : p.repr_of_field(f)).k == Repr::K::big;
             MAYBE(v, p.expr(target));
             auto text = v.text;
             for (std::size_t i = 0; i < depth; i++) {
@@ -3534,20 +3634,26 @@ namespace {
 
         // 配列は長さを型に持たない。decode は入れ物を作り、encode は長さを確かめる
         // (短い配列の足りない要素は undefined で、黙って 0 を書いてしまう)。
-        expected<void> prepare_bit_array(Node<Field> f, const lowering::BitArray& array, Node<Expr> target) {
+        expected<void> prepare_bit_array(Node<Field> f, const lowering::FixedArray& array, Node<Expr> target) {
             if (name_of(a, f).empty()) {
                 return {};  // temp_target が空の配列で作っている
             }
             auto count = builder(f).lit(array.count);
             if (decode) {
+                auto elem = strip_wrappers(a, array.type.ref(a)->element_type);
+                if (elem.as_any<ArrayType>() || elem.as_any<StructType>()) {  // 要素はこの後 prepare_bits_of が作る
+                    MAYBE(t, p.expr(target));
+                    w.writeln(t.text, " = new Array(", std::to_string(array.count), ");");
+                    return {};
+                }
                 return allocate(target, array.type, count);
             }
             return check_count(target, count);
         }
 
-        expected<void> prepare_nested_bits(Node<Field> f, Node<Expr> target) {
+        expected<void> prepare_nested_bits(Node<Type> of, Node<Expr> target) {
             MAYBE(t, p.expr(target));
-            MAYBE(type, p.type_name(f.ref(a)->type));
+            MAYBE(type, p.type_name(of));
             w.writeln(t.text, " = {} as ", type, ";");
             return {};
         }
@@ -3708,23 +3814,6 @@ namespace {
             MAYBE(nv, p.int_expr(len, "array length"));
             auto n = p.to_num(nv);
             if (auto m = lowering::byte_map(lc, f)) {
-                // `input = input.map(f, g)`: 読んだバイト列の i 番目を f(b, i) に替えたものが値。
-                // 書くときは g(b, i) を書く。入力を書き換えないよう、新しい Uint8Array に入れる。
-                if (m->after_subrange) {
-                    return unexpect_loc_error(m->call, "input.subrange(...).map(...) is not supported by nast yet");
-                }
-                auto i = p.names.of(derived_name("i", f));
-                auto mapped = p.names.of(derived_name("mapped", f));
-                // src を fn で写した Uint8Array を mapped に置く。
-                auto map_into = [&](Node<Expr> fn, const std::string& src) -> expected<void> {
-                    auto mc = lowering::byte_map_call(lc, fn);
-                    p.replaced[mc.byte.id()] = Val{src + "[" + i + "]", p.int_repr(8, false)};
-                    p.replaced[mc.index.id()] = Val{i, p.int_repr(32, false)};
-                    MAYBE(called, p.call(mc.call));
-                    w.writeln("const ", mapped, " = new Uint8Array(", src, ".length);");
-                    block(std::format("for (let {} = 0; {} < {}.length; {}++)", i, i, src, i), mapped + "[" + i + "] = " + p.to_num(called) + ";");
-                    return {};
-                };
                 if (decode) {
                     auto name = p.names.of(derived_name("n", f));
                     auto raw = p.names.of(derived_name("raw", f));
@@ -3732,22 +3821,12 @@ namespace {
                     need(name);
                     w.writeln("const ", raw, " = ", rd, ".buf.subarray(", rd, ".off, ", rd, ".off + ", name, ");");
                     w.writeln(rd, ".off += ", name, ";");
-                    MAYBE_VOID(r, map_into(m->decode, raw));
-                    w.writeln(t.text, " = ", mapped, ";");
-                    return {};
+                    return unmap_bytes(f, *m, t.text, raw);
                 }
-                if (!m->encode) {
-                    w.writeln(p.fail("field " + std::string(name_of(a, f)) + " has no function of encode in input.map"));
-                    return {};
+                if (m->encode) {
+                    MAYBE_VOID(r, check_count(target, len));
                 }
-                MAYBE_VOID(r, check_count(target, len));
-                if (mode == Mode::count) {
-                    put_bytes(t.text);  // 1 バイトずつ替えても長さは変わらない
-                    return {};
-                }
-                MAYBE_VOID(r2, map_into(m->encode, t.text));
-                put_bytes(mapped);
-                return {};
+                return put_mapped(f, *m, t.text);
             }
             if (decode) {
                 auto name = p.names.of(derived_name("n", f));
@@ -5050,6 +5129,7 @@ NAST_BACKEND_ENTRY(TsConfig) {
             lowering::Context lc{a, tables};
             lowering::pick_implicit_ints(lc, m);
         }
+        separate_module_types(a, tables, modules, [](std::string_view name) { return std::string(type_name_of(name)); });
         for (auto m : modules) {
             auto top = a.make<Body>(m.ref(a).loc());
             top->statements = m.ref(a)->statements;

@@ -640,6 +640,17 @@ DEFINE_VISITOR(entry_before) {
                 continue;
             }
             MAYBE(value, visit_as(ctx, arg, param.param_type));
+            MAYBE(type, value_type(ctx, param.param_type));
+            const bool is_value = !param.is_state_variable() && !param.is_runtime_state() && !ctx.is(ebm::TypeKind::ENCODER_INPUT, param.param_type);
+            if (is_value && type.kind == ValueKind::other && !is_setter_func(fd->kind) && !is_literal_text(value) && changes_something(ctx, *fd)) {
+                // Ada does not copy an array or a record for a call: a function that changes the field
+                // that the argument is would change its parameter, too
+                MAYBE(type_name, ada_type(ctx, param.param_type));
+                const auto kept = new_local(ctx, "Argument");
+                MAYBE_VOID(declared, declare_local(ctx, std::format("{} : {};", kept, type_name)));
+                MAYBE_VOID(written, before_statement(ctx, kept, " := ", no_paren(std::move(value)), ";"));
+                value = kept;
+            }
             add(value);
         }
         const std::string name = ctx.identifier(function.id);

@@ -46,6 +46,16 @@ PAIRS = {
     "runtime_states": ("src/test/subrange_offset.bgn", "../example/net_app/ntlm.bgn"),
 }
 
+# pairs of one language only
+MORE_PAIRS = {
+    "cpp-namespace": {
+        # dnssec.bgn imports dns.bgn: each file has the types of dns.bgn
+        "same_import": ("../example/dns.bgn", "../example/dnssec.bgn"),
+        # a copy of a field in a std::shared_ptr in both: each namespace has overloads of bgn_copy
+        "copies": ("src/test/recursive.bgn", "test/array_copy/probe.bgn"),
+    },
+}
+
 
 class BuildError(Exception):
     pass
@@ -124,6 +134,17 @@ def build_cpp_link(a, b, dir):
     differ = sorted(n for n in defs[0].keys() & defs[1].keys() if defs[0][n] != defs[1][n])
     if differ:
         raise BuildError(f"one definition rule: {len(differ)} types of one name differ in the two units: {', '.join(differ[:8])}")
+
+
+def build_cpp_namespace(a, b, dir):
+    """Each header in a namespace of its own, in one translation unit that names every type of both."""
+    main = ['#include "a.hpp"', '#include "b.hpp"']
+    for header, source, name in (("a", a, "first"), ("b", b, "two::second")):
+        generate("cpp", source, dir / f"{header}.hpp", [f"--namespace={name}"])
+        types = [m[1] for m in CPP_DEFINITION.finditer((dir / f"{header}.hpp").read_text())]
+        main += [f"static_assert(sizeof({name}::{t}) > 0);" for t in types]
+    (dir / "main.cpp").write_text("\n".join([*main, "int main() {}", ""]))
+    call(["clang++", "-std=c++20", "-fsyntax-only", "-w", f"-I{futils_include()}", dir / "main.cpp"])
 
 
 def build_c(a, b, dir):
@@ -212,6 +233,7 @@ LANGUAGES = {
     "go": build_go,
     "cpp": build_cpp,
     "cpp-link": build_cpp_link,
+    "cpp-namespace": build_cpp_namespace,
     "c": build_c,
     "c-versions": build_c_versions,
     "swift": build_swift,
@@ -225,7 +247,8 @@ LANGUAGES = {
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("-l", "--languages", default=",".join(LANGUAGES), help="comma separated")
-    parser.add_argument("-p", "--pairs", default=",".join(PAIRS), help="comma separated")
+    all_pairs = list(dict.fromkeys([*PAIRS, *(name for more in MORE_PAIRS.values() for name in more)]))
+    parser.add_argument("-p", "--pairs", default=",".join(all_pairs), help="comma separated")
     parser.add_argument("--keep", action="store_true", help="keep the work directory")
     args = parser.parse_args()
     languages = [x for x in args.languages.split(",") if x]
@@ -234,19 +257,20 @@ def main():
         if name not in LANGUAGES:
             parser.error(f"unknown language {name}")
     for name in pairs:
-        if name not in PAIRS:
+        if name not in all_pairs:
             parser.error(f"unknown pair {name}")
     known = json.loads((HERE / "known.json").read_text())
     work = pl.Path(tempfile.mkdtemp(prefix="two_formats_"))
     unexpected = 0
     try:
         for lang in languages:
-            for pair in pairs:
+            sources = {**PAIRS, **MORE_PAIRS.get(lang, {})}
+            for pair in (x for x in pairs if x in sources):
                 key = f"{lang} {pair}"
                 dir = work / lang / pair
                 dir.mkdir(parents=True)
                 try:
-                    LANGUAGES[lang](*PAIRS[pair], dir)
+                    LANGUAGES[lang](*sources[pair], dir)
                     result, message = "OK", ""
                 except BuildError as e:
                     result, message = "FAIL", str(e)

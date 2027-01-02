@@ -22,6 +22,8 @@ MAIN_HEAD = f"""
 #include <cstdint>
 
 #include "{GENERATED_H_NAME}"
+// --namespace of unictest_runner.json: a .bgn may have a config.cpp.namespace of its own
+using namespace unictest::generated;
 #if __has_include("accessor.inc")
 #include "accessor.inc"
 #endif
@@ -148,7 +150,8 @@ static int run_test{suffix}(int argc, char* argv[]) {{
     ::futils::binary::reader r{{::futils::view::rvec(input_buffer.data(), input_len)}};
     auto decode_err = target_obj.decode(r);
     if (decode_err) {{
-        fprintf(stderr, "Decode failed: %s\\n", decode_err.error<std::string>().c_str());
+        // the kind first (ADR 0074), as the harnesses of the other languages print it
+        fprintf(stderr, "Decode failed: %s: %s\\n", ::brgen::rt::to_string(::brgen::rt::error_kind(decode_err)), decode_err.error<std::string>().c_str());
         return 10;
     }}
 
@@ -158,7 +161,7 @@ static int run_test{suffix}(int argc, char* argv[]) {{
     ::futils::binary::writer w{{::futils::view::wvec(output_buffer.data(), output_buffer.size())}};
     auto encode_err = target_obj.encode(w);
     if (encode_err) {{
-        fprintf(stderr, "Encode failed: %s\\n", encode_err.error<std::string>().c_str());
+        fprintf(stderr, "Encode failed: %s: %s\\n", ::brgen::rt::to_string(::brgen::rt::error_kind(encode_err)), encode_err.error<std::string>().c_str());
         return 20;
     }}
 

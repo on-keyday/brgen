@@ -43,10 +43,14 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
             // were borrowed from it in the same way
             const std::string off = ebm2rust::offset_var(io);
             if (auto kind = ctx.get_field<"body.type.body.kind">(bytes_ref); kind && *kind == ebm::TypeKind::ARRAY) {
-                // an array of a fixed size is a copy of its own: what x reads from it lives as
-                // long as this function
-                w.writeln("let ", io, "_copy = ", bytes.to_writer(), ";");
-                w.writeln("let ", io, ": &[u8] = &", io, "_copy[..];");
+                // an array of a fixed size is a copy of its own, and x may borrow for longer than
+                // it lives: the same bytes in the input, where data was read (fixed_source_slice)
+                auto source = ebm2rust::fixed_source_slice(ctx, bytes_ref);
+                if (!source) {
+                    return unexpect_error("{}: field {}: the array of `input = <bytes>` is not a field", ctx.visitor.program_name, ebmcodegen::util::subrange_field_name(ctx, ctx.sub_byte_range));
+                }
+                const auto parent_io = std::string(ctx.identifier(ctx.sub_byte_range.parent_io_ref));
+                w.writeln("let ", io, " = &", parent_io, "[", *source, "_at..", *source, "_at + (", bytes.to_writer(), ").len()];");
             }
             else {
                 w.writeln("let ", io, ": &'a [u8] = match &", bytes.to_writer(), " {");

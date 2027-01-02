@@ -7,22 +7,37 @@
 */
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 #include <escape/escape.h>
+#include "ebmcodegen/stub/util.hpp"
+#include "../runtime.hpp"
 #include "ebmcodegen/stub/remaining_length.hpp"
 
 namespace ebm2python {
+    std::string python_text(std::string_view text) {
+        return "\"" + futils::escape::escape_str<std::string>(text) + "\"";
+    }
+
+    // The expression that makes an error (ADR 0074); what is an expression, too
+    std::string python_error(auto&& ctx, ebm::ErrorKind kind, std::string_view path, std::string_view what, std::string_view missing = "") {
+        auto error = std::format("_bgn_error(\"{}\", {}, {}", ebmcodegen::util::error_kind_name(ebmcodegen::util::error_kind_here(ctx, kind)), python_text(path), what);
+        if (!ctx.config().error_input.empty()) {
+            error += ", " + ctx.config().error_input;
+            if (!missing.empty()) {
+                error += std::format(", {}", missing);
+            }
+        }
+        return error + ")";
+    }
+
     // The class of the stream of a subrange that is read
     std::string range_reader(auto&& ctx) {
         switch (ebmcodegen::util::range_end(ctx, ctx.sub_byte_range)) {
             case ebmcodegen::util::RangeEnd::fixed:
                 return "_BgnRange";
             case ebmcodegen::util::RangeEnd::end_of_parent:
-                if (ctx.config().has_fixed_range) {
-                    return std::format("(_BgnRange if isinstance({}, _BgnRange) else io.BytesIO)", ctx.identifier(ctx.sub_byte_range.parent_io_ref));
-                }
-                break;
+                return std::format("(_BgnRange if isinstance({}, _BgnRange) else _BgnData)", ctx.identifier(ctx.sub_byte_range.parent_io_ref));
             case ebmcodegen::util::RangeEnd::end_of_input:
                 break;
         }
-        return "io.BytesIO";
+        return "_BgnData";
     }
 }  // namespace ebm2python

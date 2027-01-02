@@ -1,0 +1,4 @@
+config.cpp.namespace = "a::union"
+
+format A:
+    a :u8

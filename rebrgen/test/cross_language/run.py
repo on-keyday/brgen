@@ -147,15 +147,21 @@ class Go(Language):
         self.env = dict(os.environ, GOCACHE=str(work / "gocache"), GOPROXY="off", GOFLAGS="-mod=mod", GOMAXPROCS="2")
 
     def build(self, ebm, dir, formats):
-        self.generate(ebm, dir / "generated.go")
-        return self.compile(dir, formats, "driver.go", "go")
+        # test_info.json has the names of the fields that the .bgn does not name (the driver leaves them out)
+        self.generate(ebm, dir / "generated.go", [*self.flags, "--test-info", dir / "test_info.json"])
+        info = json.loads((dir / "test_info.json").read_text())
+        return self.compile(dir, formats, "driver.go", "go", info.get("unnamed_fields", []), info.get("union_types", []))
 
-    def compile(self, dir, formats, driver, name):
+    def compile(self, dir, formats, driver, name, unnamed=(), unions=()):
         (dir / "go.mod").write_text("module cross\n\ngo 1.21\n")
         shutil.copy(DRIVERS / driver, dir / "driver.go")
         cases = "".join(f'\tcase "{f}":\n\t\treturn &{f}{{}}\n' for f in formats)
+        names = "".join(f"\t{json.dumps(n)}: true,\n" for n in unnamed)
+        union_names = "".join(f"\t{json.dumps(n)}: true,\n" for n in unions)
         (dir / "formats.go").write_text(
-            f"package main\n\nfunc newFormat(name string) format {{\n\tswitch name {{\n{cases}\t}}\n\treturn nil\n}}\n"
+            f"package main\n\nfunc newFormat(name string) format {{\n\tswitch name {{\n{cases}\t}}\n\treturn nil\n}}\n\n"
+            f"var unnamedFields = map[string]bool{{\n{names}}}\n\n"
+            f"var unionTypes = map[string]bool{{\n{union_names}}}\n"
         )
         exe = dir / f"driver_go{EXE}"
         call(["go", "build", "-ldflags=-s -w", "-o", exe, "."], cwd=dir, env=self.env)
@@ -213,7 +219,8 @@ class Cpp(Language):
 
     def build(self, ebm, dir, formats):
         header = dir / "generated.hpp"
-        self.generate(ebm, header)
+        # a .bgn may have a config.cpp.namespace of its own
+        self.generate(ebm, header, [*self.flags, "--namespace=generated"])
         text = header.read_text()
         dumps = []
         for m in re.finditer(r"^struct (\w+) \{\n(.*?)^\};", text, re.M | re.S):
@@ -222,11 +229,12 @@ class Cpp(Language):
                 f'    cross::member("{n}", {str(bool(re.fullmatch(r"tmp[0-9]+", n))).lower()}, v.{n}, out);\n' for n in members
             )
             dumps.append((m[1], body))
-        main = ['#include "generated.hpp"\n']
+        # dump_members is in the namespace of the types: the driver finds it by its argument
+        main = ['#include "generated.hpp"\nnamespace generated {\n']
         main += [f"void dump_members(const {n}& v, std::string& out);\n" for n, _ in dumps]
         main += [f"void dump_members(const {n}& v, std::string& out) {{\n{b}}}\n" for n, b in dumps]
-        main.append("static cross::Run find(const std::string& name) {\n")
-        main += [f'    if (name == "{f}") {{\n        return cross::run<{f}>;\n    }}\n' for f in formats]
+        main.append("}  // namespace generated\nstatic cross::Run find(const std::string& name) {\n")
+        main += [f'    if (name == "{f}") {{\n        return cross::run<generated::{f}>;\n    }}\n' for f in formats]
         main.append("    std::abort();\n}\nint main(int argc, char** argv) {\n    return cross::main(argc, argv, find);\n}\n")
         (dir / "main.cpp").write_text("".join(main))
         exe = dir / f"driver_cpp{EXE}"
@@ -491,11 +499,17 @@ class Nim(Language):
         self.generate(ebm, dir / "generated.nim")
         text = (dir / "generated.nim").read_text()
         decodable = set(self.DECODE.findall(text))
+        # ebm2nim adds X to a name that is a word of its own code (len is lenX), and x to one that ends
+        # in _ (class_ is class_x): the name of the .bgn is the one that is in the EBM
+        names = ebm.read_bytes()
+        renamed = sorted({w for w in re.findall(r"\b(\w+(?:X|_x))\b", text) if w[:-1].encode() in names and w.encode() not in names})
         getters: dict[str, list[str]] = {}
         for name, type_, ret in self.GETTER.findall(text):
             if name in ("encode", "decode") or name.endswith("Var") or ret.endswith("="):
                 continue
             getters.setdefault(type_, []).append(name)
+        quoted = ", ".join(f'"{n}"' for n in renamed)
+        (dir / "renamed.nim").write_text(f"const crossRenamed*: seq[string] = @[{quoted}]\n")
         lines = []
         for type_, names in getters.items():
             lines.append(f"proc crossGetters(v: {type_}, res: var seq[(string, string)]) =")
@@ -512,6 +526,7 @@ class Nim(Language):
         found = {}
         for f in formats:
             name = f.split(".")[-1]
+            name = f"{name}X" if f"{name}X" in renamed else name
             if name in decodable:
                 found[f] = name
         for f, name in found.items():
@@ -527,6 +542,87 @@ class Nim(Language):
         call([self.nim, "c", "--hints:off", "--warnings:off", f"--nimcache:{dir / 'nimcache'}", f"-o:{exe}", dir / "driver.nim"])
         shutil.rmtree(dir / "nimcache", ignore_errors=True)
         return {"nim": [exe]}
+
+
+class Odin(Language):
+    """Odin finds no procedure by its name: the table of the formats and the getters of each struct
+    (formats.odin) are written from the declarations of the generated file."""
+
+    name = "odin"
+    flags = ["--package-name", "generated"]
+    finds_leaks = True  # the driver counts what is not freed
+    DECODE = re.compile(r"^decode_(\w+) :: proc\(data: \[\]u8, allocator := context\.allocator\)", re.M)
+    # a getter gives Maybe(T) or ^T; a fn of the .bgn without arguments may change self
+    GETTER = re.compile(r"^(\w+) :: proc\(self: \^(\w+)\) -> \(bgn_value: (Maybe\(|\^).*?(, bgn_err: Error)?\) \{$", re.M)
+
+    def prepare(self, work, args):
+        self.args = args
+        # odin on PATH, else the path in ODIN (as src/ebmcg/ebm2odin/unictest.py)
+        self.odin = shutil.which("odin") or os.environ.get("ODIN") or "odin"
+
+    def build(self, ebm, dir, formats):
+        (dir / "generated").mkdir()
+        # the driver has to know the type of a field that holds the whole input
+        self.generate(ebm, dir / "generated" / "generated.odin")
+        info = dir / "test_info.json"
+        call([TOOLS / f"ebm2odin{EXE}", "-i", ebm, "--test-info", info])
+        # the formats with another name in Odin (Error is a type of the runtime)
+        type_names = json.loads(info.read_text()).get("type_names", {})
+        path = dir / "generated" / "generated.odin"
+        text = path.read_text()
+        path.write_text(text.replace("@(private)\nBgn_Reader ::", "Bgn_Reader ::"))
+        decodable = set(self.DECODE.findall(text))
+        getters: dict[str, list[tuple[str, str, str]]] = {}
+        for proc, type_, kind, fails in self.GETTER.findall(text):
+            if not proc.endswith("_ref"):
+                getters.setdefault(type_, []).append((proc, kind, fails))
+        lines = ["package main", 'import target "./generated"',
+                 "cross_getters :: proc(id: typeid, p: rawptr, res: ^[dynamic]Member) {", "\tswitch id {"]
+        for type_, procs in getters.items():
+            lines += [f"\tcase target.{type_}:", f"\t\tv := (^target.{type_})(p)"]
+            for proc, kind, fails in procs:
+                name = proc.removeprefix(type_ + "_")
+                lines.append(f"\t\tif g{', err' if fails else ''} := target.{proc}(v); {'err == nil && ' if fails else ''}g != nil {{")
+                lines.append(f'\t\t\tcross_add(res, "?{name}", {"g" if kind == "^" else "g.?"})')
+                lines.append("\t\t}")
+        lines += ["\t}", "}", "cross_find :: proc(name: string, data: []u8, res: ^[dynamic]Member) {", "\tswitch name {"]
+        for f in formats:
+            name = type_names.get(f, f.split(".")[-1])
+            if name in decodable:
+                lines += [f'\tcase "{f}":', f"\t\tcross_run(target.{name}, data, res, target.decode_{name}, target.encode_{name}, target.destroy_{name})"]
+        lines += ["\tcase:", '\t\tappend(res, Member{"s", `"decode"`}, Member{"e", `"no such format"`}, Member{"c", "true"})', "\t}", "}"]
+        (dir / "formats.odin").write_text("\n".join(lines) + "\n")
+        shutil.copy(DRIVERS / "driver.odin", dir / "driver.odin")
+        exe = dir / f"driver_odin{EXE}"
+        call([self.odin, "build", dir, f"-out:{exe}"])
+        return {"odin": [exe]}
+
+
+class D(Language):
+    """The driver finds the fields and the getters when it is compiled; formats.d has the formats."""
+
+    name = "d"
+
+    def prepare(self, work, args):
+        self.args = args
+        # ldc2 on PATH, else the path in LDC2 (as src/ebmcg/ebm2d/unictest.py)
+        self.ldc2 = shutil.which("ldc2") or os.environ.get("LDC2") or "ldc2"
+
+    def build(self, ebm, dir, formats):
+        self.generate(ebm, dir / "generated.d")
+        info = dir / "test_info.json"
+        call([TOOLS / f"ebm2d{EXE}", "-i", ebm, "--test-info", info])
+        # the formats with another name in D
+        type_names = json.loads(info.read_text()).get("type_names", {})
+        decodable = set(re.findall(r"^    static (\w+) decodeNext\(", (dir / "generated.d").read_text(), re.M))
+        names = [(f, type_names.get(f, f.split(".")[-1])) for f in formats]
+        table = ", ".join(f'["{f}", "{n}"]' for f, n in names if n in decodable)
+        (dir / "formats.d").write_text(f"module formats;\nenum string[2][] crossFormats = [{table}];\n")
+        shutil.copy(DRIVERS / "driver.d", dir / "driver.d")
+        exe = dir / f"driver_d{EXE}"
+        call([self.ldc2, f"-of={exe}", f"-od={dir / 'obj'}", dir / "driver.d", dir / "generated.d", dir / "formats.d"])
+        shutil.rmtree(dir / "obj", ignore_errors=True)
+        return {"d": [exe]}
 
 
 class Kotlin(Language):
@@ -772,7 +868,7 @@ class Ada(Language):
         return min(same, key=len, default=None)
 
 
-LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin, Dart, Elixir, Ada, Nim, NastGo, NastTs)}
+LANGUAGES = {c.name: c for c in (Go, Python, TypeScript, Cpp, Java, Ruby, Lua, Php, CSharp, C, Swift, Kotlin, Dart, Elixir, Ada, Nim, Odin, D, NastGo, NastTs)}
 # run when -l is not given; the others are chosen with -l
 DEFAULT_LANGUAGES = ["go", "python", "ts", "cpp"]
 

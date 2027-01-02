@@ -1,0 +1,12 @@
+# LINKTYPE_LINUX_SLL (113)
+format LinuxSll:
+    packet_type :u16
+    arphrd_type :u16
+    address_length :u16
+    address :[8]u8
+    protocol :u16
+
+# DNS over TCP (RFC 1035 4.2.2): the length of the message comes first
+format DnsOverTcp:
+    length :u16
+    message :[length]u8

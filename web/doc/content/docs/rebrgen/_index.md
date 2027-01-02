@@ -36,9 +36,12 @@ EBM (Extended Binary Module) はグラフベースの中間表現 (IR) で、ス
 | [EBM API Reference]({{< relref "ebm_api" >}}) | EBM Magic Access Path リファレンス |
 | [ebmcodegen 内部アーキテクチャ]({{< relref "ebmcodegen_internals" >}}) | ebmcodegen のソースコード構造と生成メカニズム |
 | [C の出力を使う]({{< relref "c_output" >}}) | ebm2c が書く code の使い方 |
+| [C++ の出力を使う]({{< relref "cpp_output" >}}) | namespace、失敗の種類、`BRGEN_ERROR_DETAIL` |
 | [Elixir の出力を使う]({{< relref "elixir_output" >}}) | ebm2elixir が書く code の使い方 |
 | [OCaml の出力を使う]({{< relref "ocaml_output" >}}) | ebm2ocaml が書く code の使い方 |
 | [Nim の出力を使う]({{< relref "nim_output" >}}) | ebm2nim が書く code の使い方 |
 | [D の出力を使う]({{< relref "d_output" >}}) | ebm2d が書く code の使い方 |
+| [Odin の出力を使う]({{< relref "odin_output" >}}) | ebm2odin が書く code の使い方 |
+| [Python と Ruby の出力を使う]({{< relref "python_ruby_output" >}}) | 失敗の扱い (`BgnError`) |
 | [Ada の出力を使う]({{< relref "ada_output" >}}) | `ebm2ada` の使い方、`Status`、証明の範囲、できない事 |
 | [Current Status]({{< relref "status" >}}) | 開発状況・各言語ジェネレーターの成熟度 |

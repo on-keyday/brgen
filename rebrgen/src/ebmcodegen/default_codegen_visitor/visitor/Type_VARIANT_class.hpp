@@ -31,6 +31,6 @@ DEFINE_VISITOR(Type_VARIANT) {
     if (!is_nil(ctx.variant_desc.common_type)) {
         return ctx.visit(ctx.variant_desc.common_type);
     }
-    auto enum_name = ctx.config().variant_prefix + std::format("{}", get_id(ctx.item_id));
+    auto enum_name = ctx.module().variant_name(ctx.item_id, ctx.config().variant_prefix);
     return Result(enum_name);
 }

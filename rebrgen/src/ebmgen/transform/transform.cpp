@@ -108,6 +108,8 @@ namespace ebmgen {
 
     expected<void> transform(TransformContext& ctx, bool debug, std::function<void(const char*)> timer, bool very_slow_bit_ops) {
         MAYBE_VOID(format_casts, check_format_casts(ctx));
+        // before the transforms that copy the flag to the functions they make
+        MAYBE_VOID(mutable_functions, propagate_mutable(ctx));
         MAYBE_VOID(flatten_io_expression, flatten_io_expression(ctx));
         if (timer) {
             timer("flatten io expression");

@@ -134,12 +134,12 @@ EXPECTED = [
     "plain: 1, 3 bytes, owned 1, allocated",
     "bad opcode: -1 [Frame.Opcode: check failed: Opcode.is_defined == true]",
     "set ExtendedPayloadLength first: 0",
-    "ExtendedPayloadLength first: -1 [Frame.ExtendedPayloadLength: the condition chooses the case Frame_CASE_ExtendedPayloadLength_1, but case_of_ExtendedPayloadLength names another case]",
+    "ExtendedPayloadLength first: -1 [Frame.ExtendedPayloadLength: the condition chooses the case Frame_CASE_PayloadLength_126, but case_of_ExtendedPayloadLength names another case]",
     "set MaskingKey first: 0",
-    "MaskingKey first: -1 [Frame.MaskingKey: the condition chooses the case Frame_CASE_MaskingKey, but case_of_MaskingKey names another case]",
+    "MaskingKey first: -1 [Frame.MaskingKey: the condition chooses the case Frame_CASE_Mask_1, but case_of_MaskingKey names another case]",
     "size differs: -1 [Frame.Payload: the number of elements does not match its length]",
     "set 70000 with 126: 0",
-    "70000 with 126: -1 [Frame.ExtendedPayloadLength: the condition chooses the case Frame_CASE_ExtendedPayloadLength_1, but case_of_ExtendedPayloadLength names another case]",
+    "70000 with 126: -1 [Frame.ExtendedPayloadLength: the condition chooses the case Frame_CASE_PayloadLength_126, but case_of_ExtendedPayloadLength names another case]",
 ]
 
 

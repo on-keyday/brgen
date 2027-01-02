@@ -8,40 +8,197 @@ namespace CODEGEN_NAMESPACE {
     // file that imports the first one). An integer is an int of 64 bits: a u64 is its bits (2^63
     // and above are negative). An int of JavaScript (dart2js) is not one of 64 bits: decode and
     // encode throw an UnsupportedError there.
-    constexpr std::string_view dart_runtime = R"DART(class BgnException implements Exception {
-  final String message;
-  BgnException(this.message);
+    constexpr std::string_view dart_runtime = R"DART(/// What went wrong in a decode or an encode. A program tells failures apart by [BgnException.kind].
+enum BgnErrorKind {
+  /// not known
+  unspecified,
+  /// the input ends too early: with more bytes the decode can succeed
+  shortInput,
+  /// the input is wrong, or ends too early inside a range of a known length
+  invalid,
+  /// a value cannot be written
+  value,
+  /// there is no room to write to (not in Dart: the output grows)
+  shortOutput,
+  /// the generated code cannot do it
+  unsupported,
+}
+
+/// A failure of a decode or an encode. The text can change; [kind] does not.
+class BgnException implements Exception {
+  BgnErrorKind _kind;
+  /// The field, as "Message.body", or the format or the function. '' if it is not known.
+  final String path;
+  final String _what;
+  int _offset = -1;
+  int _needed = 0;
+  int _left = -1;
+  bool _placed = false;
+  bool _ofWholeInput = false;
+
+  BgnException(String message) : this.of(BgnErrorKind.unspecified, '', message);
+
+  /// For the generated code
+  BgnException.of(this._kind, this.path, this._what);
+
+  BgnErrorKind get kind => _kind;
+
+  /// Of a decode: where the read that failed starts, from the first byte of the input (also with an offset to
+  /// decode). For a check, where the last read before it starts. -1 if it is not known, and always -1 for an encode.
+  int get offset => _offset;
+
+  /// Of a shortInput: with fewer bytes more than this the decode cannot get past the field. 0 if it is not known.
+  int get needed => _needed;
+
+  /// "<path>: <what> (at offset N)"
+  String get message {
+    final text = path.isEmpty ? _what : '$path: $_what';
+    return _offset < 0 ? text : '$text (at offset $_offset)';
+  }
+
   @override
   String toString() => 'BgnException: $message';
+
+  // For the generated code. Each changes this error and returns it, which is thrown again with rethrow.
+
+  /// the input ends: missing more bytes are needed where left bytes are left
+  BgnException missing(int missing, int left) {
+    _needed = missing;
+    _left = left;
+    return this;
+  }
+
+  /// r is the innermost reader that the error passes: only it knows the place
+  BgnException placedIn(BgnReader r) {
+    if (_placed) {
+      return this;
+    }
+    _placed = true;
+    if (r.base >= 0) {
+      _offset = r.base + (_left < 0 ? r.last : r.data.length - _left);
+    }
+    return this;
+  }
+
+  /// the bytes of a range of a known length are there: an end inside it is wrong data
+  BgnException inRange(BgnReader r) {
+    placedIn(r);
+    if (_kind == BgnErrorKind.shortInput && !_ofWholeInput) {
+      _kind = BgnErrorKind.invalid;
+      _needed = 0;
+    }
+    return this;
+  }
+
+  /// a range that is read at an offset of the whole input ends with it, also inside of another range
+  BgnException inWholeInput(BgnReader r) {
+    placedIn(r);
+    _ofWholeInput = true;
+    return this;
+  }
+
+  /// an encode has no input that could be wrong or go on
+  BgnException inEncode() {
+    _placed = true;
+    if (_kind == BgnErrorKind.invalid || _kind == BgnErrorKind.shortInput) {
+      _kind = BgnErrorKind.value;
+      _needed = 0;
+    }
+    return this;
+  }
 }
 
 class BgnReader {
   final Uint8List data;
   int pos;
+  /// For the generated code: where data[0] is in the input of the outermost decode, or -1
+  final int base;
+  /// For the generated code: where the last read starts in data
+  int last;
 
-  BgnReader(this.data, [this.pos = 0]) {
+  BgnReader(this.data, [this.pos = 0])
+      : base = 0,
+        last = pos {
     if (pos < 0 || pos > data.length) {
       throw BgnException('the offset $pos is not in the data');
     }
   }
 
+  /// For the generated code: bytes that are at base in the input of the outermost decode (-1: not known)
+  BgnReader.sub(this.data, this.base)
+      : pos = 0,
+        last = 0;
+
   int remaining() => data.length - pos;
 
-  Uint8List read(int n) {
+  Uint8List read(int n, [String path = '']) {
+    last = pos;
     final rest = data.length - pos;
     if (n < 0 || n > rest) {
-      throw BgnException('unexpected EOF: need $n bytes but got $rest');
+      throw _failedRead(n, rest, path, '');
     }
     final s = Uint8List.sublistView(data, pos, pos + n);
     pos += n;
     return Uint8List.fromList(s);
   }
 
+  BgnException _failedRead(int n, int rest, String path, String who) {
+    if (n < 0) {
+      return BgnException.of(BgnErrorKind.invalid, path, 'length out of range: $n').placedIn(this);
+    }
+    final bytes = '$n ${n == 1 ? 'byte' : 'bytes'}';
+    return BgnException.of(BgnErrorKind.shortInput, path, 'input ends: ${who.isEmpty ? '$bytes needed, ' : '$who$bytes, '}$rest left')
+        .missing(n - rest, rest)
+        .placedIn(this);
+  }
+
+  /// For the generated code: the reader that is the next n bytes of this one
+  BgnReader range(int n, String path) {
+    last = pos;
+    final rest = data.length - pos;
+    if (n < 0 || n > rest) {
+      throw _failedRead(n, rest, path, 'the range needs ');
+    }
+    final r = BgnReader.sub(Uint8List.sublistView(data, pos, pos + n), base < 0 ? -1 : base + pos);
+    pos += n;
+    return r;
+  }
+
+  /// For the generated code: where the last read starts in the input of the outermost decode, or -1
+  int at() => base < 0 ? -1 : base + last;
+
+  /// For the generated code: the input from here on, for the ranges at an offset of it
+  BgnReader whole() => BgnReader.sub(data, base)
+    ..pos = pos
+    ..last = pos;
+
+  /// For the generated code: the reader that is n bytes at the offset start of this one, which is the whole
+  /// input; n null: all from there
+  BgnReader rangeAt(int start, int? n, String path) {
+    final size = data.length - pos;
+    if (start >= 0 && start <= size) {
+      last = pos + start;
+      final len = n ?? size - start;
+      if (len >= 0 && len <= size - start) {
+        return BgnReader.sub(Uint8List.sublistView(data, last, last + len), base < 0 ? -1 : base + last);
+      }
+    } else {
+      last = pos;
+    }
+    final what = 'subrange out of the input: ${n ?? 'all'} bytes at offset $start, but the input has $size';
+    final end = start + (n ?? 0);
+    if (start < 0 || (n ?? 0) < 0 || end < 0) {
+      throw BgnException.of(BgnErrorKind.invalid, path, what).placedIn(this);
+    }
+    throw BgnException.of(BgnErrorKind.shortInput, path, what).missing(end - size, size - (last - pos)).inWholeInput(this);
+  }
+
   // An unsigned integer of n bytes (1 to 8): one of 8 bytes is its bits
-  int uint(int n, bool le) {
+  int uint(int n, bool le, [String path = '']) {
+    last = pos;
     final rest = data.length - pos;
     if (n > rest) {
-      throw BgnException('unexpected EOF: need $n bytes but got $rest');
+      throw _failedRead(n, rest, path, '');
     }
     var v = 0;
     for (var i = 0; i < n; i++) {
@@ -51,12 +208,12 @@ class BgnReader {
     return v;
   }
 
-  int int_(int n, bool le) {
-    return uint(n, le).toSigned(n * 8);
+  int int_(int n, bool le, [String path = '']) {
+    return uint(n, le, path).toSigned(n * 8);
   }
 
-  double float(int n, bool le) {
-    final bits = uint(n, le);
+  double float(int n, bool le, [String path = '']) {
+    final bits = uint(n, le, path);
     return n == 4 ? Bgn.f32(bits) : Bgn.f64(bits);
   }
 }

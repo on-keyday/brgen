@@ -61,6 +61,11 @@ namespace ebm2rmw {
     // element, is the one of a format that contains itself. The lower 32 bits are the size of its object.
     constexpr std::uint64_t recursive_object_flag = std::uint64_t(1) << 40;
 
+    // In the scratch of a NOP: makes a copy of the value on the top of the stack, with all that it refers to
+    constexpr std::uint64_t copy_value_flag = std::uint64_t(1) << 42;
+    // the parameter at the lower 32 bits becomes a copy of the argument
+    constexpr std::uint64_t copy_parameter_flag = std::uint64_t(1) << 43;
+
     // the widths in bits of the operands and of the result
     constexpr std::uint64_t operand_widths(std::uint64_t first, std::uint64_t second, std::uint64_t result = 0) {
         return first << 8 | second << 16 | result << 24;

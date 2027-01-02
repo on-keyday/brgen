@@ -169,6 +169,71 @@ namespace brgen::nast {
         return out;
     }
 
+    // import した file の、module から引ける名前の頭 (`./a/lib.bgn` は lib)。
+    inline std::map<std::uint32_t, std::string> imported_file_names(Arena& a, SideTables& tables) {
+        std::map<std::uint32_t, std::string> files;
+        each_node<Import>(a, [&](Node<Import> imp) {
+            auto* res = tables.table<ImportResolution>().get(imp);
+            if (res && res->module) {
+                std::string path = imp.ref(a)->path;
+                path = path.substr(path.find_last_of("/\\") + 1);
+                path = path.substr(0, path.find('.'));
+                for (auto& ch : path) {
+                    if (static_cast<unsigned char>(ch) < 0x80 && !std::isalnum(static_cast<unsigned char>(ch))) {
+                        ch = '_';
+                    }
+                }
+                if (path.empty() || std::isdigit(static_cast<unsigned char>(path[0]))) {
+                    path = "_" + path;
+                }
+                files.emplace(res->module.id(), path);
+            }
+        });
+        return files;
+    }
+
+    // 名前を変えた定義の綴りが taken に無くなるまで、番号を足す。
+    inline void rename_apart(Arena& a, Node<NamedStatement> def, const std::string& file, LocalNames::Set& taken, auto&& spelled) {
+        auto base = file + "_" + std::string(name_of(a, def));
+        std::string_view sep = std::isdigit(static_cast<unsigned char>(base.back())) ? "_" : "";
+        auto name = a.make<Ident>(def.ref(a).loc());
+        name->identifier = base;
+        def.ref(a)->name = name;
+        for (std::size_t n = 2; !taken.insert(spelled(def)).second; n++) {
+            def.ref(a)->name.ref(a)->identifier = std::format("{}{}{}", base, sep, n);
+        }
+    }
+
+    // format / enum / state も、別の file の物と同じ名前になる物だけ file の名前を頭に付ける
+    // (`lib.bgn` の Part は lib_Part。ebmgen と同じ)。先の module (根が先頭) が元の名前を持つ。
+    // 中の型の名前は外の名前から作るので、name_inline_formats と separate_module_names より先に呼ぶ。
+    inline void separate_module_types(Arena& a, SideTables& tables, const std::vector<Node<Module>>& modules, auto&& type_name) {
+        auto spelled = [&](Node<NamedStatement> def) -> std::string { return type_name(name_of(a, def)); };
+        std::map<std::string, std::uint32_t> owner;
+        LocalNames::Set taken;
+        std::vector<std::pair<Node<NamedStatement>, std::uint32_t>> again;
+        for (auto m : modules) {
+            for (auto& s : m.ref(a)->statements) {
+                if (!s.template as_any<Format>() && !s.template as_any<Enum>() && !s.template as_any<State>()) {
+                    continue;
+                }
+                auto def = s.template as_any<NamedStatement>();
+                auto name = spelled(def);
+                taken.insert(name);
+                if (owner.emplace(name, m.id()).first->second != m.id()) {
+                    again.push_back({def, m.id()});
+                }
+            }
+        }
+        if (again.empty()) {
+            return;
+        }
+        auto files = imported_file_names(a, tables);
+        for (auto& [def, module] : again) {
+            rename_apart(a, def, files[module], taken, spelled);
+        }
+    }
+
     // import した file の fn と定数は、import する側と同じ 1 つの名前空間に出る。別の file の物と
     // 同じ名前になる物だけ、file の名前を頭に付ける (`lib.bgn` の f は lib_f)。それも使われていれば
     // 番号を足す。同じ名前のまま出すと、片方の fn や定数が黙ってもう片方の代わりに使われる。
@@ -206,34 +271,24 @@ namespace brgen::nast {
         for (auto& name : other_names()) {
             taken.insert(name);
         }
-        std::map<std::uint32_t, std::string> files;
-        each_node<Import>(a, [&](Node<Import> imp) {
-            auto* res = tables.table<ImportResolution>().get(imp);
-            if (res && res->module) {
-                std::string path = imp.ref(a)->path;
-                path = path.substr(path.find_last_of("/\\") + 1);
-                path = path.substr(0, path.find('.'));
-                for (auto& ch : path) {
-                    if (static_cast<unsigned char>(ch) < 0x80 && !std::isalnum(static_cast<unsigned char>(ch))) {
-                        ch = '_';
-                    }
-                }
-                if (path.empty() || std::isdigit(static_cast<unsigned char>(path[0]))) {
-                    path = "_" + path;
-                }
-                files.emplace(res->module.id(), path);
-            }
-        });
+        auto files = imported_file_names(a, tables);
         for (auto& [def, module] : again) {
-            auto base = files[module] + "_" + std::string(name_of(a, def));
-            std::string_view sep = std::isdigit(static_cast<unsigned char>(base.back())) ? "_" : "";
-            auto name = a.make<Ident>(def.ref(a).loc());
-            name->identifier = base;
-            def.ref(a)->name = name;
-            for (std::size_t n = 2; !taken.insert(spelled(def)).second; n++) {
-                def.ref(a)->name.ref(a)->identifier = std::format("{}{}{}", base, sep, n);
-            }
+            rename_apart(a, def, files[module], taken, spelled);
         }
+    }
+
+    // 型の名前として書いた式 (`Kind`、`lib.Kind`) が指す enum。それ以外は空。
+    inline Node<Enum> enum_named_by(Arena& a, SideTables& tables, Node<Expr> e) {
+        e = strip_paren(a, e);
+        Node<Ident> name;
+        if (auto r = e.as_any<Reference>()) {
+            name = r.ref(a)->name;
+        }
+        else if (auto m = e.as_any<MemberAccess>()) {
+            name = m.ref(a)->member;
+        }
+        auto* res = name ? tables.table<Resolution>().get(name) : nullptr;
+        return res ? res->target.as_any<Enum>() : Node<Enum>{};
     }
 
     // `lib.X` が import した file の定数なら、同じ定数を指す裸の参照。それ以外は空。

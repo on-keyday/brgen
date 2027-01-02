@@ -160,11 +160,141 @@ DEFINE_VISITOR(entry_before) {
     config.alt_binary_op[ebm::BinaryOp::logical_and] = "and";
     config.alt_binary_op[ebm::BinaryOp::logical_or] = "or";
 
+    // The bits of the magnitude that a value can have, and whether it can be negative: an int
+    // literal has the bits of its value, a cast that widens keeps those of its source.
+    struct ValueBits {
+        size_t bits = 0;
+        bool is_signed = false;
+    };
+    auto value_bits = [&](auto&& self, ebm::ExpressionRef ref) -> expected<std::optional<ValueBits>> {
+        MAYBE(expr, ctx.get(ref));
+        if (auto value = expr.body.int_value()) {
+            return ValueBits{size_t(std::bit_width(value->value())), false};
+        }
+        if (auto value = expr.body.int64_value()) {
+            return ValueBits{size_t(std::bit_width(*value)), false};
+        }
+        auto kind = ctx.get_kind(expr.body.type);
+        if (kind != ebm::TypeKind::UINT && kind != ebm::TypeKind::INT) {
+            return std::nullopt;
+        }
+        MAYBE(bits, get_type_size_bit(ctx, expr.body.type));
+        ValueBits own{kind == ebm::TypeKind::INT ? bits - 1 : bits, kind == ebm::TypeKind::INT};
+        // x % 4 is below 4, x & 0x1f is at most 0x1f
+        if (auto bop = expr.body.bop(); bop && kind == ebm::TypeKind::UINT && (*bop == ebm::BinaryOp::mod || *bop == ebm::BinaryOp::bit_and)) {
+            MAYBE(right_ref, expr.body.right());
+            MAYBE(right, ctx.get(right_ref));
+            std::optional<std::uint64_t> literal;
+            if (auto value = right.body.int_value()) {
+                literal = value->value();
+            }
+            else if (auto value = right.body.int64_value()) {
+                literal = *value;
+            }
+            if (literal && *bop == ebm::BinaryOp::mod && *literal != 0) {
+                return ValueBits{std::min(own.bits, size_t(std::bit_width(*literal - 1))), false};
+            }
+            if (literal && *bop == ebm::BinaryOp::bit_and) {
+                return ValueBits{std::min(own.bits, size_t(std::bit_width(*literal))), false};
+            }
+        }
+        if (auto cast = expr.body.type_cast_desc(); cast && expr.body.kind == ebm::ExpressionKind::TYPE_CAST) {
+            MAYBE(source, self(self, cast->source_expr));
+            if (source && source->bits <= own.bits && (!source->is_signed || own.is_signed)) {
+                return source;
+            }
+        }
+        return own;
+    };
+    // Whether a value can come from the input: a field, a parameter or a variable of the format. The
+    // variables without a name are the counters of ebmgen (of a loop, of the bits of a read), whose
+    // range ebmgen knows.
+    auto from_input = [&](auto&& self, ebm::ExpressionRef ref) -> expected<bool> {
+        MAYBE(expr, ctx.get(ref));
+        switch (expr.body.kind) {
+            case ebm::ExpressionKind::LITERAL_INT:
+            case ebm::ExpressionKind::LITERAL_INT64:
+            case ebm::ExpressionKind::LITERAL_BOOL:
+                return false;
+            case ebm::ExpressionKind::IDENTIFIER: {
+                MAYBE(decl, ctx.get(from_weak(*expr.body.id())));
+                if (auto var = decl.body.var_decl()) {
+                    return !is_nil(var->name);
+                }
+                return true;
+            }
+            case ebm::ExpressionKind::BINARY_OP: {
+                MAYBE(left, self(self, *expr.body.left()));
+                if (left) {
+                    return true;
+                }
+                return self(self, *expr.body.right());
+            }
+            case ebm::ExpressionKind::UNARY_OP:
+                return self(self, *expr.body.operand());
+            case ebm::ExpressionKind::TYPE_CAST:
+                return self(self, expr.body.type_cast_desc()->source_expr);
+            default:
+                return true;
+        }
+    };
+    // The data decides the values of a decode: + - * that overflow their type are wrong data, which
+    // a function that can fail returns as such and does not panic for (in a release build that would
+    // be undefined). Where the types and literals show that the result fits, nothing is checked.
+    auto overflow_checked = [&, value_bits, from_input](ebm::BinaryOp bop, bool is_signed, size_t bits, std::string_view type,
+                                            ebm::ExpressionRef left_ref, ebm::ExpressionRef right_ref, Result left, Result right) -> expected<std::optional<Result>> {
+        const char* name = bop == ebm::BinaryOp::add ? "add" : bop == ebm::BinaryOp::sub ? "sub"
+                                                         : bop == ebm::BinaryOp::mul ? "mul"
+                                                                                     : nullptr;
+        if (!name || !ctx.config().function_can_fail || bits == 0) {
+            return std::nullopt;
+        }
+        if (is_int_literal(ctx.get_kind(left_ref)) && is_int_literal(ctx.get_kind(right_ref))) {
+            return std::nullopt;  // known at compile time
+        }
+        MAYBE(left_input, from_input(from_input, left_ref));
+        MAYBE(right_input, from_input(from_input, right_ref));
+        if (!left_input && !right_input) {
+            return std::nullopt;
+        }
+        MAYBE(left_bits, value_bits(value_bits, left_ref));
+        MAYBE(right_bits, value_bits(value_bits, right_ref));
+        if (left_bits && right_bits) {
+            const size_t room = is_signed ? bits - 1 : bits;
+            const bool negative = left_bits->is_signed || right_bits->is_signed;
+            const size_t wider = std::max(left_bits->bits, right_bits->bits);
+            bool fits = false;
+            if (bop == ebm::BinaryOp::add) {
+                fits = (is_signed || !negative) && wider + 1 <= room;
+            }
+            else if (bop == ebm::BinaryOp::sub) {
+                fits = is_signed && wider + 1 <= room;
+                // 4 - x % 4
+                MAYBE(left_expr, ctx.get(left_ref));
+                std::optional<std::uint64_t> literal;
+                if (auto value = left_expr.body.int_value()) {
+                    literal = value->value();
+                }
+                else if (auto value = left_expr.body.int64_value()) {
+                    literal = *value;
+                }
+                fits = fits || (literal && !right_bits->is_signed && right_bits->bits < 64 && (std::uint64_t(1) << right_bits->bits) - 1 <= *literal);
+            }
+            else {
+                fits = (is_signed || !negative) && left_bits->bits + right_bits->bits <= room;
+            }
+            if (fits) {
+                return std::nullopt;
+            }
+        }
+        return CODE("(std.math.", name, "(", type, ", ", left.to_writer(), ", ", right.to_writer(), ") catch return error.ValidationFailed)");
+    };
+
     // A sub-byte int (u4, ...) is a real type in Zig, so `u8(a_u4 * 4)`, whose product the
     // IR types as u4, would overflow before the cast widens it. The other backends hold such
     // values in the enclosing 8/16/32/64 bit int and calculate there; do the same wherever the
     // result is not required to have the narrow type (cast source, comparison operand).
-    auto visit_widened = [&](auto&& self, ebm::ExpressionRef ref) -> expected<Result> {
+    auto visit_widened = [&, overflow_checked](auto&& self, ebm::ExpressionRef ref) -> expected<Result> {
         MAYBE(expr, ctx.get(ref));
         auto bop = expr.body.bop();
         auto type_kind = ctx.get_kind(expr.body.type);
@@ -187,7 +317,12 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(left, self(self, left_ref));
         MAYBE(right, self(self, right_ref));
         auto prefix = type_kind == ebm::TypeKind::UINT ? "u" : "i";
-        return CODE("(@as(", std::format("{}{}", prefix, container), ", ", left.to_writer(), ") ", to_string(*bop), " ", right.to_writer(), ")");
+        auto type = std::format("{}{}", prefix, container);
+        MAYBE(checked, overflow_checked(*bop, type_kind == ebm::TypeKind::INT, container, type, left_ref, right_ref, CODE("@as(", type, ", ", left.to_writer(), ")"), right));
+        if (checked) {
+            return std::move(*checked);
+        }
+        return CODE("(@as(", type, ", ", left.to_writer(), ") ", to_string(*bop), " ", right.to_writer(), ")");
     };
 
     // Zig shift operators require RHS to be the log2 type of LHS (e.g. u6 for u64)
@@ -218,7 +353,7 @@ DEFINE_VISITOR(entry_before) {
         const auto& keyword = vctx.var_decl.decl_kind() == ebm::VariableDeclKind::MUTABLE ? vctx.config().variable_define_keyword : vctx.config().constant_define_keyword;
         return CODELINE(keyword, " ", name, ": [", std::format("{}", length), "]u8 = \"", escape_bytes_as_hex(bytes), "\".*;");
     };
-    config.binary_op_custom = [&, visit_widened, is_sequence, visit_as_slice, in_enum_member](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
+    config.binary_op_custom = [&, visit_widened, is_sequence, visit_as_slice, in_enum_member, value_bits, overflow_checked, from_input](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         // Zig has no == on arrays, slices or strings: compare the elements
         if ((bctx.bop == ebm::BinaryOp::equal || bctx.bop == ebm::BinaryOp::not_equal) && is_sequence(bctx.left) && is_sequence(bctx.right)) {
             MAYBE(left_expr, ctx.get(bctx.left));
@@ -258,6 +393,22 @@ DEFINE_VISITOR(entry_before) {
             }
             return CODE(bctx.bop == ebm::BinaryOp::div ? "@divTrunc(" : "@rem(", left.to_writer(), ", ", right.to_writer(), ")");
         }
+        if (bctx.bop == ebm::BinaryOp::add || bctx.bop == ebm::BinaryOp::sub || bctx.bop == ebm::BinaryOp::mul) {
+            auto kind = ctx.get_kind(bctx.type);
+            // a usize is a count or an offset of ebmgen, which checks its own
+            if (*in_enum_member || (kind != ebm::TypeKind::UINT && kind != ebm::TypeKind::INT)) {
+                return pass;
+            }
+            MAYBE(bits, get_type_size_bit(ctx, bctx.type));
+            MAYBE(type, ctx.visit(bctx.type));
+            MAYBE(left, ctx.visit(bctx.left));
+            MAYBE(right, ctx.visit(bctx.right));
+            MAYBE(checked, overflow_checked(bctx.bop, kind == ebm::TypeKind::INT, bits, type.to_string(), bctx.left, bctx.right, std::move(left), std::move(right)));
+            if (checked) {
+                return std::move(*checked);
+            }
+            return pass;
+        }
         if (bctx.bop != ebm::BinaryOp::left_shift && bctx.bop != ebm::BinaryOp::right_shift) {
             return pass;
         }
@@ -287,6 +438,22 @@ DEFINE_VISITOR(entry_before) {
             right_inner = std::move(rhs);
         }
         auto op = to_string(bctx.bop);
+        // An amount of the input can be the width of the value or more, which is wrong data
+        if (ctx.config().function_can_fail && !*in_enum_member && !from_float) {
+            auto amount_ref = bctx.right;
+            while (bctx.is(ebm::ExpressionKind::TYPE_CAST, amount_ref)) {
+                MAYBE(source, bctx.get_field<"type_cast_desc.source_expr">(amount_ref));
+                amount_ref = source;
+            }
+            MAYBE(bits, get_type_size_bit(ctx, bctx.type));
+            MAYBE(amount_bits, value_bits(value_bits, bctx.right));
+            MAYBE(amount_input, from_input(from_input, bctx.right));
+            const bool fits = !amount_input || is_int_literal(bctx.get_kind(amount_ref)) ||
+                              (amount_bits && !amount_bits->is_signed && amount_bits->bits < 64 && (std::uint64_t(1) << amount_bits->bits) - 1 < bits);
+            if (!fits && bits != 0) {
+                return CODE("(", left.to_writer(), " ", op, " (std.math.cast(std.math.Log2Int(@TypeOf(", left.to_writer(), ")), ", right_inner.to_writer(), ") orelse return error.ValidationFailed))");
+            }
+        }
         return CODE("(", left.to_writer(), " ", op, " @intCast(", right_inner.to_writer(), "))");
     };
 
@@ -423,13 +590,23 @@ DEFINE_VISITOR(entry_before) {
     // Zig parameters use colon separator: name: Type
     config.param_type_separator = ": ";
 
+    config.value_sharing = ebm2zig::value_sharing;
+    config.value_copy_wrapper = [&config](ebmcodegen::util::ValueForm /*form*/, ebm::TypeRef /*type*/, std::string value) -> expected<Result> {
+        config.use_copy_helper = true;
+        return CODE("(try brgen_copy(allocator, ", value, "))");
+    };
     config.param_visitor = [](Context_Statement_PARAMETER_DECL& ctx, Result typ) -> expected<Result> {
         if (ctx.param_decl.is_state_variable() || ctx.param_decl.is_runtime_state()) {
             // INOUT (state variables, ADR 0039 RuntimeState companion): pass a pointer
             return CODE(ctx.identifier(), ": *", typ.to_writer());
         }
         CodeWriter w;
-        w.write(ctx.identifier(), ": ", typ.to_writer());
+        const auto function = from_weak(ctx.param_decl.related_function);
+        auto func = ctx.get_field<"func_decl">(function);
+        w.write(func ? ebm2zig::parameter_name(ctx, *func, ctx.item_id) : std::string(ctx.identifier()), ": ", typ.to_writer());
+        if (ctx.get_kind(ctx.param_decl.param_type) == ebm::TypeKind::ENCODER_INPUT && ebm2zig::is_allocating(ctx, function)) {
+            w.write(", allocator: std.mem.Allocator");
+        }
         if (ctx.get_kind(ctx.param_decl.param_type) == ebm::TypeKind::DECODER_INPUT) {
             // All decode functions get an allocator parameter for dynamic allocation
             w.write(", allocator: std.mem.Allocator");
@@ -448,6 +625,29 @@ DEFINE_VISITOR(entry_before) {
             if (auto found = ctx.config().needs_allocation.find(*member); found != ctx.config().needs_allocation.end()) {
                 ctx.config().current_argument_needs_allocation = found->second;
             }
+        }
+        auto called = ebm2zig::called_function(ctx, ctx.call_desc);
+        auto func = called ? ctx.get_field<"func_decl">(*called) : nullptr;
+        if (func && ebm2zig::is_allocating(ctx, *called)) {
+            MAYBE(callee, ctx.visit(ctx.call_desc.callee));
+            CodeWriter w;
+            if (func->kind == ebm::FunctionKind::ENCODE) {
+                // the allocator is after the writer
+                w.write(callee.to_writer(), "(");
+                for (size_t i = 0; i < ctx.call_desc.arguments.container.size(); i++) {
+                    MAYBE(text, ctx.visit(ctx.call_desc.arguments.container[i]));
+                    w.write(i ? "," : "", text.to_writer(), i ? "" : ", allocator");
+                }
+                w.write(")");
+                return w;
+            }
+            w.write("(try ", callee.to_writer(), "(allocator");
+            for (auto& arg : ctx.call_desc.arguments.container) {
+                MAYBE(text, ctx.visit(arg));
+                w.write(", ", text.to_writer());
+            }
+            w.write("))");
+            return w;
         }
         return pass;
     };
@@ -484,12 +684,27 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("var ", io, "Peek: BrgenPeekStream = undefined;");
             w.writeln("const ", io, " = brgen_peekable(&", io, "Given, &", io, "Peek);");
         }
+        MAYBE(body, fctx.get(fctx.func_decl.body));
+        if (auto params = fctx.config().copied_parameters.find(get_id(body.id)); params != fctx.config().copied_parameters.end()) {
+            for (auto& ref : params->second) {
+                MAYBE(param, fctx.get_field<"param_decl">(ref));
+                std::string value = ebm2zig::parameter_name(fctx, fctx.func_decl, ref);
+                if (ebmcodegen::util::is_shared_type(fctx, ebm2zig::value_sharing, param.param_type)) {
+                    fctx.config().use_copy_helper = true;
+                    value = "try brgen_copy(allocator, " + value + ")";
+                }
+                w.writeln("var ", fctx.identifier(ref), " = ", value, ";");
+                w.writeln("_ = &", fctx.identifier(ref), ";");
+            }
+        }
         return w;
     };
     config.function_decl_custom = [](Context_Statement_FUNCTION_DECL& ctx) -> expected<Result> {
+        (void)ebm2zig::allocating_functions(ctx);
         ctx.config().function_parent = is_nil(ctx.func_decl.parent_format) ? 0 : get_id(ctx.func_decl.parent_format);
         ctx.config().function_peeks = false;
         ctx.config().current_function_kind = ctx.func_decl.kind;
+        ctx.config().function_reader = ctx.func_decl.kind == ebm::FunctionKind::DECODE && !ctx.func_decl.params.container.empty() ? std::string(ctx.identifier(ctx.func_decl.params.container[0])) : "";
         if (ctx.func_decl.kind == ebm::FunctionKind::DECODE) {
             bool peeks = false;
             auto finder = make_visitor<void>(ctx.visitor)
@@ -590,6 +805,17 @@ DEFINE_VISITOR(entry_before) {
             func_name = *inner + "_" + func_name;
         }
 
+        const auto kind = fctx.func_decl.kind;
+        const bool allocates = kind != ebm::FunctionKind::DECODE && ebm2zig::is_allocating(fctx, fctx.item_id);
+        if (allocates && (is_getter_func(kind) || is_setter_func(kind))) {
+            // it is read and assigned as a field, with no place for the allocator
+            return unexpect_error("{} copies an array, which needs an allocator, and that is not supported in a getter or a setter", func_name);
+        }
+        if (allocates && kind != ebm::FunctionKind::ENCODE) {
+            params = params.empty() ? CODE("allocator: std.mem.Allocator") : CODE("allocator: std.mem.Allocator, ", params);
+            // functions that call each other in a cycle need an explicit error set
+            ret_str = "anyerror!" + ret_str;
+        }
         if (fctx.config().function_peeks) {
             // a zig local cannot shadow a parameter; the body keeps the name of the reader
             MAYBE(param0, fctx.get_field<"container.0">(&fctx.func_decl.params));
@@ -621,7 +847,7 @@ DEFINE_VISITOR(entry_before) {
             auto scope = w.indent_scope();
             // Suppress unused allocator parameter warning for all decode functions
             // Using &allocator avoids "pointless discard" when allocator IS used
-            if (fctx.func_decl.kind == ebm::FunctionKind::DECODE) {
+            if (kind == ebm::FunctionKind::DECODE || allocates) {
                 w.writeln("_ = &allocator;");
             }
             // zig refuses a parameter that is not used. `&` is accepted also when it is used
@@ -632,10 +858,11 @@ DEFINE_VISITOR(entry_before) {
                 if (i == 0 && fctx.config().function_peeks) {
                     continue;  // renamed above, and read by the peeking reader
                 }
-                w.writeln("_ = &", ctx.identifier(fctx.func_decl.params.container[i]), ";");
+                w.writeln("_ = &", ebm2zig::parameter_name(fctx, fctx.func_decl, fctx.func_decl.params.container[i]), ";");
             }
         }
         fctx.config().in_function = true;
+        fctx.config().function_can_fail = ret_str.find('!') != std::string::npos;
         return w;
     };
 
@@ -729,6 +956,26 @@ DEFINE_VISITOR(entry_before) {
     // A list that is made empty keeps its memory: with `list = .{}` nobody could free it
     config.assignment_custom = [](Context_Statement_ASSIGNMENT& actx) -> expected<Result> {
         MAYBE(type, actx.get_field<"type">(actx.target));
+        // The bytes that an encode made for `x :T(input = data)` are in page_allocator's memory (encode
+        // has no allocator). The field holds them up to the end of the encode, and then the list of the
+        // caller again: the object never holds memory that its allocator does not know.
+        if (actx.config().current_function_kind == ebm::FunctionKind::ENCODE && actx.is(ebm::TypeKind::VECTOR, type) &&
+            actx.is(ebm::ExpressionKind::IDENTIFIER, actx.value)) {
+            MAYBE(var, actx.get_field<"body.id">(actx.value));
+            if (actx.config().encode_byte_buffers.contains(get_id(from_weak(var)))) {
+                MAYBE(target, actx.visit(actx.target));
+                MAYBE(value, actx.visit(actx.value));
+                auto saved = value.to_string() + "_caller";
+                CodeWriter w;
+                w.writeln("const ", saved, " = ", target.to_writer(), ";");
+                w.writeln(target.to_writer(), " = ", value.to_writer(), ";");
+                w.writeln("defer {");
+                w.indent_writeln(target.to_writer(), ".deinit(std.heap.page_allocator);");
+                w.indent_writeln(target.to_writer(), " = ", saved, ";");
+                w.writeln("}");
+                return w;
+            }
+        }
         if (!actx.is(ebm::TypeKind::VECTOR, type) || !actx.is(ebm::ExpressionKind::DEFAULT_VALUE, actx.value)) {
             return pass;
         }
@@ -867,6 +1114,12 @@ DEFINE_VISITOR(entry_before) {
             case ebm::CastType::FLOAT_TO_FLOAT:
                 return CODE("@as(", target_type.to_writer(), ", @floatCast(", source_expr.to_writer(), "))");
             case ebm::CastType::ENUM_TO_INT:
+                // the enum of an int literal (`Type(0x00)` in a range of a match) is written as the
+                // literal, above: it is the int already
+                if (auto inner = tctx.get_field<"type_cast_desc.source_expr">(tctx.type_cast_desc.source_expr);
+                    inner && tctx.is(ebm::ExpressionKind::TYPE_CAST, tctx.type_cast_desc.source_expr) && is_int_literal(ctx.get_kind(*inner))) {
+                    return source_expr;
+                }
                 // Zig: @intFromEnum(expr)
                 if (auto base = ctx.template get_field<"base_type">(tctx.type_cast_desc.from_type); !base || is_nil(*base)) {
                     // The tag type of an enum without a base type is u64
@@ -997,6 +1250,11 @@ DEFINE_VISITOR(entry_before) {
     config.error_report_visitor = [&](Context_Statement_ERROR_REPORT& rctx) -> expected<Result> {
         MAYBE(err_msg_text, error_text(rctx, rctx.error_report));  // ADR 0074: <path>: <what>
         auto escaped = futils::escape::escape_str<std::string>(err_msg_text);
+        // the input ends (the fields after an array): more input may help, except in a range whose end is known
+        if (rctx.error_report.kind == ebm::ErrorKind::SHORT_INPUT && !rctx.config().function_reader.empty()) {
+            rctx.config().use_range_reader = true;
+            return CODELINE("return brgen_input_ends(@TypeOf(", rctx.config().function_reader, ")); // ", escaped);
+        }
         return CODELINE("return error.ValidationFailed; // ", escaped);
     };
 
@@ -1055,8 +1313,8 @@ DEFINE_VISITOR(entry_before) {
         if (!struct_ref) {
             return CodeWriter{};
         }
-        // Union field names use tmp{id} format (see Statement_FIELD_DECL_before_class.hpp)
-        auto member_name = std::format("tmp{}", get_id(*struct_ref));
+        // the union field is named after the struct of its case (see Statement_FIELD_DECL_before_class.hpp)
+        auto member_name = ictx.identifier(from_weak(*struct_ref));
         auto activate = std::format("{} = .{{ .{} = .{{}} }};", field_txt.to_string(), member_name);
         auto not_active = std::format("{} != .{}", field_txt.to_string(), member_name);
         CodeWriter w;
@@ -1139,9 +1397,10 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("{");
         {
             auto scope = w.indent_scope();
-            w.writeln("const sub_offset = std.math.cast(usize, ", offset.to_writer(), ") orelse return error.EndOfStream;");
+            // an offset or a length that is no size of memory is wrong data
+            w.writeln("const sub_offset = std.math.cast(usize, ", offset.to_writer(), ") orelse return error.ValidationFailed;");
             if (length) {
-                w.writeln("const sub_len = std.math.cast(usize, ", length->to_writer(), ") orelse return error.EndOfStream;");
+                w.writeln("const sub_len = std.math.cast(usize, ", length->to_writer(), ") orelse return error.ValidationFailed;");
             }
             w.writeln("const sub_buf = try runtime_state.whole_input.copyAt(allocator, sub_offset, ", length ? "sub_len" : "null", ");");
             w.writeln("defer allocator.free(sub_buf);");
@@ -1174,6 +1433,10 @@ DEFINE_VISITOR(entry_before) {
                 w.write(do_io.to_writer());
             }
             else {
+                MAYBE(bytes_ref, sctx.sub_byte_range.expression());
+                if (auto var = sctx.get_field<"body.id">(bytes_ref); var && sctx.is(ebm::ExpressionKind::IDENTIFIER, bytes_ref)) {
+                    sctx.config().encode_byte_buffers.insert(get_id(from_weak(*var)));
+                }
                 w.writeln("var ", io_, "_list: std.ArrayListUnmanaged(u8) = .{};");
                 w.writeln("errdefer ", io_, "_list.deinit(std.heap.page_allocator);");
                 w.writeln("var ", io_, " = ", io_, "_list.writer(std.heap.page_allocator);");
@@ -1187,8 +1450,7 @@ DEFINE_VISITOR(entry_before) {
     };
     config.sub_byte_range_wrapper = [&](Context_Statement_SUB_BYTE_RANGE& sctx, std::string io_, std::string parent_io_, Result length_str, Result do_io, bool track_offset) -> expected<Result> {
         CodeWriter w;
-        // Use page_allocator as fallback when allocator param is not available (encode functions)
-        auto alloc_name = (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) ? "allocator" : "std.heap.page_allocator";
+        auto alloc_name = "allocator";
         if (sctx.sub_byte_range.stream_type == ebm::StreamType::INPUT) {
             w.writeln("{");
             {
@@ -1215,16 +1477,15 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("{");
             {
                 auto scope = w.indent_scope();
+                // written on to the parent as it comes: a buffer of the range would be an allocation
+                // (encode has no allocator) for each range of each encode
+                sctx.config().use_range_writer = true;
                 w.writeln("const sub_len = @as(usize, @intCast(", length_str.to_writer(), "));");
-                w.writeln("const sub_buf = try ", alloc_name, ".alloc(u8, sub_len);");
-                w.writeln("defer ", alloc_name, ".free(sub_buf);");
-                w.writeln("var sub_stream = std.io.fixedBufferStream(sub_buf);");
-                w.writeln("var ", io_, " = sub_stream.writer();");
+                w.writeln("var sub_range = BrgenRangeWriter{ .parent = ", parent_io_, ".any(), .left = sub_len };");
+                w.writeln("var ", io_, " = sub_range.writer();");
                 w.writeln("_ = &", io_, ";");
                 w.write(do_io.to_writer());
-                // the rest of sub_buf is undefined
-                w.writeln("if (sub_stream.pos != sub_len) return error.LengthMismatch;");
-                w.writeln("try ", parent_io_, ".writeAll(sub_buf);");
+                w.writeln("if (sub_range.left != 0) return error.LengthMismatch;");
             }
             w.writeln("}");
         }
@@ -1282,25 +1543,8 @@ DEFINE_VISITOR(entry_before) {
             auto size_ref = rctx.read_data.size.ref();
             if (size_ref && rctx.is(ebm::ExpressionKind::GET_REMAINING_BYTES, *size_ref)) {
                 // Read all remaining bytes from the stream into ArrayListUnmanaged
-                w.writeln("{");
-                {
-                    auto scope = w.indent_scope();
-                    w.writeln(target.to_writer(), ".clearRetainingCapacity();");
-                    w.writeln("while (true) {");
-                    {
-                        auto inner = w.indent_scope();
-                        w.writeln("const byte = ", io_, ".readByte() catch |err| switch (err) {");
-                        {
-                            auto sw = w.indent_scope();
-                            w.writeln("error.EndOfStream => break,");
-                            w.writeln("else => return err,");
-                        }
-                        w.writeln("};");
-                        w.writeln("try ", target.to_writer(), ".append(allocator, byte);");
-                    }
-                    w.writeln("}");
-                }
-                w.writeln("}");
+                rctx.config().use_read_rest_helper = true;
+                w.writeln("try brgen_read_rest(", io_, ", &", target.to_writer(), ", allocator);");
                 // For GET_REMAINING_BYTES, offset += items.len after the loop
                 ebmcodegen::util::append_runtime_offset(rctx, rctx.read_data.io_ref, w, target.to_string() + ".items.len");
             }
@@ -1333,7 +1577,7 @@ DEFINE_VISITOR(entry_before) {
         if (!is_nil(vctx.variant_desc.common_type)) {
             return pass;
         }
-        auto enum_name = vctx.config().variant_prefix + std::format("{}", get_id(vctx.item_id));
+        auto enum_name = vctx.module().variant_name(vctx.item_id, vctx.config().variant_prefix);
         if (vctx.config().declared_variants.contains(vctx.item_id)) {
             return Result(enum_name);
         }

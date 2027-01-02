@@ -919,7 +919,7 @@ namespace brgen::nast::bind {
         }
         else if (kind == SpecialLiteralKind::input_ && member->identifier == "map") {
             // input.map(f, g) (ADR 0068, A): 入力のまま。長さは持たない
-            // (subrange の後の map は backend が場所付きで断る)。
+            // (subrange の後の map の長さは、map の前の式が持つ。lowering の subrange_length)。
             auto t = a.make<StreamType>(loc);
             t->kind = kind;
             result = t;
