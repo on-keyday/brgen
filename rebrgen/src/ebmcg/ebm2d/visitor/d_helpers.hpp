@@ -29,7 +29,7 @@ namespace CODEGEN_NAMESPACE {
             // the properties of every type and of an enum
             "init", "sizeof", "alignof", "mangleof", "stringof", "tupleof", "min", "max",
             // the names of the generated code
-            "decode", "decodeNext", "encode", "encodeTo", "object", "string", "size_t", "ptrdiff_t",
+            "decode", "decodeNext", "decodeInto", "encode", "encodeTo", "object", "string", "size_t", "ptrdiff_t",
             "Object", "Exception", "Error", "std", "core", "input", "pos", "buf", "main"};
         return reserved.contains(std::string(name)) || name.starts_with("bgn") || name.starts_with("Bgn");
     }

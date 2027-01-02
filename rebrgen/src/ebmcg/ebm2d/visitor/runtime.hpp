@@ -51,7 +51,9 @@ string bgnStr(long v) pure nothrow {
 
 private string bgnBytes(long n) pure nothrow { return n == 1 ? "1 byte" : bgnStr(n) ~ " bytes"; }
 
-/// the reader of the input
+/// the reader of the input. BgnReader, BgnWriter and the bgn functions are of the generated code
+/// (ADR 0079): they are public only for the files that use this runtime (--runtime-module). A
+/// program decodes with decode, decodeNext and decodeInto, and encodes with encode and encodeTo
 struct BgnReader {
     private const(ubyte)[] data;
     long pos;

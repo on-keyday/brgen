@@ -622,6 +622,17 @@ DEFINE_VISITOR(entry_before) {
                     }
                     w.writeln("}");
                     w.writeln();
+                    w.writeln("/// decodes the bytes of input from pos into this, and returns where the value ends.");
+                    w.writeln("/// After a failure this has the fields read before it");
+                    w.writeln("size_t decodeInto(const(ubyte)[] input, size_t pos = 0", extra.first, ") {");
+                    {
+                        auto scope2 = w.indent_scope();
+                        w.writeln("auto bgnR = bgnReader(input, cast(long) pos);");
+                        w.writeln("this.", ctx.identifier(decode->fn), "(bgnR", extra.second, ");");
+                        w.writeln("return cast(size_t) bgnR.pos;");
+                    }
+                    w.writeln("}");
+                    w.writeln();
                 }
                 if (auto& encode = entries.encode) {
                     MAYBE(extra, public_codec_extra_params(ctx, *encode));

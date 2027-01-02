@@ -337,7 +337,10 @@ namespace CODEGEN_NAMESPACE {
         // no method is const: a slice or a pointer of a const value is const, and the value that
         // it gives would have to be copied (ADR 0082: the public encode is const)
         (void)changes_self;
-        w.writeln(ret, " ", name, "(", params, ") {");
+        // a codec that takes a BgnReader or a BgnWriter is of the module (ADR 0079): a program decodes
+        // and encodes with the ones of arrays of bytes
+        const bool of_module = params.find("ref BgnReader ") != std::string::npos || params.find("ref BgnWriter ") != std::string::npos;
+        w.writeln(of_module ? "private " : "", ret, " ", name, "(", params, ") {");
         {
             MAYBE(body, ctx.visit(ctx.func_decl.body));
             inner.write(body.to_writer());
