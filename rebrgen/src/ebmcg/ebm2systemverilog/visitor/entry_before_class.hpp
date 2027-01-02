@@ -57,7 +57,9 @@ DEFINE_VISITOR(entry_before) {
         for (auto& f : ebmcodegen::util::stored_fields(ctx, ctx.struct_decl)) {
             MAYBE(field, ctx.template get_field<"field_decl">(f));
             MAYBE(type, ctx.get(field.field_type));
-            if (type.body.kind == ebm::TypeKind::STRUCT) {
+            // a format that holds itself does so in a member of a union, which is null until one is
+            // chosen: the new ones end there
+            if (type.body.kind == ebm::TypeKind::STRUCT || type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
                 ctor.writeln(ctx.identifier(f), " = new;");
             }
             else if (type.body.kind == ebm::TypeKind::ARRAY) {
@@ -70,7 +72,7 @@ DEFINE_VISITOR(entry_before) {
                     elem_ref = e;
                     depth++;
                 }
-                if (ctx.is(ebm::TypeKind::STRUCT, elem_ref)) {
+                if (ctx.is(ebm::TypeKind::STRUCT, elem_ref) || ctx.is(ebm::TypeKind::RECURSIVE_STRUCT, elem_ref)) {
                     std::string vars, index;
                     for (size_t i = 0; i < depth; i++) {
                         vars += std::format("{}i{}", i ? ", " : "", i);
