@@ -292,7 +292,7 @@ namespace ebm2rmw {
     // Navigate a dot-separated path from the object.
     // Syntax: field.nested  /  array_field[N]  /  vector_field[N]  /  vector_field[+]
     expected<ObjectRef> navigate_field(Context_Statement_PROGRAM_DECL& ctx, RuntimeEnv& runtime,
-                                       InitialContext& ictx, LayoutAccess& access, std::string_view path) {
+                                       InitialContext& ictx, LayoutAccess& access, std::string_view path, bool to_store) {
         {
             ObjectRef current(runtime.decoded_self_type, futils::view::wvec(runtime.decoded_self_bytes));
             auto seq = futils::make_ref_seq(path);
@@ -424,6 +424,9 @@ namespace ebm2rmw {
                                 }
                             }
                         }
+                        if (to_store && type_kind == ebm::TypeKind::STRUCT_UNION) {
+                            hold_union_case(current.raw_object, static_cast<size_t>(index));
+                        }
                         auto& variant_layout = union_layout->variants[static_cast<size_t>(index)];
                         auto variant_raw = current.raw_object.substr(0, variant_layout.size);
                         if (variant_raw.size() != variant_layout.size) {
@@ -487,7 +490,7 @@ namespace ebm2rmw {
         LayoutAccess access(ictx);
 
         auto apply_one = [&](std::string_view path, std::uint64_t new_value) -> expected<void> {
-            MAYBE(field_obj, navigate_field(ctx, runtime, ictx, access, path));
+            MAYBE(field_obj, navigate_field(ctx, runtime, ictx, access, path, true));
             MAYBE_VOID(_, encode_uint64(field_obj, new_value));
             futils::wrap::cerr_wrap() << "Modified '" << path << "' = " << new_value << "\n";
             return {};
@@ -540,7 +543,7 @@ namespace ebm2rmw {
         LayoutAccess access(ictx);
         for (auto& path : futils::strutil::split(ctx.flags().print_fields, ";")) {
             if (path.empty()) continue;
-            MAYBE(field_obj, navigate_field(ctx, runtime, ictx, access, path));
+            MAYBE(field_obj, navigate_field(ctx, runtime, ictx, access, path, false));
             std::string text;
             const auto kind = ictx.get_kind(field_obj.type);
             if (kind == ebm::TypeKind::ARRAY || kind == ebm::TypeKind::VECTOR) {

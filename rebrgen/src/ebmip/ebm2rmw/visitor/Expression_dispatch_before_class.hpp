@@ -20,15 +20,47 @@
 #include "../codegen.hpp"
 DEFINE_VISITOR(Expression_dispatch_before) {
     using namespace CODEGEN_NAMESPACE;
-    // These have no hook. Without an error nothing would be pushed, and the
-    // instructions after it would take a wrong value from the stack.
+    // The kinds that have a hook. Another one is an error: without a hook nothing would be pushed,
+    // and the instructions after it would take a wrong value from the stack.
     switch (ctx.in.body.kind) {
-        case ebm::ExpressionKind::LITERAL_TYPE:
-        case ebm::ExpressionKind::CONDITIONAL_STATEMENT:
-        case ebm::ExpressionKind::OR_COND:
-        case ebm::ExpressionKind::SETTER_STATUS:
-            return ebmgen::unexpect_error("unsupported expression: {}", to_string(ctx.in.body.kind));
-        default:
+        case ebm::ExpressionKind::ADDRESS_OF:
+        case ebm::ExpressionKind::ARRAY_SIZE:
+        case ebm::ExpressionKind::AS_ARG:
+        case ebm::ExpressionKind::AVAILABLE:
+        case ebm::ExpressionKind::BINARY_OP:
+        case ebm::ExpressionKind::CALL:
+        case ebm::ExpressionKind::CAN_READ_STREAM:
+        case ebm::ExpressionKind::CONDITIONAL:
+        case ebm::ExpressionKind::DEFAULT_VALUE:
+        case ebm::ExpressionKind::ENUM_IS_DEFINED:
+        case ebm::ExpressionKind::ENUM_MEMBER:
+        case ebm::ExpressionKind::GET_REMAINING_BYTES:
+        case ebm::ExpressionKind::GET_STREAM_OFFSET:
+        case ebm::ExpressionKind::HOLDS_ALTERNATIVE:
+        case ebm::ExpressionKind::IDENTIFIER:
+        case ebm::ExpressionKind::INDEX_ACCESS:
+        case ebm::ExpressionKind::IS_ERROR:
+        case ebm::ExpressionKind::IS_LITTLE_ENDIAN:
+        case ebm::ExpressionKind::IS_PRESENT:
+        case ebm::ExpressionKind::LITERAL_BOOL:
+        case ebm::ExpressionKind::LITERAL_CHAR:
+        case ebm::ExpressionKind::LITERAL_INT:
+        case ebm::ExpressionKind::LITERAL_INT64:
+        case ebm::ExpressionKind::LITERAL_STRING:
+        case ebm::ExpressionKind::MAX_VALUE:
+        case ebm::ExpressionKind::MEMBER_ACCESS:
+        case ebm::ExpressionKind::OPTIONAL_OF:
+        case ebm::ExpressionKind::RANGE:
+        case ebm::ExpressionKind::RANGE_EQUAL:
+        case ebm::ExpressionKind::READ_DATA:
+        case ebm::ExpressionKind::SELF:
+        case ebm::ExpressionKind::SIZEOF:
+        case ebm::ExpressionKind::SUB_RANGE_INIT:
+        case ebm::ExpressionKind::TYPE_CAST:
+        case ebm::ExpressionKind::UNARY_OP:
+        case ebm::ExpressionKind::WRITE_DATA:
             return pass;
+        default:
+            return ebmgen::unexpect_error("unsupported expression: {}", to_string(ctx.in.body.kind));
     }
 }

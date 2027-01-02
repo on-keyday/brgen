@@ -58,6 +58,26 @@ namespace ebm2rmw {
         TypeLayout element_type;
     };
 
+    // A union field has the bytes that its cases share, and after them the number of the case it holds,
+    // counted from 1 (0: none yet). The fields do not always tell the case: a state can choose it.
+    constexpr size_t union_case_size = 2;
+
+    inline size_t union_case(futils::view::rvec bytes) {
+        const auto at = bytes.size() - union_case_size;
+        return size_t(bytes[at]) | size_t(bytes[at + 1]) << 8;
+    }
+
+    // The object holds the case (from 0); what another case had is cleared
+    inline void hold_union_case(futils::view::wvec bytes, size_t index) {
+        if (union_case(bytes) == index + 1) {
+            return;
+        }
+        std::fill(bytes.begin(), bytes.end(), 0);
+        const auto at = bytes.size() - union_case_size;
+        bytes[at] = (index + 1) & 0xff;
+        bytes[at + 1] = (index + 1) >> 8 & 0xff;
+    }
+
     struct UnionLayout {
         std::vector<TypeLayout> variants;
         size_t size;
@@ -301,9 +321,10 @@ namespace ebm2rmw {
                 }
                 variant_layouts.push_back(member_layout);
             }
-            size_t bit = max_size * 8;
-            bit = (bit + 7) & ~7;
-            TypeLayout layout(type, bit / 8);
+            if (variant_layouts.size() >= 0xffff) {
+                return ebmgen::unexpect_error("a union with {} cases is not supported", variant_layouts.size());
+            }
+            TypeLayout layout(type, max_size + union_case_size);
             context.add_type_layout(type, layout);
             context.add_union_layout(type, UnionLayout{
                                                .variants = std::move(variant_layouts),
@@ -458,6 +479,20 @@ namespace ebm2rmw {
         bits_flag_alias_method(scratch, 0, offset);
         bits_flag_alias_method(scratch, 1, size);
     };
+
+    // Which case of the union a type is, from 0
+    inline expected<size_t> union_case_index(auto&& ctx, ebm::TypeRef union_type, ebm::TypeRef case_type) {
+        MAYBE(desc, ctx.template get_field<"struct_union_desc">(union_type));
+        MAYBE(case_struct, ctx.template get_field<"body.id">(case_type));
+        const auto& members = desc.variant_desc.members.container;
+        for (size_t i = 0; i < members.size(); i++) {
+            auto member = ctx.template get_field<"body.id">(members[i]);
+            if (member && get_id(*member) == get_id(case_struct)) {
+                return i;
+            }
+        }
+        return ebmgen::unexpect_error("the type is not a case of the union");
+    }
 
     // After an instruction that pushed a place: when it refers to its object, pushes the object instead
     inline expected<void> load_recursive_object(InitialContext& ctx, ebm::TypeRef type, const std::string& str_repr) {

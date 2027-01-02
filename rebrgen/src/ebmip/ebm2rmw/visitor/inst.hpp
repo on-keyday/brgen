@@ -66,6 +66,12 @@ namespace ebm2rmw {
     // the parameter at the lower 32 bits becomes a copy of the argument
     constexpr std::uint64_t copy_parameter_flag = std::uint64_t(1) << 43;
 
+    // In the scratch of a NOP: the place of a union is on the top of the stack. hold_case_flag takes it, and the
+    // union holds the case of the lower 32 bits from now on: it is cleared, if it held another one.
+    // holds_case_flag makes it whether the union holds that case.
+    constexpr std::uint64_t hold_case_flag = std::uint64_t(1) << 44;
+    constexpr std::uint64_t holds_case_flag = std::uint64_t(1) << 45;
+
     // the widths in bits of the operands and of the result
     constexpr std::uint64_t operand_widths(std::uint64_t first, std::uint64_t second, std::uint64_t result = 0) {
         return first << 8 | second << 16 | result << 24;

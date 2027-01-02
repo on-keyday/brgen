@@ -67,6 +67,7 @@ func (l *LongPacketHeader) Initial() *InitialPacketHeader
   - TypeScript: union は object の `A | B` で、どの枝かを持たない。枝の object に `$kind` (枝の条件の綴り、nast2ts と同じ。`ebmcodegen::util::union_case_labels`) を足し、decode とセッターが書く。LLVM と Hike と同じく、全ての union に有り、encode とゲッターもそれを見る。`--omit-union-tag` では state で枝が決まる union にだけ残る。初めは struct に `case_of_<union>?: number` を足していたが、`$kind` に置き換えた。
   - Go の `config.go.union = "noheap"`: 全ての枝を並べた struct に `caseOf` を足す (k 番目の枝は k、無ければ 0)。
   - Hike: 全ての枝を並べた struct に `caseOf` を足す (k 番目の枝は k、無ければ 0)。LLVM と同じく、枝に field が有る union には全て有り、encode とゲッターもそれを見る (他の枝の値を書かない)。`--omit-union-tag` では state で枝が決まる union にだけ残る。
+  - ebm2rmw: 枝が共有する byte の後ろに、持っている枝の番号 (2 byte、k 番目の枝は k、無ければ 0) を置く。decode、セッター、`--modify-fields`、fuzz が書き、ゲッターと値の複製が見る。encode は見ない。
   - Z3: どの枝を持つかを形にしないので、それぞれの `HOLDS_ALTERNATIVE` を名前の付いた `z3.Bool` にする。
   - 整数の bit の中の union (Go、Rust) は、どの枝かを持てないので、この式が出る所で error にする。今の .bgn には無い。
 

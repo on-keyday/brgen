@@ -158,6 +158,9 @@ namespace ebm2rmw {
                 if (!union_layout || union_layout->variants.empty()) break;
                 const size_t variant_idx = rng.next_choice(union_layout->variants.size());
                 const auto& variant = union_layout->variants[variant_idx];
+                if (ctx.get_kind(obj.type) == ebm::TypeKind::STRUCT_UNION) {
+                    hold_union_case(obj.raw_object, variant_idx);
+                }
                 if (variant.size == 0 || variant.size > obj.raw_object.size()) break;
                 fuzz_fill_object(ctx, rng, runtime,
                                  ObjectRef(variant.type, obj.raw_object.substr(0, variant.size)),
@@ -422,6 +425,7 @@ namespace ebm2rmw {
             } else {
                 variant_idx = rng.next_choice(union_layout->variants.size());
             }
+            hold_union_case(field_obj.raw_object, variant_idx);
 
             const auto& variant = union_layout->variants[variant_idx];
             if (variant.size == 0 || variant.size > field_obj.raw_object.size()) continue;
