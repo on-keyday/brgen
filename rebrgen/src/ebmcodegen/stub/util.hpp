@@ -3444,6 +3444,14 @@ namespace ebmcodegen::util {
     ebmgen::expected<void> emit_struct_user_methods(auto&& ctx, CodeWriter& w) {
         if (auto methods = ctx.struct_decl.methods()) {
             for (const auto& method_ref : methods->container) {
+                if (ctx.config().struct_encode_without_checks_wrapper) {
+                    MAYBE(func, ctx.template get_field<"func_decl">(method_ref));
+                    if (is_encode_without_checks(ctx, func)) {
+                        MAYBE(encode, ctx.config().struct_encode_without_checks_wrapper(ctx, method_ref));
+                        w.writeln(encode.to_writer());
+                        continue;
+                    }
+                }
                 MAYBE(method, ctx.visit(method_ref));
                 w.writeln(method.to_writer());
             }

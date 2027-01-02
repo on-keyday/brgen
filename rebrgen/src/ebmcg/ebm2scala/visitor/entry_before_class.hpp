@@ -567,6 +567,7 @@ DEFINE_VISITOR(entry_before) {
     config.struct_encode_start_wrapper = [](Context_Statement_STRUCT_DECL& sctx, ebm::StatementRef encode_fn) -> expected<Result> {
         return scala_codec_with_public_overloads(sctx, encode_fn, true);
     };
+    config.struct_encode_without_checks_wrapper = config.struct_encode_start_wrapper;
     config.struct_decode_start_wrapper = [](Context_Statement_STRUCT_DECL& sctx, ebm::StatementRef decode_fn) -> expected<Result> {
         return scala_codec_with_public_overloads(sctx, decode_fn, false);
     };

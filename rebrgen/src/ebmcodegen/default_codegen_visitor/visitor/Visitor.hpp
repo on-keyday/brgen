@@ -45,6 +45,9 @@ std::function<expected<Result>(Context_Statement_STRUCT_DECL& ctx)> struct_decl_
 std::function<expected<Result>(Context_Statement_STRUCT_DECL& ctx)> struct_definition_start_wrapper;
 std::function<expected<Result>(Context_Statement_STRUCT_DECL& ctx, ebm::StatementRef encode)> struct_encode_start_wrapper;
 std::function<expected<Result>(Context_Statement_STRUCT_DECL& ctx, ebm::StatementRef decode)> struct_decode_start_wrapper;
+// The encode that ebmgen --encode-without-checks adds (ADR 0087), for a language whose encode is not public
+// without struct_encode_start_wrapper. Empty: it is written as any method.
+std::function<expected<Result>(Context_Statement_STRUCT_DECL& ctx, ebm::StatementRef encode)> struct_encode_without_checks_wrapper;
 std::function<expected<Result>(Context_Statement_STRUCT_DECL& ctx, CodeWriter& result)> struct_definition_end_wrapper;
 std::string variable_initializer = "=";
 std::string begin_block = "{";
