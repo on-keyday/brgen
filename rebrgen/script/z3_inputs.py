@@ -2,7 +2,7 @@
 """Makes inputs for formats with z3 (ebm2z3, ADR 0090), and looks for a language that treats one in another way.
 
     python script/z3_inputs.py make DIR [--source ../example/udp.bgn ...] [--time 10] [-j 2]
-    python script/z3_inputs.py run DIR -l ebm2go:slice-io,ebm2c,... [-j 2]
+    python script/z3_inputs.py run DIR -l ebm2go:slice-io,ebm2c,... [--per-source 12] [-j 2]
 
 make writes DIR/inputs.json, in the form of test/inputs.json, with an input for each branch of the decoder that was
 reached, for each way that a decode ends, and the bytes of some values that encode takes. Without --source: all sources
@@ -19,6 +19,7 @@ import argparse
 import concurrent.futures
 import hashlib
 import io
+import itertools
 import json
 import os
 import pathlib as pl
@@ -151,10 +152,31 @@ def written_bytes(log: str):
     return data
 
 
+def choose(inputs: list, expected: dict, count: int) -> list:
+    """At most count inputs of each source: one of each format and way to end first, then the next of each."""
+    groups = {}
+    for i in inputs:
+        e = expected[i["name"]]
+        # an error is told by its text without the numbers, other outcomes by the length of the input
+        way = re.sub(r"[0-9]+", "#", e["detail"]) if e["outcome"] in ("decode", "encode") else len(e["input"])
+        groups.setdefault(i["source"], {}).setdefault((e["outcome"], i["format_name"], way), []).append(i)
+    chosen = []
+    for ways in groups.values():
+        # the outcomes in turn: the many refused inputs must not leave out the few that decode
+        by_outcome = {}
+        for (outcome, _, _), group in ways.items():
+            by_outcome.setdefault(outcome, []).append(group)
+        rounds = [[g[n] for g in groups_ if n < len(g)] for n in range(max(map(len, ways.values()))) for groups_ in itertools.zip_longest(*by_outcome.values(), fillvalue=[])]
+        chosen += itertools.islice(itertools.chain.from_iterable(rounds), count)
+    return chosen
+
+
 def run(options):
     directory = pl.Path(options.directory).resolve()
     expected = json.loads((directory / "expected.json").read_text(encoding="utf-8"))
     inputs = [i for i in json.loads((directory / "inputs.json").read_text(encoding="utf-8")) if options.k in i["source"]]
+    if options.per_source:
+        inputs = choose(inputs, expected, options.per_source)
     codes = {"same": 0, "encode": 20, "decode": 10}
     for language in options.languages.split(","):
         name, _, option_set = language.partition(":")
@@ -200,6 +222,7 @@ def main():
     p.add_argument("directory")
     p.add_argument("-l", "--languages", required=True)
     p.add_argument("-k", default="", help="only the sources with this text")
+    p.add_argument("--per-source", type=int, default=0, help="at most this many inputs of each source, of each way to end first (default: all)")
     p.add_argument("-j", "--jobs", type=int, default=2)
     p = commands.add_parser("outcomes")  # for make
     p.add_argument("module")
