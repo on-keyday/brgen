@@ -207,6 +207,9 @@ namespace ebmgen {
         EBM_DEFINE_ANONYMOUS_VARIABLE(result, type, default_);
         MAYBE(stmt, make_fallible_call(ctx, result, call));
         ctx.state().hoist(result_def, stmt);
+        if (!has_changing_call(ctx, node)) {
+            ctx.state().add_encode_call_for_value(result_def, stmt);
+        }
         body = make_identifier_expr(result_def, type);
         return {};
     }

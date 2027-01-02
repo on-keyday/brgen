@@ -48,6 +48,10 @@ Built executables go to `tool/`.
 
 # Interactive query engine for inspecting EBM
 ./tool/ebmgen -i format.ebm --interactive
+
+# also add encode_without_checks to each format: it writes a packet that decode must refuse,
+# for tests (docs/decisions/0087-encode-without-checks.md)
+./tool/ebmgen -i format.bgn -o format.ebm --encode-without-checks
 ```
 
 You can write `.bgn` files with the [Web Playground](https://on-keyday.github.io/brgen/).

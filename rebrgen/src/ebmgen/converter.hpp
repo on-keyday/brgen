@@ -369,6 +369,13 @@ namespace ebmgen {
         // a vector field whose length is read through members of unions -> the AVAILABLE of each
         // member, the outer one first, for the setter that writes the length
         std::unordered_map<std::uint64_t, std::vector<ebm::ExpressionRef>> length_availability;
+        // the statements of an encode that only check what the .bgn says, or make a field again from
+        // another: encode_without_checks leaves them out (ADR 0087)
+        std::unordered_set<std::uint64_t> encode_checks;
+        // (the variable, the call) of each call of an encode that stands in front of the statement with its
+        // value, and that changes nothing: encode_without_checks leaves it out if only a check had the value.
+        // The call is nil if it is in the declaration of the variable
+        std::vector<std::pair<ebm::StatementRef, ebm::StatementRef>> encode_calls_for_value;
         // `for i in a.length` whose body does not change a: a[i] is inside a
         std::vector<std::pair<std::shared_ptr<ast::Expr>, std::shared_ptr<ast::Expr>>> index_ranges;
         ebm::StatementRef current_function_id;
@@ -1030,6 +1037,30 @@ namespace ebmgen {
             return futils::helper::defer([this, member]() {
                 union_store_fields.erase(member);
             });
+        }
+
+        // the ones of `statements` from the index `begin`; nothing if this is not an encode
+        void mark_encode_checks(const ebm::Block& statements, size_t begin = 0) {
+            if (current_generate_type != GenerateType::Encode) {
+                return;
+            }
+            for (size_t i = begin; i < statements.container.size(); i++) {
+                encode_checks.insert(get_id(statements.container[i]));
+            }
+        }
+
+        void add_encode_call_for_value(ebm::StatementRef variable, ebm::StatementRef call) {
+            if (current_generate_type == GenerateType::Encode) {
+                encode_calls_for_value.emplace_back(variable, call);
+            }
+        }
+
+        const auto& get_encode_calls_for_value() const {
+            return encode_calls_for_value;
+        }
+
+        bool is_encode_check(ebm::StatementRef ref) const {
+            return encode_checks.contains(get_id(ref));
         }
 
         void set_length_availability(ebm::StatementRef field, std::vector<ebm::ExpressionRef> conditions) {
