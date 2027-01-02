@@ -363,7 +363,6 @@
             "ebm2cpp",
             "ebm2csharp",
             "ebm2hike",
-            "ebm2java",
             "ebm2kotlin",
             "ebm2llvm",
             "ebm2scala",
