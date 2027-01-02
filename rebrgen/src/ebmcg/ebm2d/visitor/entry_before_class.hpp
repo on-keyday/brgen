@@ -524,7 +524,7 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(value_expr, ctx.get(ctx.value));
         auto elem = element_type_of(ctx, target_expr.body.type);
         std::string v = value.to_string();
-        if (d_is_f32_element(ctx, ctx.value) && elem && ctx.is(ebm::TypeKind::FLOAT, *elem)) {
+        if (is_f32_element(ctx, ctx.value) && elem && ctx.is(ebm::TypeKind::FLOAT, *elem)) {
             MAYBE(kept, d_place(ctx, ctx.value));
             v = std::move(kept);
         }
@@ -774,7 +774,7 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(v, d_to_value(ctx, ctx.type, std::string(ctx.identifier(from_weak(ctx.id)))));
             return Result(v);
         }
-        if (auto var = ctx.template get_field<"var_decl">(from_weak(ctx.id)); var && d_is_f32_element(ctx, *var) && !ctx.config().as_place) {
+        if (auto var = ctx.template get_field<"var_decl">(from_weak(ctx.id)); var && is_f32_element(ctx, *var) && !ctx.config().as_place) {
             return CODE(std::format("cast(double) ({})", ctx.identifier(from_weak(ctx.id))));
         }
         return pass;
@@ -845,7 +845,7 @@ DEFINE_VISITOR(entry_before) {
         }
         const bool global = ctx.config().global_variables.contains(get_id(ctx.item_id));
         MAYBE(type, d_value_type(ctx, ctx.var_decl.var_type));
-        if (d_is_f32_element(ctx, ctx.var_decl)) {
+        if (is_f32_element(ctx, ctx.var_decl)) {
             type = "float";
         }
         std::string value;

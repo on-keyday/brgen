@@ -487,7 +487,11 @@ DEFINE_VISITOR(entry_before) {
             // a ByteArray does not grow: a new one is made
             return CODELINE(place, " = ", place, " + (", v, ").toByte()");
         }
-        if (elem) {
+        if (elem && ctx.is(ebm::TypeKind::FLOAT, *elem) && is_f32_element(ctx, ctx.value)) {
+            MAYBE(kept, kotlin_place(ctx, ctx.value));
+            v = std::move(kept);
+        }
+        else if (elem) {
             MAYBE(k, kotlin_to_kept(ctx, value_expr.body.type, *elem, v));
             v = std::move(k);
         }
@@ -788,6 +792,9 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(v, kotlin_to_value(ctx, ctx.type, std::string(ctx.identifier(from_weak(ctx.id)))));
             return Result(v);
         }
+        if (auto var = ctx.template get_field<"var_decl">(from_weak(ctx.id)); var && is_f32_element(ctx, *var) && !ctx.config().as_place) {
+            return CODE("(", ctx.identifier(from_weak(ctx.id)), ").toDouble()");
+        }
         return pass;
     };
 
@@ -870,6 +877,10 @@ DEFINE_VISITOR(entry_before) {
             MAYBE(conv, kotlin_to_value_of(ctx, init_expr.body.type, ctx.var_decl.var_type, tidy_condition_brace(v.to_string())));
             value = std::move(conv);
         }
+        if (is_f32_element(ctx, ctx.var_decl)) {
+            type = "Float";
+            value = "0.0f";
+        }
         if (type.empty()) {
             // the value of an encode or a decode: nothing, or an error that is thrown
             before.writeln(value);
@@ -941,6 +952,14 @@ private fun <T> bgnCopy(v: T): T {
         MAYBE(size_str, get_size_str(ctx, ctx.read_data.size));
         auto io_ = ctx.identifier(ctx.read_data.io_ref);
         MAYBE(path, io_error_path(ctx, from_weak(ctx.read_data.field)));
+        MAYBE(keeps_f32, kotlin_keeps_f32(ctx, ctx.read_data.target));
+        if (keeps_f32 && io->method == "float" && io->bytes == 4) {
+            MAYBE(place, kotlin_place(ctx, ctx.read_data.target));
+            CodeWriter w;
+            w.writeln(place, " = ", std::format("{}.f32({}, {})", io_, io->little, kotlin_text_literal(path)));
+            ebmcodegen::util::append_runtime_offset(ctx, ctx.read_data.io_ref, w, size_str);
+            return w;
+        }
         MAYBE(value, kotlin_int_to_enum(ctx, ctx.read_data.data_type, std::format("{}.{}({}, {}, {})", io_, io->method, io->bytes, io->little, kotlin_text_literal(path))));
         MAYBE(assign, kotlin_store(ctx, ctx.read_data.target, ctx.read_data.data_type, value));
         CodeWriter w;
@@ -999,7 +1018,13 @@ private fun <T> bgnCopy(v: T): T {
         MAYBE(size_str, get_size_str(ctx, ctx.write_data.size));
         auto io_ = ctx.identifier(ctx.write_data.io_ref);
         CodeWriter w;
-        w.writeln(io_, ".", io->method == "float" ? "float" : "uint", "(", value, ", ", std::to_string(io->bytes), ", ", io->little, ")");
+        MAYBE(keeps_f32, kotlin_keeps_f32(ctx, ctx.write_data.target));
+        if (auto f32 = kotlin_f32_of_value(value); f32 && keeps_f32 && io->method == "float" && io->bytes == 4) {
+            w.writeln(io_, ".f32(", *f32, ", ", io->little, ")");
+        }
+        else {
+            w.writeln(io_, ".", io->method == "float" ? "float" : "uint", "(", value, ", ", std::to_string(io->bytes), ", ", io->little, ")");
+        }
         ebmcodegen::util::append_runtime_offset(ctx, ctx.write_data.io_ref, w, size_str);
         return w;
     };

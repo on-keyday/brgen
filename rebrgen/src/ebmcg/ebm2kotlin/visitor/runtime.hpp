@@ -185,6 +185,9 @@ internal class BgnReader(val data: ByteArray, var pos: Int = 0) {
         return (uint(n, le, path) shl unused) shr unused
     }
 
+    // as a Float: a way through a Double makes a signalling NaN quiet
+    fun f32(le: Boolean, path: String): Float = Float.fromBits(uint(4, le, path).toInt())
+
     fun float(n: Int, le: Boolean, path: String = ""): Double {
         val bits = uint(n, le, path)
         return if (n == 4) Float.fromBits(bits.toInt()).toDouble() else Double.fromBits(bits)
@@ -220,6 +223,10 @@ internal class BgnWriter {
             x = x ushr 8
         }
         len += n
+    }
+
+    fun f32(v: Float, le: Boolean) {
+        uint(v.toRawBits().toLong(), 4, le)
     }
 
     fun float(v: Double, n: Int, le: Boolean) {

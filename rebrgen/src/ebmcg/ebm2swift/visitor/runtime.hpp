@@ -198,6 +198,11 @@ fileprivate extension ArraySlice where Element == UInt8 {
         return (v << unused) >> unused
     }
 
+    // as a Float: a way through a Double makes a signalling NaN quiet
+    mutating func f32(_ le: Bool, _ path: StaticString, _ last: inout Int) throws -> Float {
+        Float(bitPattern: UInt32(truncatingIfNeeded: try uint(4, le, path, &last)))
+    }
+
     mutating func float(_ n: Int, _ le: Bool, _ path: StaticString, _ last: inout Int) throws -> Double {
         let bits = try uint(n, le, path, &last)
         return n == 4 ? Double(Float(bitPattern: UInt32(truncatingIfNeeded: bits))) : Double(bitPattern: UInt64(truncatingIfNeeded: bits))
@@ -211,6 +216,10 @@ fileprivate extension Array where Element == UInt8 {
         for i in 0..<n {
             append(UInt8(truncatingIfNeeded: v >> (8 * (le ? i : n - 1 - i))))
         }
+    }
+
+    mutating func f32(_ v: Float, _ le: Bool) {
+        uint(Int(v.bitPattern), 4, le)
     }
 
     mutating func float(_ v: Double, _ n: Int, _ le: Bool) {
