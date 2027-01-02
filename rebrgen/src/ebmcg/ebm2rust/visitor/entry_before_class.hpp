@@ -82,6 +82,10 @@ namespace ebm2rust {
                         // READ_DATA's lowered_statement is not reached by traverse_children;
                         // CAN_READ_STREAM is often inside it (`while can_read { read_byte }`).
                         .on([&](auto&& self, Context_Statement_READ_DATA& c) -> expected<void> {
+                            // a field that is peeked (input.peek = true) takes its byte back too
+                            if (c.read_data.attribute.is_peek() && is_param(c, c.read_data.io_ref)) {
+                                add_flag(found, FunctionFlags::HasPeek);
+                            }
                             MAYBE_VOID(normal, traverse_children<void>(self, c));
                             if (auto low = c.read_data.lowered_statement()) {
                                 MAYBE_VOID(lowered, c.visit(self, low->io_statement.id));
