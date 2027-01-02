@@ -446,6 +446,57 @@ DEFINE_VISITOR(entry_before) {
         return CODELINE("return ::futils::error::Error<>(\"error\", ::futils::error::Category::lib);");  // no kind: unspecified
     };
 
+    // ADR 0057: a function that can fail returns the Error, and gives its result to bgn_result
+    config.return_visitor = [](Context_Statement_RETURN& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        const bool fails = ctx.config().in_failing_function;
+        CodeWriter w;
+        if (!is_nil(ctx.value)) {
+            auto add = ctx.add_writer();
+            MAYBE(value, ctx.visit(ctx.value));
+            MAYBE(got, ctx.get_writer());
+            w.merge(std::move(got.get()));
+            if (!fails) {
+                w.writeln("return ", value.to_writer(), ";");
+                return w;
+            }
+            w.writeln("bgn_result = ", tidy_condition_brace(value.to_string()), ";");
+        }
+        w.writeln(fails ? "return ::futils::error::Error<>();" : "return;");
+        return w;
+    };
+    config.fallible_call_visitor = [](Context_Statement_FALLIBLE_CALL& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        auto add = ctx.add_writer();
+        MAYBE(call_result, ctx.visit(ctx.fallible_call.call));
+        MAYBE(got, ctx.get_writer());
+        w.write(std::move(got.get()));
+        auto call = call_result.to_string();
+        MAYBE(call_expr, ctx.get(ctx.fallible_call.call));
+        if (!ctx.is(ebm::TypeKind::VOID, call_expr.body.type)) {
+            std::string result;
+            if (is_nil(ctx.fallible_call.target)) {
+                result = std::format("bgn_unused{}", get_id(ctx.item_id));
+                MAYBE(type, ctx.visit(call_expr.body.type));
+                w.writeln(type.to_writer(), " ", result, "{};");
+            }
+            else {
+                MAYBE(target, ctx.visit(ctx.fallible_call.target));
+                result = target.to_string();
+            }
+            if (!call.ends_with(")")) {
+                return unexpect_error("unexpected form of a call: {}", call);
+            }
+            call.pop_back();
+            call += (call.ends_with("(") ? "" : ", ") + result + ")";
+        }
+        w.writeln("if (auto bgn_err = ", call, ") {");
+        w.indent_writeln("return bgn_err;");
+        w.writeln("}");
+        return w;
+    };
+
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(literal_text, error_text(ctx, ctx.error_report));  // ADR 0074: <path>: <what>
@@ -847,7 +898,7 @@ DEFINE_VISITOR(entry_before) {
         const auto kind = ictx.get_kind(ictx.type);
         if ((kind != ebm::TypeKind::VECTOR && kind != ebm::TypeKind::STRUCT && kind != ebm::TypeKind::RECURSIVE_STRUCT) ||
             !ebm2cpp::value_lifetimes(ictx).last_uses.contains({statements.back().id, get_id(expr.id)}) ||
-            ebm2cpp::is_return(ictx, statements.back().id)) {
+            (!ictx.config().in_failing_function && ebm2cpp::is_return(ictx, statements.back().id))) {
             return pass;
         }
         return CODE("std::move(", ictx.identifier(ictx.id), ")");
@@ -1453,6 +1504,15 @@ inline float brgen_to_f16(double value) {
             }
             params.write(param.to_writer());
         }
+        const bool fails = ctx.func_decl.attribute.can_fail();
+        if (fails) {
+            if (!ctx.is(ebm::TypeKind::VOID, ctx.func_decl.return_type)) {
+                params.write(params.empty() ? "" : ", ", ret_type.to_writer(), "& bgn_result");
+            }
+            ret_type = CODE("::futils::error::Error<>");
+        }
+        const bool outer_fails = std::exchange(ctx.config().in_failing_function, fails);
+        auto restore = futils::helper::defer([&] { ctx.config().in_failing_function = outer_fails; });
         std::string prefix;
         if (ctx.func_decl.kind == ebm::FunctionKind::VECTOR_SETTER) {
             prefix = "set_";
@@ -1473,6 +1533,7 @@ inline float brgen_to_f16(double value) {
         if (is_nil(ctx.func_decl.parent_format)) {
             if (phase == OutputPhase::DeclarationOnly) {
                 CodeWriter decl;
+                write_fail_reason(ctx, decl);
                 // the output is a header, which several translation units can include
                 decl.write("inline ", ret_type.to_writer(), " ", name, "(", params, ");");
                 ctx.config().decl_toplevel.push_back(std::move(decl));
@@ -1495,6 +1556,7 @@ inline float brgen_to_f16(double value) {
         CodeWriter w;
         if (phase == OutputPhase::DeclarationOnly) {
             // Emit signature only (no body)
+            write_fail_reason(ctx, w);
             w.writeln(ret_type.to_writer(), " ", prefix, name, "(", params, ")", const_suffix, ";");
             if (auto mut_ret = mutable_getter_return(ctx, ret_type.to_string(), const_suffix); mut_ret && ctx.func_decl.params.len.value() == 0) {
                 w.writeln(*mut_ret, " ", prefix, name, "(", params, ");");

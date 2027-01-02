@@ -949,10 +949,22 @@ def cpp_calls_code(struct):
                 break
         if args is None:
             continue
+        ret = m["returns"]
+        if m.get("can_fail") and not (ret in ("other:VOID", "bool") or re.fullmatch(r"[ui]\d+", ret) and int(ret[1:]) <= 64):
+            continue
+        if ret != "other:VOID" and m.get("can_fail"):
+            result_type = "bool" if ret == "bool" else f"std::{'u' if ret[0] == 'u' else ''}int{next(b for b in (8, 16, 32, 64) if b >= int(ret[1:]))}_t"
         lines.append(f"    if (name == {json.dumps(m['name'])}) {{")
         lines.append(f"        if (args.size() != {len(m['params'])}) {{ out = \"{len(m['params'])} arguments\"; return false; }}")
         call = f"a.{m['name']}({', '.join(args)})"
-        if m["returns"] == "other:VOID":
+        if m.get("can_fail") and m["returns"] != "other:VOID":  # gives its value through the last parameter
+            call = f"a.{m['name']}({', '.join(args + ['result'])})"
+        if m.get("can_fail"):  # returns the error
+            if m["returns"] != "other:VOID":
+                lines.append(f"        {result_type} result{{}};")
+            value = 'std::string("()")' if m["returns"] == "other:VOID" else "text_of(result)"
+            lines.append(f"        out = {call} ? std::string(\"{FAILED}\") : {value};")
+        elif m["returns"] == "other:VOID":
             lines.append(f"        {call};")
             lines.append("        out = \"()\";")
         else:

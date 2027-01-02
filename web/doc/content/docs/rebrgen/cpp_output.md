@@ -65,6 +65,16 @@ namespace の外に残るのは、全部の生成 file が共有する物だけ�
 | `unsupported` | 生成した code ができない事 |
 | `unspecified` | 生成した code が作った error ではない |
 
+### 失敗しうる関数
+
+失敗しうる関数 (`error(...)` や検査を持つ `.bgn` の関数) は `::futils::error::Error<>` を返し、結果は最後の引数 `bgn_result` に入れる。
+失敗した時の `bgn_result` は変わらない。呼び出した関数と、`decode` / `encode` は、受けた error をそのまま返す。
+
+```cpp
+/* can fail: assert at half.bgn:2 */
+inline ::futils::error::Error<> half(std::uint8_t n, std::uint8_t& bgn_result);
+```
+
 ### BRGEN_ERROR_DETAIL
 
 生成した header を include する前に `BRGEN_ERROR_DETAIL` を定義すると、`err.as<brgen::rt::ErrorDetail>()` で細かい情報が取れる。
