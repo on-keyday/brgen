@@ -439,7 +439,7 @@ public final class Tests {
 
     private static X509.Sequence_CertificateContents decoded(byte[] der) {
         var c = new X509.Certificate();
-        c.decode(new X509.BgnInput(der));
+        c.decode(der);
         return c.contents;
     }
 

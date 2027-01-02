@@ -270,13 +270,24 @@ public static class BgnError extends java.lang.RuntimeException {
         return this;
     }
 }
-public static final class BgnInput {
+// BgnInput and BgnOutput are of the generated code, as the codecs that take them: a program gives a
+// byte[] to decode and gets one from encode
+static final class BgnInput {
     public byte[] buf;
     public int offset;
     // where buf[0] is in the input of the outermost decode, or -1, and where the last read starts in buf
     private final int base;
     private int last;
     public BgnInput(byte[] buf) { this(buf, 0); }
+    // the input data from data[offset] on, where offsets of errors count from data[0]
+    static BgnInput from(byte[] data, int offset) {
+        if (offset < 0 || offset > data.length) {
+            throw new BgnError("the offset " + offset + " is not in the data of " + data.length + " bytes");
+        }
+        BgnInput in = new BgnInput(data, 0);
+        in.offset = offset;
+        return in;
+    }
     BgnInput(byte[] buf, int base) { this.buf = buf; this.base = base; }
     public int remaining() { return buf.length - offset; }
     public byte[] readBytes(long n) { return readBytes(n, ""); }
@@ -324,7 +335,7 @@ public static final class BgnInput {
         throw new BgnError(BgnError.Kind.SHORT_INPUT, path, what).missing(start + (toEnd ? 0 : n) - size, size - (last - offset)).inWholeInput(this);
     }
 }
-public static final class BgnOutput {
+static final class BgnOutput {
     public byte[] buf = new byte[64];
     public int offset;
     private void ensure(int n) {
@@ -380,13 +391,14 @@ static <T> T[] append(T[] a, int n, T v) { if (n == a.length) { a = java.util.Ar
         w.writeln("}");
     }
 
-    // java.io.InputStream/OutputStream convenience overloads. The core codec
-    // stays on BgnInput/BgnOutput (unchecked errors, exposed offset); the
-    // overload buffers the whole stream (readAllBytes / one write) and
-    // converts the boundary IOException into BgnError. Wrapper-attributed
-    // codecs delegate to the public wrapper function, forwarding any extra
-    // (state variable) parameters.
-    inline expected<void> java_emit_stream_overload(Context_Statement_STRUCT_DECL& sctx, ebm::StatementRef fn_ref, bool is_encode, CodeWriter& w) {
+    // The public codecs. The one the EBM gives takes a BgnInput or a BgnOutput and
+    // is of the package; these take and give a byte[]: decode(byte[] data, int
+    // offset) returns where the value ends in data. With stream, also the
+    // java.io.InputStream/OutputStream convenience overloads, which buffer the
+    // whole stream (readAllBytes / one write) and convert the boundary
+    // IOException into BgnError. Wrapper-attributed codecs delegate to the
+    // wrapper function, forwarding any extra (state variable) parameters.
+    inline expected<void> java_emit_public_overloads(Context_Statement_STRUCT_DECL& sctx, ebm::StatementRef fn_ref, bool is_encode, bool stream, CodeWriter& w) {
         MAYBE(fd, sctx.get_field<"func_decl">(fn_ref));
         ebm::StatementRef target = fn_ref;
         if (fd.attribute.has_wrapper()) {
@@ -402,6 +414,34 @@ static <T> T[] append(T[] a, int n, T v) { if (n == a.length) { a = java.util.Ar
             MAYBE(param, sctx.visit(p));
             def.write(", ", param.to_writer());
             use.write(", ", sctx.identifier(p));
+        }
+        auto rest = def.to_string();
+        if (is_encode) {
+            w.writeln("public byte[] ", name, "(", rest.empty() ? "" : rest.substr(2), ") {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("BgnOutput _w = new BgnOutput();");
+                w.writeln(name, "(_w", use, ");");
+                w.writeln("return _w.toBytes();");
+            }
+            w.writeln("}");
+        }
+        else {
+            w.writeln("/** Decodes data from offset on; returns where the value ends in data. */");
+            w.writeln("public int ", name, "(byte[] data, int offset", def, ") {");
+            {
+                auto scope = w.indent_scope();
+                w.writeln("BgnInput _in = BgnInput.from(data, offset);");
+                w.writeln(name, "(_in", use, ");");
+                w.writeln("return _in.offset;");
+            }
+            w.writeln("}");
+            w.writeln("public int ", name, "(byte[] data", def, ") {");
+            w.indent_writeln("return ", name, "(data, 0", use, ");");
+            w.writeln("}");
+        }
+        if (!stream) {
+            return {};
         }
         if (is_encode) {
             w.writeln("public void ", name, "(java.io.OutputStream _out", def, ") {");
@@ -435,14 +475,12 @@ static <T> T[] append(T[] a, int n, T v) { if (n == a.length) { a = java.util.Ar
     }
 
     // The struct codec entry: emit the EBM-generated function, then the
-    // stream convenience overload unless --no-stream-io.
+    // byte[] overloads and the stream ones unless --no-stream-io.
     inline expected<Result> java_codec_with_stream_overload(Context_Statement_STRUCT_DECL& sctx, ebm::StatementRef fn_ref, bool is_encode) {
         MAYBE(body, sctx.visit(fn_ref));
         CodeWriter w;
         w.write(body.to_writer());
-        if (!sctx.flags().no_stream_io) {
-            MAYBE_VOID(_s, java_emit_stream_overload(sctx, fn_ref, is_encode, w));
-        }
+        MAYBE_VOID(_s, java_emit_public_overloads(sctx, fn_ref, is_encode, !sctx.flags().no_stream_io, w));
         return w;
     }
 
@@ -603,7 +641,7 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(type, fctx.visit(fctx.field_decl.field_type));
         if (is_whole_input_field(fctx, fctx.item_id)) {
-            return CODELINE("public ", type.to_writer(), " ", name, " = null;");
+            return CODELINE(type.to_writer(), " ", name, " = null;");  // a BgnInput, of the package
         }
         MAYBE(default_, as_DEFAULT_VALUE(fctx, fctx.field_decl.field_type));
         auto default_txt = default_.to_string();
@@ -638,7 +676,12 @@ DEFINE_VISITOR(entry_before) {
             emit_name = *inner + "_" + emit_name;
             visibility = "private";
         }
-        w.writeln(visibility, " ", is_static ? "static " : "", ret, " ", emit_name, "(", params, ") {");
+        // a codec that takes a BgnInput or a BgnOutput is of the package, as they are; the public ones take a byte[]
+        auto params_text = params.to_string();
+        if (params_text.find("BgnInput ") != std::string::npos || params_text.find("BgnOutput ") != std::string::npos) {
+            visibility = "";
+        }
+        w.writeln(visibility, *visibility ? " " : "", is_static ? "static " : "", ret, " ", emit_name, "(", params, ") {");
         return w;
     };
 
