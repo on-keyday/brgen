@@ -416,22 +416,22 @@ namespace CODEGEN_NAMESPACE {
                     w.writeln("let decode_exn ?(pos = 0) (data : string) : t * int =");
                     w.indent_writeln("match decode ~pos data with Ok v -> v | Error e -> raise (Bgn.Failed e)");
                 }
-                if (auto& encode = entries.encode) {
-                    if (!encode->extra_params.empty()) {
+                for (auto& encode : entries.encodes) {
+                    if (!encode.extra_params.empty()) {
                         return unexpect_error("ebm2ocaml: an encode with parameters is not supported yet");
                     }
-                    auto fn = function_value_name(ctx, encode->fn);
+                    auto fn = function_value_name(ctx, encode.fn);
                     w.writeln();
-                    w.writeln("(* encode_to buffer v: the bytes of v after those in the buffer *)");
-                    w.writeln("let encode_to (o : Stdlib.Buffer.t) (v : t) : (unit, Bgn.error) result =");
+                    w.writeln("(* ", encode.name, "_to buffer v: the bytes of v after those in the buffer *)");
+                    w.writeln("let ", encode.name, "_to (o : Stdlib.Buffer.t) (v : t) : (unit, Bgn.error) result =");
                     w.indent_writeln("Bgn.encode (fun o -> ", fn, " v o) o");
                     w.writeln();
-                    w.writeln("let encode (v : t) : (string, Bgn.error) result =");
+                    w.writeln("let ", encode.name, " (v : t) : (string, Bgn.error) result =");
                     w.indent_writeln("let o = Stdlib.Buffer.create 64 in");
-                    w.indent_writeln("match encode_to o v with Ok () -> Ok (Stdlib.Buffer.contents o) | Error e -> Error e");
+                    w.indent_writeln("match ", encode.name, "_to o v with Ok () -> Ok (Stdlib.Buffer.contents o) | Error e -> Error e");
                     w.writeln();
-                    w.writeln("let encode_exn (v : t) : string =");
-                    w.indent_writeln("match encode v with Ok s -> s | Error e -> raise (Bgn.Failed e)");
+                    w.writeln("let ", encode.name, "_exn (v : t) : string =");
+                    w.indent_writeln("match ", encode.name, " v with Ok s -> s | Error e -> raise (Bgn.Failed e)");
                 }
                 MAYBE_VOID(methods_, public_methods(ctx, w));
             }

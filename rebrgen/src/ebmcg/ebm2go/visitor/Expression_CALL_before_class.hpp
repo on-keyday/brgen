@@ -39,7 +39,7 @@ DEFINE_VISITOR(Expression_CALL_before) {
             // bit-stream variants have a fixed name regardless of the io mode the
             // config currently reflects (ADR 0046)
             if (func_decl.kind == ebm::FunctionKind::ENCODE) {
-                ident = "EncodeBitStream";
+                ident = is_any_encode_without_checks(ctx, func_decl) ? "EncodeWithoutChecksBitStream" : "EncodeBitStream";
             }
             else if (func_decl.kind == ebm::FunctionKind::DECODE) {
                 ident = "DecodeBitStream";

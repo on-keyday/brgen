@@ -799,24 +799,30 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("}");
                 w.writeln();
             }
-            if (auto& encode = entries.encode) {
-                MAYBE(extra, public_codec_extra_params(ctx, *encode));
-                MAYBE(fn, o_function_name(ctx, encode->fn));
-                for (auto prefix : {"encode_", "encode_into_", "append_"}) {
-                    MAYBE_VOID(name_claimed, o_claim_name(ctx, prefix + name, prefix + (" of " + name)));
+            for (auto& encode : entries.encodes) {
+                MAYBE(extra, public_codec_extra_params(ctx, encode));
+                MAYBE(fn, o_function_name(ctx, encode.fn));
+                // encode_X, encode_into_X and append_X
+                const bool checks = encode.name == "encode";
+                const auto into = std::string(encode.name) + "_into_";
+                const auto append = checks ? std::string("append_") : "append_without_checks_";
+                for (auto& prefix : {std::string(encode.name) + "_", into, append}) {
+                    MAYBE_VOID(name_claimed, o_claim_name(ctx, prefix + name, prefix + " of " + name));
                 }
                 // a pointer: an encode that writes the bytes of a field into another one changes the value,
                 // and a copy of a large one would be on the stack
                 const auto param = "v: ^" + name;
-                ctx.config().encoded_types.push_back(name);
+                if (checks) {
+                    ctx.config().encoded_types.push_back(name);
+                }
                 auto call = [&](CodeWriter& w) {
                     w.writeln(o_call_text(fn, "v, &bgn_w" + extra.second));
                 };
                 w.writeln("// the bytes of v, in memory of the allocator: delete(out, allocator) frees them");
-                if (ctx.config().flow->changes_self(encode->fn)) {
+                if (ctx.config().flow->changes_self(encode.fn)) {
                     w.writeln("// it writes fields of v that hold the bytes of others");
                 }
-                w.writeln("encode_", name, " :: proc(", param, extra.first, ", allocator := context.allocator) -> (out: []u8, err: Error) {");
+                w.writeln(encode.name, "_", name, " :: proc(", param, extra.first, ", allocator := context.allocator) -> (out: []u8, err: Error) {");
                 {
                     auto scope = w.indent_scope();
                     w.writeln("context.allocator = allocator");
@@ -830,7 +836,7 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("}");
                 w.writeln();
                 w.writeln("// the bytes of v at the start of buf, and how many they are");
-                w.writeln("encode_into_", name, " :: proc(", param, ", buf: []u8", extra.first, ") -> (size: int, err: Error) {");
+                w.writeln(into, name, " :: proc(", param, ", buf: []u8", extra.first, ") -> (size: int, err: Error) {");
                 {
                     auto scope = w.indent_scope();
                     w.writeln("bgn_w := Bgn_Writer{data = bgn_slice.into_dynamic(buf), fixed = true}");
@@ -840,7 +846,7 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("}");
                 w.writeln();
                 w.writeln("// the bytes of v after those of out. An error leaves out as it was");
-                w.writeln("append_", name, " :: proc(out: ^[dynamic]u8, ", param, extra.first, ") -> (err: Error) {");
+                w.writeln(append, name, " :: proc(out: ^[dynamic]u8, ", param, extra.first, ") -> (err: Error) {");
                 {
                     auto scope = w.indent_scope();
                     w.writeln("bgn_size_before := len(out)");

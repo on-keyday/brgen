@@ -47,6 +47,7 @@ inline bool is_java_object_method(const std::string& name) {
 
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
+    ebmcodegen::util::name_encode_without_checks(ctx, "encodeWithoutChecks");
     ctx.module().set_identifier_modifier([&visitor = ctx.visitor](ebm::StatementRef ref, std::string& name) {
         InitialContext ictx{.visitor = visitor};
         const auto kind = ictx.get_kind(ref);

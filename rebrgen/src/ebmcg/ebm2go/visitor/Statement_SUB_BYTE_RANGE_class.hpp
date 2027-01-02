@@ -112,7 +112,7 @@ DEFINE_VISITOR(Statement_SUB_BYTE_RANGE) {
                     out.writeln("_ = ", byte_io_ref(io_));
                 }
             };
-            if (config.encode_fn_name == "EncodeBitStream") {
+            if (config.encode_fn_name.ends_with("BitStream")) {
                 // a bit-stream encode writes only into a slice of a size known before: it is
                 // tried again with twice the room while that runs out (a short output wraps
                 // io.ErrShortBuffer, ADR 0074; its text is not looked at)

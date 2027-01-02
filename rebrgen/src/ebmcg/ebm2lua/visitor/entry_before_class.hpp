@@ -425,14 +425,14 @@ DEFINE_VISITOR(entry_before) {
             }
             w.writeln("end");
         }
-        if (auto& encode = entries.encode) {
-            const bool more = !encode->extra_params.empty();
+        for (auto& encode : entries.encodes) {
+            const bool more = !encode.extra_params.empty();
             w.writeln();
-            w.writeln("function ", name, ":encode(", more ? "..." : "", ")");
+            w.writeln("function ", name, ":", encode.name, "(", more ? "..." : "", ")");
             {
                 auto scope = w.indent_scope();
                 w.writeln("local w = _bgn.writer()");
-                w.writeln("self:", ctx.identifier(encode->fn), "(w", more ? ", ..." : "", ")");
+                w.writeln("self:", ctx.identifier(encode.fn), "(w", more ? ", ..." : "", ")");
                 w.writeln("return w:result()");
             }
             w.writeln("end");

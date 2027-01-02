@@ -558,14 +558,14 @@ DEFINE_VISITOR(entry_before) {
                     }
                     w.writeln("}");
                 }
-                if (auto& encode = entries.encode) {
-                    MAYBE(extra, public_codec_extra_params(ctx, *encode));
+                for (auto& encode : entries.encodes) {
+                    MAYBE(extra, public_codec_extra_params(ctx, encode));
                     w.writeln();
-                    w.writeln("public func encode(", extra.first.empty() ? "" : extra.first.substr(2), ") throws -> [UInt8] {");
+                    w.writeln("public func ", encode.name, "(", extra.first.empty() ? "" : extra.first.substr(2), ") throws -> [UInt8] {");
                     {
                         auto scope2 = w.indent_scope();
                         w.writeln("var w: [UInt8] = []");
-                        w.writeln("try self.", ctx.identifier(encode->fn), "(&w", extra.second, ")");
+                        w.writeln("try self.", ctx.identifier(encode.fn), "(&w", extra.second, ")");
                         w.writeln("return w");
                     }
                     w.writeln("}");

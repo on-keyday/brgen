@@ -156,6 +156,9 @@ ebm::FunctionKind error_function = ebm::FunctionKind::NORMAL;
 std::string error_input;
 // the names of the .bgn that the language does not take and the generator has changed (modify_keyword_identifier)
 std::unordered_map<std::uint64_t, std::string> names_of_source;
+// the name of the encode that ebmgen --encode-without-checks adds (ADR 0087), as the language writes it
+// (name_encode_without_checks)
+std::string without_checks_name = "encode_without_checks";
 std::string encoder_return_type = "EncoderReturn";
 std::string decoder_return_type = "DecoderReturn";
 std::string encoder_input_type = "EncoderInput";

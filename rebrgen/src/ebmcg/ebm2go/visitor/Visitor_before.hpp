@@ -46,6 +46,15 @@ bool use_whole_reader = false;
 
 IOMode io_mode;
 IOStrategy io_strategy;
+// what encode_without_checks (ADR 0087) changes, for the functions after it
+struct SavedIO {
+    std::uint64_t function;  // the one that changed them: its wrapper is written inside of it
+    IOStrategy io_strategy;
+    std::string encoder_input_type;
+    std::string encoder_return_type;
+    std::string encode_fn_name;
+};
+std::optional<SavedIO> io_before_without_checks;
 // in a function that can fail (ADR 0057): what goes before the error in its return statements
 std::optional<std::string> failing_function_prefix;
 

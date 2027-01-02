@@ -49,8 +49,19 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL_before) {
         ctx.config().encoder_input_type = "[]byte";
         ctx.config().decoder_input_type = "[]byte";
         ctx.config().encoder_return_type = "error";
-        ctx.config().encode_fn_name = "EncodeBitStream";
+        ctx.config().encode_fn_name = is_any_encode_without_checks(ctx, ctx.func_decl) ? "EncodeWithoutChecksBitStream" : "EncodeBitStream";
         ctx.config().decode_fn_name = "DecodeBitStream";
+    }
+    // encode_without_checks is for tests: only the form that appends to a slice (ADR 0087)
+    if (is_encode_without_checks(ctx, ctx.func_decl)) {
+        if (!ctx.config().io_before_without_checks) {
+            ctx.config().io_before_without_checks = {get_id(ctx.item_id), ctx.config().io_strategy, std::string(ctx.config().encoder_input_type), std::string(ctx.config().encoder_return_type), ctx.config().encode_fn_name};
+        }
+        ctx.config().io_strategy = IOStrategy{IOKind::Append};
+        ctx.config().encoder_input_type = "[]byte";
+        ctx.config().encoder_return_type = "([]byte,error)";
+        ctx.config().encode_fn_name = "AppendWithoutChecks";
+        ctx.config().expression_memoization_config.memoized_items.clear();
     }
     ctx.config().failing_function_prefix.reset();
     if (ctx.func_decl.attribute.can_fail()) {
