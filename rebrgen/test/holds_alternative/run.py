@@ -17,12 +17,13 @@ the object of each arm (with --omit-union-tag, in those of this union), and Go w
 
 Usage (from rebrgen/, after the tools are built into tool/):
 
-    python test/holds_alternative/run.py [-l c,c-omit,llvm,llvm-omit,go,go-noheap,rust,python,ts,ts-omit,zig,hike,hike-omit] [-j N] [--keep] [--ebmgen PATH]
+    python test/holds_alternative/run.py [-l c,c-omit,llvm,llvm-omit,go,go-noheap,rust,python,ts,ts-omit,zig,hike,hike-omit,systemverilog] [-j N] [--keep] [--ebmgen PATH]
 """
 
 import argparse
 import concurrent.futures
 import os
+import re
 import pathlib as pl
 import shutil
 import subprocess as sp
@@ -176,6 +177,32 @@ def program_hike():
 
 
 # language -> (generator, its options, the .bgn, the program)
+def program_systemverilog():
+    # A value of SystemVerilog has no "none": the getter gives 0 then (ADR 0086). None is a union field
+    # that holds no branch; the name of the field is the one in the generated class (`BgnAny <name>;`).
+    def dec(i):
+        data, x = DECODES[i]
+        items = ", ".join(f"8'd{b}" for b in data)
+        return "dec('{" + items + "}, " + str(x) + ")"
+    lines = ["module main;",
+             "    function automatic probe::H dec(byte unsigned b[$], byte unsigned x);",
+             "        probe::H h = new;", "        probe::HoldsState s = new;", "        probe::BgnReader r = new;", "        probe::BgnError e;",
+             "        r.data = b;", "        s.x = x;", "        e = h.decode_impl(r, s);", "        if (e != null) $display(\"%s\", e.msg);", "        return h;",
+             "    endfunction",
+             "    function automatic void show(int i, probe::H h);",
+             "        if (h.UNION_FIELD == null) $display(\"CASE %0d none\", i);", "        else $display(\"CASE %0d %0d\", i, h.get_a());",
+             "    endfunction",
+             "    initial begin",
+             "        automatic probe::H h;",
+             "        h = new;", "        show(0, h);", f"        h = {dec(1)};", "        show(1, h);", "        h.kind = 1;", "        show(2, h);",
+             f"        show(3, {dec(3)});", f"        show(4, {dec(4)});",
+             "        $finish(0);",
+             "    end",
+             "endmodule"]
+    return "probe.sv", {"main.sv": lines}, [["verilator", "--binary", "-j", "2", "-Wno-WIDTH", "-Wno-UNSIGNED", "-Wno-CMPCONST", "-Wno-SHORTREAL",
+                                            "--top-module", "main", "--Mdir", "obj", "-o", "main", "probe.sv", "main.sv"], ["./obj/main"]]
+
+
 PROGRAMS = {
     "c": ("c", [], "probe.bgn", program_c),
     "c-omit": ("c", ["--omit-union-tag"], "probe.bgn", program_c),
@@ -191,6 +218,7 @@ PROGRAMS = {
     "hike": ("hike", [], "probe.bgn", program_hike),
     # the union whose case a state chooses keeps caseOf
     "hike-omit": ("hike", ["--omit-union-tag"], "probe.bgn", program_hike),
+    "systemverilog": ("systemverilog", ["--package-name=probe"], "probe.bgn", program_systemverilog),
 }
 
 
@@ -207,7 +235,12 @@ def run(lang, work, ebms):
     else:
         (dir / source).write_bytes(r.stdout)
     for name, lines in files.items():
-        (dir / name).write_text("\n".join(lines) + "\n")
+        text = "\n".join(lines) + "\n"
+        if lang == "systemverilog":
+            # the union field of H: the first `BgnAny <name>;` of class H
+            code = r.stdout.decode()
+            text = text.replace("UNION_FIELD", re.search(r"class H extends BgnAny;\s*(?:\w+ \w+;\s*)*?BgnAny (\w+);", code).group(1))
+        (dir / name).write_text(text)
     out = ""
     for step in commands:
         command, env = step if isinstance(step, tuple) else (step, {})
