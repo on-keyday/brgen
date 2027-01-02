@@ -38,7 +38,7 @@ def driver_body(format_class: str) -> str:
     return f"""    val input = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args(0)));
     val obj = new BgnGenerated.{format_class}();
     try {{
-      obj.decode(new BgnGenerated.BgnInput(input));
+      obj.decode(input);
     }} catch {{
       case e: Throwable => {{
         System.err.println("Decode error: " + kind(e) + e);
@@ -46,9 +46,9 @@ def driver_body(format_class: str) -> str:
         sys.exit(10);
       }}
     }}
-    val out = new BgnGenerated.BgnOutput();
+    var out : Array[Byte] = null;
     try {{
-      obj.encode(out);
+      out = obj.encode();
     }} catch {{
       case e: Throwable => {{
         System.err.println("Encode error: " + kind(e) + e);
@@ -56,8 +56,8 @@ def driver_body(format_class: str) -> str:
         sys.exit(20);
       }}
     }}
-    java.nio.file.Files.write(java.nio.file.Paths.get(args(1)), out.toBytes());
-    println("Round-trip succeeded, wrote " + out.offset + " bytes");
+    java.nio.file.Files.write(java.nio.file.Paths.get(args(1)), out);
+    println("Round-trip succeeded, wrote " + out.length + " bytes");
 """
 
 

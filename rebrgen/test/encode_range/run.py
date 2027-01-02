@@ -298,7 +298,7 @@ def run_scala(dir: pl.Path, ebm: pl.Path) -> list:
     for name, fmt, field, index, value, _ in cases("scala"):
         target = f"o.{field}" if index is None else f"o.{field}({index})"
         lines.append(f"    {{ val o = new BgnGenerated.{fmt}(); {target} = {java_literal('scala', field, value)}; "
-                     f"t(\"{name}\", () => o.encode(new BgnGenerated.BgnOutput())) }}")
+                     f"t(\"{name}\", () => o.encode()) }}")
     lines += ["  }", "}"]
     (dir / "Main.scala").write_text("\n".join(lines) + "\n")
     scala_cli = os.environ.get("SCALA_CLI") or shutil.which("scala-cli") or "scala-cli"

@@ -168,7 +168,7 @@ def main_scala():
              "    } catch {", "      case e: Throwable => println(\"CASE \" + name + \" fail ? \" + e)", "    }", "  }", "  def main(args: Array[String]): Unit = {"]
     for name, fmt, element, lengths, _ in cases():
         a = array(lengths, element, one, lambda e: types[e], ")", "Array[Array[Byte]](")
-        lines.append(f"    t(\"{name}\", () => {{ val o = new BgnGenerated.{fmt}(); " + assign(fmt, a, "o.a({})") + "o.encode(new BgnGenerated.BgnOutput()) })")
+        lines.append(f"    t(\"{name}\", () => {{ val o = new BgnGenerated.{fmt}(); " + assign(fmt, a, "o.a({})") + "o.encode() })")
     scala_cli = os.environ.get("SCALA_CLI") or shutil.which("scala-cli") or "scala-cli"
     return "probe.scala", {"Main.scala": [*lines, "  }", "}"]}, [[scala_cli, "--power", "run", "--server=false", ".", "--main-class", "Main"]]
 

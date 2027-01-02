@@ -130,10 +130,10 @@ fun main() {{
 def scala(work: pl.Path, generate) -> list:
     for name in SOURCES:
         generate("ebm2scala", name, work / f"{name}.scala", "--object-name", name)
-    calls = [f'show {{ new {format}().decode(new {format.split(".")[0]}.BgnInput(hex("{data}"))) }}' for format, data in DECODE_INPUTS]
+    calls = [f'show {{ new {format}().decode(hex("{data}")) }}' for format, data in DECODE_INPUTS]
     for format, values, *_ in ENCODE:
         sets = " ".join(f"x.{field} = {value};" if isinstance(value, int) else f"x.{field} = new Array[Byte]({value[0]});" for field, value in values.items())
-        calls.append(f"show {{ val x = new {format}(); {sets} x.encode(new {format.split('.')[0]}.BgnOutput()) }}")
+        calls.append(f"show {{ val x = new {format}(); {sets} x.encode() }}")
     catches = "".join(f"\n      case e: {name}.BgnError => same(e.getMessage, e.path); s\"${{e.kind}} ${{e.offset}} ${{e.needed}} ${{e.getMessage}}\"" for name in SOURCES)
     (work / "Main.scala").write_text(f"""object Main {{
   def hex(s: String): Array[Byte] = java.util.HexFormat.of().parseHex(s)

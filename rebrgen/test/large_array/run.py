@@ -142,16 +142,16 @@ def java():
 
 
 def scala():
-    cases = "".join(f'      case "{f}" => {{ val o = new BgnGenerated.{f}(); o.decode(new BgnGenerated.BgnInput(b)); u = System.nanoTime(); o.encode(out) }}\n' for f in FORMATS)
+    cases = "".join(f'      case "{f}" => {{ val o = new BgnGenerated.{f}(); o.decode(b); u = System.nanoTime(); out = o.encode() }}\n' for f in FORMATS)
     return "p.scala", {"Main.scala": f"""object Main {{
   def main(args: Array[String]): Unit = {{
     val b = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args(1)))
-    val out = new BgnGenerated.BgnOutput()
+    var out: Array[Byte] = null
     val t = System.nanoTime(); var u = 0L
     args(0) match {{
 {cases}    }}
     val v = System.nanoTime()
-    println(s"${{(u - t) / 1000000}} ${{(v - u) / 1000000}} ${{if (java.util.Arrays.equals(b, out.toBytes())) "ok" else "DIFFERENT"}}")
+    println(s"${{(u - t) / 1000000}} ${{(v - u) / 1000000}} ${{if (java.util.Arrays.equals(b, out)) "ok" else "DIFFERENT"}}")
   }}
 }}
 """}, [[tool("scala-cli"), "--power", "package", "--server=false", "--assembly", ".", "-o", "main.jar", "--main-class", "Main"]], ["java", "-jar", "main.jar"]
