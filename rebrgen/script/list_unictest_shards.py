@@ -42,7 +42,7 @@ AGENT_HARNESS_CONFIG = pl.Path("test/unictest_agent_harness.json")
 # (runner, option set): the fast ones, a few minutes each on 1 core (test/unictest_agent_harness.md)
 AGENT_HARNESS_FAST = {("ebm2go", "std-io"), ("ebm2python", ""), ("ebm2rust", "std-io"), ("ebm2cpp", "default"), ("ebm2ts", "typescript-bigint")}
 # not run yet: hike does not finish its build in 57 minutes; odin hits the nesting limit of
-# Odin (until it is fixed); ts javascript / typescript are to be measured on the current harness;
+# Odin (until it is fixed); ts javascript / typescript refuse 207 of the inputs, that have integers of 64 bits (--use-bigint);
 # p4, z3, json and ascii are not measured on it yet
 AGENT_HARNESS_EXCLUDED = {("ebm2hike", "default"), ("ebm2odin", "default"), ("ebm2odin", "speed"), ("ebm2ts", "javascript"), ("ebm2ts", "typescript"),
                           ("ebm2p4", ""), ("ebm2z3", ""), ("ebm2json", ""), ("ebm2ascii", "default")}

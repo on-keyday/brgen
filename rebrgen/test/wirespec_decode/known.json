@@ -280,6 +280,7 @@
   "rebrgen/src/test/signed_plain.bgn SignedPlain": "a negative number of more than 32 bits is not supported by nast2wirespec",
   "rebrgen/src/test/state_and_position.bgn StateAndPosition": "an assignment in a format: a .wspec has no state",
   "rebrgen/src/test/state_argument.bgn StateArgument": "a field that sets a state variable: a .wspec has no state",
+  "rebrgen/src/test/state_arms_in_fn.bgn StateArmsInFn": "an assignment in a format: a .wspec has no state",
   "rebrgen/src/test/state_bits.bgn StateBits": "state variable state_bits: a .wspec has no state",
   "rebrgen/src/test/state_getter.bgn StateGetter": "an assignment in a format: a .wspec has no state",
   "rebrgen/src/test/stream_scalar.bgn StreamScalar": "format StreamScalar has its own fn decode, and a .wspec cannot run statements",

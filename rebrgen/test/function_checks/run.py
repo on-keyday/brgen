@@ -28,7 +28,7 @@ WARNING = re.compile(r"([^/\s]+\.bgn):\d+: warning: fn (\S+) is not checked \(--
 REASONS = ("index out of range", "not present", "division by zero", "the quotient does not fit", "the float does not fit")
 MARKED: set[tuple[str, str]] = set()  # (source, function)
 CALLED = {"ada_preconditions/needs.bgn", "ada_runtime/itself.bgn", "array_copy/failing.bgn", "array_copy/probe.bgn",
-          "array_copy/read_only.bgn", "eval_order/order.bgn"}
+          "array_copy/read_only.bgn", "eval_order/order.bgn", "z3_paths/length.bgn"}
 
 
 def ebmgen(source: pl.Path, *options: str) -> tuple[int, str]:
