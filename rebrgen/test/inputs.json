@@ -272,6 +272,38 @@
         "hex": true
     },
     {
+        "name": "non_ascii_names_small",
+        "binary": "$WORK_DIR/test/binary_data/non_ascii_names/small.dat",
+        "format_name": "データ",
+        "source": "$WORK_DIR/src/test/non_ascii_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "non_ascii_names_large",
+        "binary": "$WORK_DIR/test/binary_data/non_ascii_names/large.dat",
+        "format_name": "データ",
+        "source": "$WORK_DIR/src/test/non_ascii_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "non_ascii_names_santa",
+        "binary": "$WORK_DIR/test/binary_data/non_ascii_names/santa.dat",
+        "format_name": "🎅サンタΑa",
+        "source": "$WORK_DIR/src/test/non_ascii_names.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "non_ascii_names_santa_short",
+        "binary": "$WORK_DIR/test/binary_data/non_ascii_names/santa_short.dat",
+        "format_name": "🎅サンタΑa",
+        "source": "$WORK_DIR/src/test/non_ascii_names.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "wasm_src2json",
         "binary": "$WORK_DIR/test/binary_data/wasm_src2json.dat",
         "format_name": "WasmModule",

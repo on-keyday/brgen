@@ -16,6 +16,7 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 #include "../codegen.hpp"
+#include "dart_helpers.hpp"
 DEFINE_VISITOR(pre_visitor) {
     using namespace CODEGEN_NAMESPACE;
     // A word of Dart is a name with `_` after it. The encode and decode of a format take a reader
@@ -59,6 +60,9 @@ DEFINE_VISITOR(pre_visitor) {
         "Uint8List", "Int8List", "Uint16List", "Float32List", "Float64List", "ByteData", "Endian",
         "ByteBuffer", "TypedData", "main",
         "Bgn", "BgnReader", "BgnWriter", "BgnException"};
+    options.letters = [](ebm::StatementKind kind, std::string& name) {
+        name = dart_letters(kind, name);
+    };
     ebmcodegen::util::set_class_identifier_modifier<InitialContext>(ctx, std::move(options));
     return pass;
 }

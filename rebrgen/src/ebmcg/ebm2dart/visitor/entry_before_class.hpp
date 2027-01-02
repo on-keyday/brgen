@@ -24,12 +24,19 @@
 DEFINE_VISITOR(entry_before) {
     using namespace CODEGEN_NAMESPACE;
     // a field or a getter of the format and one of a branch of a match have one name space (val, get, def)
-    MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::shared_with_accessors));
+    MAYBE_VOID(names, ebmcodegen::util::check_member_names(ctx, ebmcodegen::util::MemberFieldNames::shared_with_accessors, [](std::string_view written) { return dart_letters(ebm::StatementKind::FIELD_DECL, written); }));
+    MAYBE_VOID(type_names, ebmcodegen::util::check_type_names(ctx, dart_letters));
     MAYBE(globals, global_variables_of(ctx));
     ctx.config().global_variables = std::move(globals);
     auto& config = ctx.config();
 
     // Names without a name in the .bgn are not for the user of the file (ADR 0044)
+    // the names of the place (ADR 0083) in the letters of Dart (ADR 0044); those of a prefix with `_`
+    // are private, as the names of the ids were
+    ctx.module().enable_location_names([](std::string_view prefix, std::string_view name) {
+        const auto letters = dart_letters(ebm::StatementKind::FIELD_DECL, name);
+        return prefix.starts_with("_") ? "_" + letters : letters;
+    });
     ctx.module().register_default_prefix(ebm::StatementKind::STRUCT_DECL, "_Struct");
     ctx.module().register_default_prefix(ebm::StatementKind::ENUM_DECL, "_Enum");
     ctx.module().register_default_prefix(ebm::StatementKind::FIELD_DECL, "_tmp");

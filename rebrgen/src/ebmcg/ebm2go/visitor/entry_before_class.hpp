@@ -404,8 +404,10 @@ DEFINE_VISITOR(entry_before) {
     ctx.config().array_type_has_length = true;
     // the struct of a case of a union is not a part of the API (it was tmp<id>): its name made from
     // the format and the place starts with a lower case letter
+    // (a letter that Go does not take is u<hex>, ADR 0044; a name that starts with a letter that is not
+    // ASCII is not public already)
     ctx.module().enable_location_names([](std::string_view, std::string_view name) {
-        std::string out(name);
+        std::string out = ebmcodegen::util::escape_name_letters(name, ebmcodegen::util::is_common_name_letter);
         out[0] = std::tolower(static_cast<unsigned char>(out[0]));
         return out;
     });
@@ -420,7 +422,16 @@ DEFINE_VISITOR(entry_before) {
         }
         return ebmcodegen::util::int_range_storage_in_power_of_two(target);
     };
-    MAYBE_VOID(names, check_member_names(ctx, MemberFieldNames::shared_with_accessors));
+    // ADR 0044 (the letters of a name): a name that is not ASCII is compared in its Go form (名前 is X名前)
+    auto go_letters = [](std::string_view written) {
+        std::string name(written);
+        if (std::ranges::any_of(written, [](char c) { return static_cast<unsigned char>(c) >= 0x80; })) {
+            go_base_name(name);
+        }
+        return name;
+    };
+    MAYBE_VOID(names, check_member_names(ctx, MemberFieldNames::shared_with_accessors, go_letters));
+    MAYBE_VOID(type_names, ebmcodegen::util::check_type_names(ctx, [&](ebm::StatementKind, std::string_view written) { return go_letters(written); }));
     ctx.config().io_mode.slice_io = !ctx.flags().no_slice_io;
     ctx.config().io_mode.std_io = !ctx.flags().no_std_io;
     ctx.config().io_mode.bytes_io = ctx.flags().bytes_io;

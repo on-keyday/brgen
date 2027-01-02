@@ -1,0 +1,19 @@
+# Names that are not ASCII (ADR 0044, the letters of a name): a language that does not take a
+# letter writes it as u<hex>, and Go puts X before a public name that has no capital letter.
+enum 種類:
+    :u8
+    小 = 1
+    大 = 2
+
+format データ:
+    種類値 :種類
+    長さ :u8
+    match 種類値:
+        種類.小 => 小さい :u8
+        種類.大 => 大きい :u16
+    本体 :[長さ]u8
+
+format 🎅サンタΑa:
+    名前 :u8
+    Éclair :u8
+    σ :u8

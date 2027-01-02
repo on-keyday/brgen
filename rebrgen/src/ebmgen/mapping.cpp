@@ -341,13 +341,15 @@ namespace ebmgen {
 
 namespace ebmgen {
     namespace {
-        // [A-Za-z0-9_] only, no `__`, no `_` at either end (a C or C++ name with `__`, or with `_`
-        // and an upper case letter at the start, is reserved)
+        // [A-Za-z0-9_] and the letters that are not ASCII (the name of a format of the .bgn, written as
+        // it is: each language writes the letters that it does not take as u<hex>, ADR 0044), no `__`,
+        // no `_` at either end (a C or C++ name with `__`, or with `_` and an upper case letter at the
+        // start, is reserved)
         std::string clean_name_part(std::string_view in) {
             std::string out;
             for (char c : in) {
                 const auto u = static_cast<unsigned char>(c);
-                const bool ok = (u < 0x80) && (std::isalnum(u) || c == '_');
+                const bool ok = u >= 0x80 || std::isalnum(u) || c == '_';
                 const char put = ok ? c : '_';
                 if (put == '_' && (out.empty() || out.back() == '_')) {
                     continue;

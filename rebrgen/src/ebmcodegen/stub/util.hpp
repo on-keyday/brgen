@@ -2758,6 +2758,37 @@ namespace ebmcodegen::util {
         return ebmgen::unexpect_error("name collision: {} and {} both become {}; rename one of them", first, second, name);
     }
 
+    // Two types (formats and enums) whose names are one name in the language, after the letters that it
+    // does not take are written as u<hex> (ADR 0044): `データ` and `Xデータ` in Go, `データ` and
+    // `U30c7u30fcu30bf` in Dart. An error and not a renaming, as check_member_names.
+    ebmgen::expected<void> check_type_names(auto&& ctx, const std::function<std::string(ebm::StatementKind, std::string_view)>& normalize) {
+        std::unordered_map<std::string, std::pair<ebm::StatementRef, std::string>> seen;
+        auto describe = [&](ebm::StatementRef ref, const std::string& name) {
+            auto text = name;
+            if (auto loc = ctx.module().get_debug_loc(to_any_ref(ref))) {
+                text += std::format(" (line {}, column {})", loc->line.value(), loc->column.value());
+            }
+            return text;
+        };
+        for (auto& stmt : ctx.module().module().statements) {
+            if (stmt.body.kind != ebm::StatementKind::STRUCT_DECL && stmt.body.kind != ebm::StatementKind::ENUM_DECL) {
+                continue;
+            }
+            auto id = ctx.module().get_identifier(stmt.id);
+            if (!id) {
+                continue;
+            }
+            auto key = normalize(stmt.body.kind, id->body.data);
+            auto [it, inserted] = seen.try_emplace(key, stmt.id, id->body.data);
+            if (inserted || get_id(it->second.first) == get_id(stmt.id) || it->second.second == id->body.data) {
+                continue;  // an imported format is declared again with the same name
+            }
+            return ebmgen::unexpect_error("name collision: {} and {} both become {}; rename one of them",
+                                          describe(it->second.first, it->second.second), describe(stmt.id, id->body.data), key);
+        }
+        return {};
+    }
+
     // Whether a field and an accessor of the same name (a method, or a getter) are the same name in a language
     enum class MemberFieldNames {
         shared_with_accessors,
@@ -3718,6 +3749,69 @@ namespace ebmcodegen::util {
         }
     }
 
+    // The letters of a name that is not ASCII (ADR 0044, the letters of a name). No table of Unicode is
+    // brought in: the ranges below are small, and a letter outside of them is written as `u<hex>`.
+
+    // The code points of a UTF-8 name, each with its bytes
+    inline std::vector<std::pair<std::uint32_t, std::string_view>> utf8_code_points(std::string_view name) {
+        std::vector<std::pair<std::uint32_t, std::string_view>> result;
+        for (size_t i = 0; i < name.size();) {
+            const auto first = static_cast<unsigned char>(name[i]);
+            const size_t size = std::min(first < 0x80 ? size_t(1) : first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4, name.size() - i);
+            std::uint32_t code = size == 1 ? first : first & (0xffu >> (size + 1));
+            for (size_t k = 1; k < size; k++) {
+                code = code << 6 | (static_cast<unsigned char>(name[i + k]) & 0x3fu);
+            }
+            result.emplace_back(code, name.substr(i, size));
+            i += size;
+        }
+        return result;
+    }
+
+    // The name with every letter that keep does not take written as `u<hex>` (🎅 is u1f385)
+    inline std::string escape_name_letters(std::string_view name, const std::function<bool(std::uint32_t)>& keep) {
+        std::string result;
+        for (auto& [code, bytes] : utf8_code_points(name)) {
+            if (keep(code)) {
+                result += bytes;
+            }
+            else {
+                result += std::format("u{:x}", code);
+            }
+        }
+        return result;
+    }
+
+    // A letter of a name in most languages: ASCII letters, digits and `_`, the letters of Latin-1 and of
+    // Latin Extended-A, Greek, Cyrillic, kana and the CJK ideographs. Not an emoji or a sign.
+    inline bool is_common_name_letter(std::uint32_t code) {
+        const auto in = [&](std::uint32_t from, std::uint32_t to) { return from <= code && code <= to; };
+        if (code < 0x80) {
+            return in('a', 'z') || in('A', 'Z') || in('0', '9') || code == '_';
+        }
+        return (in(0xc0, 0xff) && code != 0xd7 && code != 0xf7) || in(0x100, 0x17f) ||
+               in(0x386, 0x386) || in(0x388, 0x3ce) || in(0x400, 0x481) || in(0x48a, 0x4ff) ||
+               in(0x3041, 0x3096) || in(0x30a1, 0x30fa) || code == 0x30fc || in(0x4e00, 0x9fff);
+    }
+
+    // Whether the letter is a capital letter (Unicode Lu) of ASCII, Latin-1, Latin Extended-A, Greek or
+    // Cyrillic. É and Σ are; サ, é and 🎅 are not.
+    inline bool is_small_range_upper(std::uint32_t code) {
+        const auto in = [&](std::uint32_t from, std::uint32_t to) { return from <= code && code <= to; };
+        const bool even = code % 2 == 0;
+        return in('A', 'Z') || (in(0xc0, 0xde) && code != 0xd7) ||
+               (in(0x100, 0x137) && even) || (in(0x139, 0x148) && !even) || (in(0x14a, 0x177) && even) ||
+               code == 0x178 || (in(0x179, 0x17e) && !even) ||
+               code == 0x386 || in(0x388, 0x38a) || code == 0x38c || in(0x38e, 0x38f) || (in(0x391, 0x3ab) && code != 0x3a2) ||
+               in(0x400, 0x42f);
+    }
+
+    // The first code point of a name (0 if it is empty)
+    inline std::uint32_t first_code_point(std::string_view name) {
+        auto points = utf8_code_points(name.substr(0, std::min<size_t>(name.size(), 4)));
+        return points.empty() ? 0 : points.front().first;
+    }
+
     // The names of a language of classes in which a format is a class with its own encode and decode
     // (hook_proposal A3)
     struct IdentifierModifierOptions {
@@ -3728,6 +3822,8 @@ namespace ebmcodegen::util {
         // the names that a type or a function outside of a format must not be (the types of the
         // language and of the runtime): "_" after it until it is not one
         std::unordered_set<std::string> top_level_reserved;
+        // the letters of the language, before everything else (escape_name_letters)
+        std::function<void(ebm::StatementKind kind, std::string& name)> letters;
     };
 
     // Sets the modifier of the names:
@@ -3742,10 +3838,13 @@ namespace ebmcodegen::util {
     void set_class_identifier_modifier(auto&& ctx, IdentifierModifierOptions options) {
         ctx.module().set_identifier_modifier([&visitor = ctx.visitor, options = std::move(options)](ebm::StatementRef ref, std::string& name) {
             InitialContext ictx{.visitor = visitor};
+            const auto kind = ictx.get_kind(ref);
+            if (options.letters && kind) {
+                options.letters(*kind, name);
+            }
             while (options.keywords.contains(name)) {
                 name += "_";
             }
-            const auto kind = ictx.get_kind(ref);
             if (options.special && kind && options.special(*kind, name)) {
                 return;
             }

@@ -17,7 +17,8 @@ ebm2dart -i frame.ebm -o frame.dart
 ebm2dart -i other.ebm --no-runtime -o other.dart
 ```
 
-format は class になり、`decode()` と `encode()` を持つ。
+format は class になり、`decode()` と `encode()` を持つ。Dart の名前は ASCII だけなので、.bgn の ASCII でない文字は
+`u<16 進>` になる (`format データ:` は `class U30c7u30fcu30bf`、field `名前` は `u540du524d`。ADR 0044)。
 
 ```dart
 final (m, next) = Message.decode(bytes);       // next: 読み終えた位置

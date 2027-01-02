@@ -4,6 +4,23 @@
 
 namespace CODEGEN_NAMESPACE {
 
+    // ADR 0044 (the letters of a name): a name of Dart is ASCII, so every other letter is u<hex>
+    // (名前 is u540du524d), and a type starts with a capital letter (データ is U30c7u30fcu30bf)
+    inline std::string dart_letters(ebm::StatementKind kind, std::string_view written) {
+        std::string name(written);
+        if (!std::ranges::any_of(written, [](char c) { return static_cast<unsigned char>(c) >= 0x80; })) {
+            return name;
+        }
+        const bool starts_other = static_cast<unsigned char>(written[0]) >= 0x80;
+        name = ebmcodegen::util::escape_name_letters(written, [](std::uint32_t code) {
+            return code < 0x80 && (std::isalnum(static_cast<int>(code)) || code == '_');
+        });
+        if (starts_other && (kind == ebm::StatementKind::STRUCT_DECL || kind == ebm::StatementKind::ENUM_DECL)) {
+            name[0] = 'U';
+        }
+        return name;
+    }
+
     // A string literal of Dart
     inline std::string dart_string_literal(std::string_view s) {
         std::string r = "\"";

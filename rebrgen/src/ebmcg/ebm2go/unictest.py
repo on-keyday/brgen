@@ -63,8 +63,13 @@ def main():
     accessor_off = os.environ.get("UNICTEST_ACCESSOR", "1") == "0"
     accessor_structs = unictest_accessor.load(pathlib.Path(TEST_TARGET_FILE).parent / "test_info.json")
 
+    # the name of a format in the Go code (type_names of the test info: データ is Xデータ, ADR 0044);
+    # the name of the .bgn chooses the test of a format in the program of all the formats
+    def code_name(name):
+        return unictest_names.generated_name(TEST_TARGET_FILE, name)
+
     def accessor_entry_of(name):
-        return unictest_accessor.find_struct(accessor_structs, name) if accessor_structs else None
+        return unictest_accessor.find_struct(accessor_structs, code_name(name)) if accessor_structs else None
 
     accessor_entry = accessor_entry_of(TEST_TARGET_FORMAT)
     accessor_skip = None
@@ -94,7 +99,7 @@ def main():
 
         def compile_all(proj_dir: pathlib.Path) -> subprocess.CompletedProcess:
             write_project(proj_dir, target_file)
-            (proj_dir / "main.go").write_text(main_all_code(entries, OPTION_SET_NAME, vslow_offset0_only, unictest_names.generated_name(TEST_TARGET_FILE, "RuntimeState")), encoding="utf-8")
+            (proj_dir / "main.go").write_text(main_all_code(entries, OPTION_SET_NAME, vslow_offset0_only, unictest_names.generated_name(TEST_TARGET_FILE, "RuntimeState"), code_name), encoding="utf-8")
             accessor = accessor_all_code(accessor_structs, entries)
             if accessor is not None:
                 (proj_dir / "accessor.go").write_text(accessor, encoding="utf-8")
@@ -113,17 +118,17 @@ def main():
 
     accessor_code = None
     if accessor_skip is None:
-        accessor_code = ACCESSOR_MAIN.replace("__FORMAT__", TEST_TARGET_FORMAT).replace("__ENTRY__", str(accessor_entry["id"]))
+        accessor_code = ACCESSOR_MAIN.replace("__FORMAT__", code_name(TEST_TARGET_FORMAT)).replace("__ENTRY__", str(accessor_entry["id"]))
         accessor_code += unictest_accessor.go_code(accessor_structs, accessor_entry)
 
     if OPTION_SET_NAME == "bit-stream":
         write_bit_stream_harness(
-            proj_dir, TEST_TARGET_FORMAT, vslow_offset0_only,
+            proj_dir, code_name(TEST_TARGET_FORMAT), vslow_offset0_only,
             # the RuntimeState struct is named after the first format of the file (ADR 0083)
             unictest_names.generated_name(TEST_TARGET_FILE, "RuntimeState"),
         )
     else:
-        write_default_harness(proj_dir, TEST_TARGET_FORMAT, OPTION_SET_NAME, IO_PATTERN, accessor_code is not None)
+        write_default_harness(proj_dir, code_name(TEST_TARGET_FORMAT), OPTION_SET_NAME, IO_PATTERN, accessor_code is not None)
 
     build_and_run(proj_dir, TEST_TARGET_FORMAT, INPUT_FILE, OUTPUT_FILE, accessor_code, accessor_skip)
 
@@ -152,14 +157,14 @@ def as_function(code: str, index: int) -> tuple[str, str]:
 # The program of all the formats of the source: its first argument names the format, and the
 # others are those of the program of that format alone. entries: (format, its accessor or None);
 # runtime_state: the name of the RuntimeState struct (after the first format of the file, ADR 0083)
-def main_all_code(entries, option_set, offset0_only, runtime_state) -> str:
+def main_all_code(entries, option_set, offset0_only, runtime_state, code_name=lambda name: name) -> str:
     prelude = None
     functions = []
     for i, (format_name, entry) in enumerate(entries):
         if option_set == "bit-stream":
-            code = bit_stream_harness_code(format_name, offset0_only, runtime_state)
+            code = bit_stream_harness_code(code_name(format_name), offset0_only, runtime_state)
         else:
-            code = default_harness_code(format_name, option_set, IO_PATTERN, f"accessorMain{i}" if entry else None)
+            code = default_harness_code(code_name(format_name), option_set, IO_PATTERN, f"accessorMain{i}" if entry else None)
         prelude, function = as_function(code, i)
         functions.append(function)
     code = prelude + "\n".join(functions)
