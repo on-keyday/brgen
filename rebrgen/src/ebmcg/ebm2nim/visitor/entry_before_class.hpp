@@ -645,6 +645,15 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("proc decode*(T: typedesc[", name, "], data: string, pos: int = 0", extra.first, "): (", name, ", int) =");
                 w.indent_writeln(name, ".decode(data.toOpenArrayByte(0, data.len - 1), pos", extra.second, ")");
                 w.writeln();
+                w.writeln("proc decodeInto*(self: var ", name, ", data: openArray[byte], pos: int = 0", extra.first, "): int =");
+                {
+                    auto scope = w.indent_scope();
+                    w.writeln("## decodes data from pos into self, and returns where the value ends. After a failure self has the fields read before it");
+                    w.writeln("var r = bgnReader(data, int64(pos))");
+                    w.writeln("self.", ctx.identifier(decode->fn), "(r", extra.second, ")");
+                    w.writeln("int(r.pos)");
+                }
+                w.writeln();
             }
             if (auto& encode = entries.encode) {
                 MAYBE(extra, public_codec_extra_params(ctx, *encode));

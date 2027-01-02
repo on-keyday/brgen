@@ -30,7 +30,7 @@ format は `object` になる (`format Message` → `Message`)。名前は次の
 - Nim の名前は頭の 1 文字の後の大文字小文字と `_` を区別しない (`payloadLength` = `payload_length`)。この比べ方で重なる名前が 1 つの format や file にあると、生成の時に 2 つの名前と行を挙げた error になる (番号を付けて逃げない、ADR 0044)。
 - enum の member は `<Enum>_<member>` の定数になる (`Kind.text` → `Kind_text`)。
 - 予約語は `` ` `` で囲む。`result`、`self`、`Option` のように生成した code が使う名前と、`bgn` で始まる名前は後ろに `X` が付く。頭や末尾の `_` と `__` は Nim で書けないので `x_a`、`a_x`、`a_b` になる。
-- `bgn` で始まる型と proc (`BgnReader`、`bgnKeep` など) は runtime の物で、変わりうる。使うのは下の表の物だけにする。
+- `bgn` で始まる型と proc (`BgnReader`、`bgnKeep` など) は runtime の物 (中の物) で、変わりうる。`--runtime-module` で 2 つ目の file が使うので export してあるが、使うのは下の表の物だけにする。`BgnReader` と `BgnWriter` を取る `decode` と `encode` は export しない (ADR 0079)。
 
 ## decode と encode
 
@@ -57,6 +57,7 @@ format Message:
 |---|---|
 | `Message()` | 既定の値の object |
 | `Message.decode(data, pos = 0)` | `(value, 次の位置)`。`data` は `openArray[byte]` か `string`、`pos` は読み始める位置 |
+| `value.decodeInto(data, pos = 0)` | 今ある `value` (`var`) へ読み、次の位置 (`int`) を返す |
 | `value.encode()` | `seq[byte]` |
 | `value.encodeTo(buf)` | `buf: var seq[byte]` の後ろに書く |
 
@@ -163,6 +164,11 @@ proc feed*(r: var Reader, data: openArray[byte]): seq[Message] =
 
 他に:
 
-- decode の途中の状態は取り出せない。失敗した時、それまでに読めた field は返らない。
+- `decode` は、失敗した時、それまでに読めた field を返さない。`decodeInto` は、失敗した時、`value` に失敗より前に読めた field が入っている (残りは前の値のまま)。
 - 入力は byte の列 1 つ。`Stream` から少しずつ読む口は無い (上の `feed` の形にする)。
 - JS backend (`nim js`) は対象外。
+
+## 利用者が直す事 (ADR 0079 より前の生成物から)
+
+- `value.decode(reader)` と `value.encode(writer)` (`var BgnReader` / `var BgnWriter` を取る物) は export されなくなった。
+  `var r = bgnReader(data, pos); value.decode(r); next = r.pos` は `next = value.decodeInto(data, pos)` に、書く方は `encode()` か `encodeTo(buf)` にする。

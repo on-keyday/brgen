@@ -386,7 +386,10 @@ namespace CODEGEN_NAMESPACE {
         else if (is_setter_func(ctx.func_decl.kind)) {
             name = nim_name("set_", name);
         }
-        auto head = std::format("proc {}({}){}", nim_export(name), params, ret.empty() ? "" : ": " + ret);
+        // a codec that takes a BgnReader or a BgnWriter is of the module (ADR 0079): a program decodes
+        // and encodes with the ones of arrays of bytes
+        const bool of_module = params.find(": var BgnReader") != std::string::npos || params.find(": var BgnWriter") != std::string::npos;
+        auto head = std::format("proc {}({}){}", of_module ? name : nim_export(name), params, ret.empty() ? "" : ": " + ret);
         ctx.config().forward_decls.writeln(head);
         CodeWriter w;
         w.writeln(head, " =");

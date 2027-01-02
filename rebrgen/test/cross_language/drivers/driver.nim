@@ -116,10 +116,8 @@ proc crossRun*[T](data: seq[byte], reuse: var T, useReuse: bool): seq[(string, s
   try:
     if useReuse:
       # one object for all the inputs of the format: decode into it
-      var r = bgnReader(data, 0)
-      reuse.decode(r)
+      n = reuse.decodeInto(data)
       v = reuse
-      n = int(r.pos)
     else:
       (v, n) = T.decode(data)
   except BgnError as e:
