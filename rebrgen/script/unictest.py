@@ -5,6 +5,8 @@ import subprocess as sp
 import sys
 import pathlib as pl
 
+import unictest_inputs
+
 try:
     with open("build_config.json", "r") as f:
         build_config = json.load(f)
@@ -63,6 +65,17 @@ parser.add_argument("--part")
 # of many sources would otherwise keep all of them to the end. --keep-passed keeps them.
 parser.add_argument("--keep-passed", action="store_true")
 args, unictest_args = parser.parse_known_args()
+
+# The inputs made by a script (unictest_inputs.py): stop here, naming the script, if one is missing
+selected = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+selected.add_argument("--target-input", action="append", default=[])
+selected.add_argument("--target-group", action="append", default=[])
+selected_args, _ = selected.parse_known_args(unictest_args)
+missing = unictest_inputs.missing_generated(args.config, pl.Path.cwd(), selected_args.target_input, selected_args.target_group)
+if missing:
+    print(unictest_inputs.message(missing), file=sys.stderr)
+    sys.exit(2)
+
 if args.part:
     args.config = write_part(args.config, args.part, pl.Path("save/unictest_part") / args.part.replace("/", "_of_"))
 

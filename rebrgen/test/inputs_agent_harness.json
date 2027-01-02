@@ -1,0 +1,3672 @@
+[
+    {
+        "name": "rpm_taskcontrolrequest_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/normal.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/zero.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/max.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/cut.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_list.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_cancel",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_cancel.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_prune",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_prune.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_open_interactive",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_open_interactive.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_attach",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_attach.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_open_file_transfer",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_open_file_transfer.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_list_files",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_list_files.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_dial_runner",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_dial_runner.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_open_port_forward",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_open_port_forward.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_notify",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_notify.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_list_conns",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_list_conns.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_board_topics",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_board_topics.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_board_read",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_board_read.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_board_purge",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_board_purge.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_board_subscribers",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_board_subscribers.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_whoami",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_whoami.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_await_idle",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_await_idle.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_register_port_forward",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_register_port_forward.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_list_port_forwards",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_list_port_forwards.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_kill_port_forward",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_kill_port_forward.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_git_query",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_git_query.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_set_caps",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_set_caps.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_set_parent",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_set_parent.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_open_exec_run",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_open_exec_run.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_exec_run_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_exec_run_list.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_exec_run_kill",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_exec_run_kill.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_board_retract",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_board_retract.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_open_forward_tap",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_open_forward_tap.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_restore_tasks",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_restore_tasks.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_trsf_state",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_trsf_state.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_agent_send",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_agent_send.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_agent_subscribe",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_agent_subscribe.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_agent_unsubscribe",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_agent_unsubscribe.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_agent_list_subscriptions",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_agent_list_subscriptions.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_agent_wait",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_agent_wait.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_agent_inbox",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_agent_inbox.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_agent_inbox_advance",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_agent_inbox_advance.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_agent_list_retained",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_agent_list_retained.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_agent_read_seq",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_agent_read_seq.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_agent_retract",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_agent_retract.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_await_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_await_list.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_await_kill",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_await_kill.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_board_send",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_board_send.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_board_wake",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_board_wake.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_open_exec_tap",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_open_exec_tap.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_agent_list_contacts",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_agent_list_contacts.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_board_contacts_clear",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_board_contacts_clear.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_progress_set",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_progress_set.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_await_progress",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_await_progress.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_progress_clear",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_progress_clear.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_runner_enroll",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_runner_enroll.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_runner_unenroll",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_runner_unenroll.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_runner_keys",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_runner_keys.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_lifecycle_set",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_lifecycle_set.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_board_retain",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_board_retain.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_board_membership",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_board_membership.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_agent_read_page",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_agent_read_page.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_board_flush",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_board_flush.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_board_archive",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_board_archive.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_board_archives",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_board_archives.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_board_archive_read",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_board_archive_read.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_board_archive_purge",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_board_archive_purge.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_agent_archives",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_agent_archives.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_agent_archive_read",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_agent_archive_read.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_runner_dial_add",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_runner_dial_add.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_runner_dial_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_runner_dial_list.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_runner_dial_remove",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_runner_dial_remove.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_runner_kick",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_runner_kick.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_session_mode",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_session_mode.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_record_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_record_list.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_record_get",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_record_get.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_record_delete",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_record_delete.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_record_keep",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_record_keep.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_record_switch",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_record_switch.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_transcript_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_transcript_list.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_transcript_get",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_transcript_get.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_transcript_messages",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_transcript_messages.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_transcript_timing",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_transcript_timing.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_transcript_usage",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_transcript_usage.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_runner_update",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_runner_update.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_runner_maint",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_runner_maint.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_server_maint",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_server_maint.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_runner_roots_edit",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_runner_roots_edit.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_runner_drain",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_runner_drain.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_issue_archive",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_issue_archive.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_issue_unarchive",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_issue_unarchive.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_schedule_create",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_schedule_create.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_schedule_edit",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_schedule_edit.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_schedule_delete",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_schedule_delete.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_schedule_run",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_schedule_run.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_schedule_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_schedule_list.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_schedule_show",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_schedule_show.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_credential_issue",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_credential_issue.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_credential_rekey",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_credential_rekey.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_task_rename",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_task_rename.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_action_put",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_action_put.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_action_remove",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_action_remove.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_action_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_action_list.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_host_log",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_host_log.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_issue_new",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_issue_new.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_issue_edit",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_issue_edit.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_issue_propose",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_issue_propose.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_issue_decide",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_issue_decide.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_issue_close",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_issue_close.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_issue_reopen",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_issue_reopen.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_issue_rm",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_issue_rm.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_issue_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_issue_list.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_issue_show",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_issue_show.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_caps_request",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_caps_request.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_caps_request_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_caps_request_list.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_caps_request_decide",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_caps_request_decide.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_issue_stats",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_issue_stats.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_workspace_push",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_workspace_push.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_workspace_pull",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_workspace_pull.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_workspace_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_workspace_list.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_workspace_rm",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_workspace_rm.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolrequest_arm_workspace_rename",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlRequest/arm_workspace_rename.dat",
+        "format_name": "TaskControlRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/normal.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/zero.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/max.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/cut.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_list.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_cancel",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_cancel.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_prune",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_prune.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_open_interactive",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_open_interactive.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_attach",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_attach.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_open_file_transfer",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_open_file_transfer.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_list_files",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_list_files.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_dial_runner",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_dial_runner.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_open_port_forward",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_open_port_forward.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_notify",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_notify.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_permission_denied",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_permission_denied.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_list_conns",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_list_conns.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_board_topics",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_board_topics.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_board_read",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_board_read.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_board_purge",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_board_purge.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_board_subscribers",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_board_subscribers.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_whoami",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_whoami.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_await_idle",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_await_idle.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_register_port_forward",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_register_port_forward.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_list_port_forwards",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_list_port_forwards.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_kill_port_forward",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_kill_port_forward.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_git_query",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_git_query.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_set_caps",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_set_caps.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_set_parent",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_set_parent.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_open_exec_run",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_open_exec_run.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_exec_run_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_exec_run_list.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_exec_run_kill",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_exec_run_kill.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_board_retract",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_board_retract.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_open_forward_tap",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_open_forward_tap.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_restore_tasks",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_restore_tasks.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_trsf_state",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_trsf_state.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_agent_send",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_agent_send.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_agent_subscribe",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_agent_subscribe.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_agent_unsubscribe",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_agent_unsubscribe.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_agent_list_subscriptions",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_agent_list_subscriptions.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_agent_wait",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_agent_wait.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_agent_inbox",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_agent_inbox.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_agent_inbox_advance",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_agent_inbox_advance.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_agent_list_retained",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_agent_list_retained.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_agent_read_seq",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_agent_read_seq.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_agent_retract",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_agent_retract.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_await_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_await_list.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_await_kill",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_await_kill.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_board_send",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_board_send.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_board_wake",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_board_wake.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_open_exec_tap",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_open_exec_tap.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_agent_list_contacts",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_agent_list_contacts.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_board_contacts_clear",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_board_contacts_clear.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_progress_set",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_progress_set.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_await_progress",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_await_progress.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_progress_clear",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_progress_clear.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_runner_enroll",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_runner_enroll.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_runner_unenroll",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_runner_unenroll.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_runner_keys",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_runner_keys.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_lifecycle_set",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_lifecycle_set.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_board_retain",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_board_retain.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_board_membership",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_board_membership.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_agent_read_page",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_agent_read_page.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_board_flush",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_board_flush.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_board_archive",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_board_archive.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_board_archives",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_board_archives.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_board_archive_read",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_board_archive_read.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_board_archive_purge",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_board_archive_purge.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_agent_archives",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_agent_archives.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_agent_archive_read",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_agent_archive_read.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_runner_dial_add",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_runner_dial_add.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_runner_dial_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_runner_dial_list.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_runner_dial_remove",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_runner_dial_remove.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_runner_kick",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_runner_kick.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_session_mode",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_session_mode.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_record_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_record_list.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_record_get",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_record_get.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_record_delete",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_record_delete.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_record_keep",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_record_keep.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_record_switch",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_record_switch.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_transcript_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_transcript_list.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_transcript_get",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_transcript_get.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_transcript_messages",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_transcript_messages.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_transcript_timing",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_transcript_timing.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_transcript_usage",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_transcript_usage.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_runner_update",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_runner_update.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_runner_maint",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_runner_maint.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_server_maint",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_server_maint.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_runner_roots_edit",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_runner_roots_edit.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_runner_drain",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_runner_drain.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_issue_archive",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_issue_archive.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_issue_unarchive",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_issue_unarchive.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_schedule_create",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_schedule_create.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_schedule_edit",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_schedule_edit.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_schedule_delete",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_schedule_delete.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_schedule_run",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_schedule_run.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_schedule_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_schedule_list.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_schedule_show",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_schedule_show.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_credential_issue",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_credential_issue.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_credential_rekey",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_credential_rekey.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_task_rename",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_task_rename.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_action_put",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_action_put.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_action_remove",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_action_remove.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_action_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_action_list.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_host_log",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_host_log.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_issue_new",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_issue_new.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_issue_edit",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_issue_edit.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_issue_propose",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_issue_propose.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_issue_decide",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_issue_decide.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_issue_close",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_issue_close.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_issue_reopen",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_issue_reopen.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_issue_rm",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_issue_rm.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_issue_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_issue_list.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_issue_show",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_issue_show.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_caps_request",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_caps_request.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_caps_request_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_caps_request_list.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_caps_request_decide",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_caps_request_decide.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_issue_stats",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_issue_stats.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_workspace_push",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_workspace_push.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_workspace_pull",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_workspace_pull.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_workspace_list",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_workspace_list.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_workspace_rm",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_workspace_rm.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskcontrolresponse_arm_workspace_rename",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskControlResponse/arm_workspace_rename.dat",
+        "format_name": "TaskControlResponse",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/normal.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/zero.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/max.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/cut.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_hello",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_hello.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_task_accepted",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_task_accepted.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_task_started",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_task_started.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_task_finished",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_task_finished.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_void",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_void.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_establish_relay_response",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_establish_relay_response.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_request_chained_relay",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_request_chained_relay.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_remote_forward_conn",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_remote_forward_conn.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_forward_setup_result",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_forward_setup_result.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_exec_run_finished",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_exec_run_finished.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_authorize_data_plane_response",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_authorize_data_plane_response.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_revoke_data_plane_response",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_revoke_data_plane_response.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_data_plane_finished",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_data_plane_finished.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_trsf_state_response",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_trsf_state_response.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_hold_tasks_ack",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_hold_tasks_ack.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_forward_ended",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_forward_ended.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_runner_config",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_runner_config.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_hold_tasks_ack_streamed",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_hold_tasks_ack_streamed.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_host_stats",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_host_stats.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_update_targets",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_update_targets.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_update_ended",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_update_ended.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_maintenance_targets",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_maintenance_targets.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_maintenance_ended",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_maintenance_ended.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_task_exec_place",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_task_exec_place.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_task_usage",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_task_usage.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_roots_edited",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_roots_edited.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_arm_runner_agents",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/arm_runner_agents.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/normal.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/zero.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/max.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/cut.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_assign_task",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_assign_task.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_cancel_task",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_cancel_task.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_open_exec",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_open_exec.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_runner_hello_response",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_runner_hello_response.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_task_wake",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_task_wake.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_open_file_transfer",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_open_file_transfer.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_list_files",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_list_files.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_establish_relay",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_establish_relay.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_chained_relay_response",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_chained_relay_response.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_open_port_forward",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_open_port_forward.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_close_port_forward",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_close_port_forward.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_git_query",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_git_query.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_open_exec_run",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_open_exec_run.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_close_exec_run",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_close_exec_run.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_authorize_data_plane",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_authorize_data_plane.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_revoke_data_plane",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_revoke_data_plane.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_trsf_state",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_trsf_state.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_hold_tasks",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_hold_tasks.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_rebind_session",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_rebind_session.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_leave",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_leave.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_transcript",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_transcript.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_host_log",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_host_log.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_run_update",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_run_update.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_run_maintenance",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_run_maintenance.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_sample_usage",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_sample_usage.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_prepare_forward",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_prepare_forward.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerrequest_arm_edit_roots",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerRequest/arm_edit_roots.dat",
+        "format_name": "RunnerRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_listresultbody_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ListResultBody/normal.dat",
+        "format_name": "ListResultBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_listresultbody_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ListResultBody/zero.dat",
+        "format_name": "ListResultBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_listresultbody_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ListResultBody/max.dat",
+        "format_name": "ListResultBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_listresultbody_max_valid",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ListResultBody/max_valid.dat",
+        "format_name": "ListResultBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_listresultbody_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ListResultBody/cut.dat",
+        "format_name": "ListResultBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerauth_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerAuth/normal.dat",
+        "format_name": "RunnerAuth",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerauth_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerAuth/zero.dat",
+        "format_name": "RunnerAuth",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerauth_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerAuth/max.dat",
+        "format_name": "RunnerAuth",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerauth_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerAuth/cut.dat",
+        "format_name": "RunnerAuth",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskinfo_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskInfo/normal.dat",
+        "format_name": "TaskInfo",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskinfo_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskInfo/zero.dat",
+        "format_name": "TaskInfo",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskinfo_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskInfo/max.dat",
+        "format_name": "TaskInfo",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskinfo_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskInfo/cut.dat",
+        "format_name": "TaskInfo",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerinfo_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerInfo/normal.dat",
+        "format_name": "RunnerInfo",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerinfo_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerInfo/zero.dat",
+        "format_name": "RunnerInfo",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerinfo_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerInfo/max.dat",
+        "format_name": "RunnerInfo",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerinfo_max_valid",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerInfo/max_valid.dat",
+        "format_name": "RunnerInfo",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerinfo_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerInfo/cut.dat",
+        "format_name": "RunnerInfo",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerhello_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerHello/normal.dat",
+        "format_name": "RunnerHello",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerhello_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerHello/zero.dat",
+        "format_name": "RunnerHello",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerhello_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerHello/max.dat",
+        "format_name": "RunnerHello",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnerhello_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerHello/cut.dat",
+        "format_name": "RunnerHello",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermaintbody_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMaintBody/normal.dat",
+        "format_name": "RunnerMaintBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermaintbody_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMaintBody/zero.dat",
+        "format_name": "RunnerMaintBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermaintbody_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMaintBody/max.dat",
+        "format_name": "RunnerMaintBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermaintbody_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMaintBody/cut.dat",
+        "format_name": "RunnerMaintBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_issuedetail_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IssueDetail/normal.dat",
+        "format_name": "IssueDetail",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_issuedetail_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IssueDetail/zero.dat",
+        "format_name": "IssueDetail",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_issuedetail_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IssueDetail/max.dat",
+        "format_name": "IssueDetail",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_issuedetail_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IssueDetail/cut.dat",
+        "format_name": "IssueDetail",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_schedulespec_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ScheduleSpec/normal.dat",
+        "format_name": "ScheduleSpec",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_schedulespec_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ScheduleSpec/zero.dat",
+        "format_name": "ScheduleSpec",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_schedulespec_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ScheduleSpec/max.dat",
+        "format_name": "ScheduleSpec",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_schedulespec_max_valid",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ScheduleSpec/max_valid.dat",
+        "format_name": "ScheduleSpec",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_schedulespec_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ScheduleSpec/cut.dat",
+        "format_name": "ScheduleSpec",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_issuedeciderequest_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IssueDecideRequest/normal.dat",
+        "format_name": "IssueDecideRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_issuedeciderequest_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IssueDecideRequest/zero.dat",
+        "format_name": "IssueDecideRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_issuedeciderequest_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IssueDecideRequest/max.dat",
+        "format_name": "IssueDecideRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_issuedeciderequest_max_valid",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IssueDecideRequest/max_valid.dat",
+        "format_name": "IssueDecideRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_issuedeciderequest_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IssueDecideRequest/cut.dat",
+        "format_name": "IssueDecideRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_openinteractiverequest_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/OpenInteractiveRequest/normal.dat",
+        "format_name": "OpenInteractiveRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_openinteractiverequest_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/OpenInteractiveRequest/zero.dat",
+        "format_name": "OpenInteractiveRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_openinteractiverequest_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/OpenInteractiveRequest/max.dat",
+        "format_name": "OpenInteractiveRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_openinteractiverequest_max_valid",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/OpenInteractiveRequest/max_valid.dat",
+        "format_name": "OpenInteractiveRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_openinteractiverequest_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/OpenInteractiveRequest/cut.dat",
+        "format_name": "OpenInteractiveRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_hoststats_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/HostStats/normal.dat",
+        "format_name": "HostStats",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_hoststats_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/HostStats/zero.dat",
+        "format_name": "HostStats",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_hoststats_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/HostStats/max.dat",
+        "format_name": "HostStats",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_hoststats_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/HostStats/cut.dat",
+        "format_name": "HostStats",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_iplinkconfig_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IpLinkConfig/normal.dat",
+        "format_name": "IpLinkConfig",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_iplinkconfig_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IpLinkConfig/zero.dat",
+        "format_name": "IpLinkConfig",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_iplinkconfig_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IpLinkConfig/max.dat",
+        "format_name": "IpLinkConfig",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_iplinkconfig_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IpLinkConfig/cut.dat",
+        "format_name": "IpLinkConfig",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_rootsedited_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RootsEdited/normal.dat",
+        "format_name": "RootsEdited",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_rootsedited_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RootsEdited/zero.dat",
+        "format_name": "RootsEdited",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_rootsedited_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RootsEdited/max.dat",
+        "format_name": "RootsEdited",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_rootsedited_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RootsEdited/cut.dat",
+        "format_name": "RootsEdited",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_grantcondition_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GrantCondition/normal.dat",
+        "format_name": "GrantCondition",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_grantcondition_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GrantCondition/zero.dat",
+        "format_name": "GrantCondition",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_grantcondition_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GrantCondition/max.dat",
+        "format_name": "GrantCondition",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_grantcondition_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GrantCondition/cut.dat",
+        "format_name": "GrantCondition",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_grantcondition_arm_action_set",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GrantCondition/arm_action_set.dat",
+        "format_name": "GrantCondition",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_grantcondition_arm_port_range",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GrantCondition/arm_port_range.dat",
+        "format_name": "GrantCondition",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_grantcondition_arm_host_set",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GrantCondition/arm_host_set.dat",
+        "format_name": "GrantCondition",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_grantcondition_arm_host_port_set",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GrantCondition/arm_host_port_set.dat",
+        "format_name": "GrantCondition",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_grantcondition_arm_runner_op_set",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GrantCondition/arm_runner_op_set.dat",
+        "format_name": "GrantCondition",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_grantcondition_arm_runner_set",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GrantCondition/arm_runner_set.dat",
+        "format_name": "GrantCondition",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_grantcondition_arm_agent_set",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GrantCondition/arm_agent_set.dat",
+        "format_name": "GrantCondition",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_grantcondition_arm_store_set",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GrantCondition/arm_store_set.dat",
+        "format_name": "GrantCondition",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_forwardtaprecord_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ForwardTapRecord/normal.dat",
+        "format_name": "ForwardTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_forwardtaprecord_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ForwardTapRecord/zero.dat",
+        "format_name": "ForwardTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_forwardtaprecord_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ForwardTapRecord/max.dat",
+        "format_name": "ForwardTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_forwardtaprecord_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ForwardTapRecord/cut.dat",
+        "format_name": "ForwardTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_forwardtaprecord_arm_conn_open",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ForwardTapRecord/arm_conn_open.dat",
+        "format_name": "ForwardTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_forwardtaprecord_arm_data",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ForwardTapRecord/arm_data.dat",
+        "format_name": "ForwardTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_forwardtaprecord_arm_gap",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ForwardTapRecord/arm_gap.dat",
+        "format_name": "ForwardTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_forwardtaprecord_arm_conn_close",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ForwardTapRecord/arm_conn_close.dat",
+        "format_name": "ForwardTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_forwardtaprecord_arm_forward_closed",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ForwardTapRecord/arm_forward_closed.dat",
+        "format_name": "ForwardTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_forwardtaprecord_arm_datagram",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ForwardTapRecord/arm_datagram.dat",
+        "format_name": "ForwardTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_forwardtaprecord_arm_datagram_gap",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ForwardTapRecord/arm_datagram_gap.dat",
+        "format_name": "ForwardTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_exectaprecord_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecTapRecord/normal.dat",
+        "format_name": "ExecTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_exectaprecord_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecTapRecord/zero.dat",
+        "format_name": "ExecTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_exectaprecord_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecTapRecord/max.dat",
+        "format_name": "ExecTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_exectaprecord_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecTapRecord/cut.dat",
+        "format_name": "ExecTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_exectaprecord_arm_data",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecTapRecord/arm_data.dat",
+        "format_name": "ExecTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_exectaprecord_arm_gap",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecTapRecord/arm_gap.dat",
+        "format_name": "ExecTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_exectaprecord_arm_eof",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecTapRecord/arm_eof.dat",
+        "format_name": "ExecTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_exectaprecord_arm_exec_ended",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecTapRecord/arm_exec_ended.dat",
+        "format_name": "ExecTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_connid_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ConnID/normal.dat",
+        "format_name": "ConnID",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_connid_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ConnID/zero.dat",
+        "format_name": "ConnID",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_connid_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ConnID/max.dat",
+        "format_name": "ConnID",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_connid_max_valid",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ConnID/max_valid.dat",
+        "format_name": "ConnID",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_connid_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ConnID/cut.dat",
+        "format_name": "ConnID",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_ipaddr_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IPAddr/normal.dat",
+        "format_name": "IPAddr",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_ipaddr_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IPAddr/zero.dat",
+        "format_name": "IPAddr",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_ipaddr_zero_valid",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IPAddr/zero_valid.dat",
+        "format_name": "IPAddr",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_ipaddr_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IPAddr/max.dat",
+        "format_name": "IPAddr",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_ipaddr_max_valid",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IPAddr/max_valid.dat",
+        "format_name": "IPAddr",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_ipaddr_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/IPAddr/cut.dat",
+        "format_name": "IPAddr",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_agentsendrequest_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/AgentSendRequest/normal.dat",
+        "format_name": "AgentSendRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_agentsendrequest_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/AgentSendRequest/zero.dat",
+        "format_name": "AgentSendRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_agentsendrequest_zero_valid",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/AgentSendRequest/zero_valid.dat",
+        "format_name": "AgentSendRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_agentsendrequest_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/AgentSendRequest/max.dat",
+        "format_name": "AgentSendRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_agentsendrequest_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/AgentSendRequest/cut.dat",
+        "format_name": "AgentSendRequest",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskfinished_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskFinished/normal.dat",
+        "format_name": "TaskFinished",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskfinished_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskFinished/zero.dat",
+        "format_name": "TaskFinished",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskfinished_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskFinished/max.dat",
+        "format_name": "TaskFinished",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskfinished_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskFinished/cut.dat",
+        "format_name": "TaskFinished",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_execevent_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecEvent/normal.dat",
+        "format_name": "ExecEvent",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_execevent_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecEvent/zero.dat",
+        "format_name": "ExecEvent",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_execevent_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecEvent/max.dat",
+        "format_name": "ExecEvent",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_execevent_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecEvent/cut.dat",
+        "format_name": "ExecEvent",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_heldtask_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/HeldTask/normal.dat",
+        "format_name": "HeldTask",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_heldtask_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/HeldTask/zero.dat",
+        "format_name": "HeldTask",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_heldtask_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/HeldTask/max.dat",
+        "format_name": "HeldTask",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_heldtask_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/HeldTask/cut.dat",
+        "format_name": "HeldTask",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_filetransferack_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/FileTransferAck/normal.dat",
+        "format_name": "FileTransferAck",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_filetransferack_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/FileTransferAck/zero.dat",
+        "format_name": "FileTransferAck",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_filetransferack_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/FileTransferAck/max.dat",
+        "format_name": "FileTransferAck",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_filetransferack_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/FileTransferAck/cut.dat",
+        "format_name": "FileTransferAck",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_trsfcounter_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TrsfCounter/normal.dat",
+        "format_name": "TrsfCounter",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_trsfcounter_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TrsfCounter/zero.dat",
+        "format_name": "TrsfCounter",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_trsfcounter_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TrsfCounter/max.dat",
+        "format_name": "TrsfCounter",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_trsfcounter_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TrsfCounter/cut.dat",
+        "format_name": "TrsfCounter",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_gittextbody_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GitTextBody/normal.dat",
+        "format_name": "GitTextBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_gittextbody_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GitTextBody/zero.dat",
+        "format_name": "GitTextBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_gittextbody_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GitTextBody/max.dat",
+        "format_name": "GitTextBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_gittextbody_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GitTextBody/cut.dat",
+        "format_name": "GitTextBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_transcriptmessagesbody_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TranscriptMessagesBody/normal.dat",
+        "format_name": "TranscriptMessagesBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_transcriptmessagesbody_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TranscriptMessagesBody/zero.dat",
+        "format_name": "TranscriptMessagesBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_transcriptmessagesbody_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TranscriptMessagesBody/max.dat",
+        "format_name": "TranscriptMessagesBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_transcriptmessagesbody_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TranscriptMessagesBody/cut.dat",
+        "format_name": "TranscriptMessagesBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_filelisting_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/FileListing/normal.dat",
+        "format_name": "FileListing",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_filelisting_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/FileListing/zero.dat",
+        "format_name": "FileListing",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_filelisting_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/FileListing/max.dat",
+        "format_name": "FileListing",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_filelisting_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/FileListing/cut.dat",
+        "format_name": "FileListing",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_exectapdata_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecTapData/normal.dat",
+        "format_name": "ExecTapData",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_exectapdata_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecTapData/zero.dat",
+        "format_name": "ExecTapData",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_exectapdata_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecTapData/max.dat",
+        "format_name": "ExecTapData",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_exectapdata_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecTapData/cut.dat",
+        "format_name": "ExecTapData",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_gitlogbody_normal",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GitLogBody/normal.dat",
+        "format_name": "GitLogBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_gitlogbody_zero",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GitLogBody/zero.dat",
+        "format_name": "GitLogBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_gitlogbody_max",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GitLogBody/max.dat",
+        "format_name": "GitLogBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_gitlogbody_cut",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/GitLogBody/cut.dat",
+        "format_name": "GitLogBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_runnermessage_unknown_kind",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/RunnerMessage/unknown_kind.dat",
+        "format_name": "RunnerMessage",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "rpm_exectaprecord_exit_code_min",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/ExecTapRecord/exit_code_min.dat",
+        "format_name": "ExecTapRecord",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_taskinfo_caps_or",
+        "binary": "$WORK_DIR/test/binary_data/agent_harness/runner_protocol_message/TaskInfo/caps_or.dat",
+        "format_name": "TaskInfo",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "rpm_large_git_text_4m",
+        "binary": "$WORK_DIR/save/large_inputs/agent_harness/large_git_text_4m.bin",
+        "format_name": "GitTextBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": false,
+        "generated_by": "test/large_inputs/agent_harness.py"
+    },
+    {
+        "name": "rpm_large_git_text_4m_cut",
+        "binary": "$WORK_DIR/save/large_inputs/agent_harness/large_git_text_4m_cut.bin",
+        "format_name": "GitTextBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": true,
+        "hex": false,
+        "generated_by": "test/large_inputs/agent_harness.py"
+    },
+    {
+        "name": "rpm_large_transcript_4000",
+        "binary": "$WORK_DIR/save/large_inputs/agent_harness/large_transcript_4000.bin",
+        "format_name": "TranscriptMessagesBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": false,
+        "generated_by": "test/large_inputs/agent_harness.py"
+    },
+    {
+        "name": "rpm_large_file_listing_30000",
+        "binary": "$WORK_DIR/save/large_inputs/agent_harness/large_file_listing_30000.bin",
+        "format_name": "FileListing",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": false,
+        "generated_by": "test/large_inputs/agent_harness.py"
+    },
+    {
+        "name": "rpm_large_exec_tap_data_2m",
+        "binary": "$WORK_DIR/save/large_inputs/agent_harness/large_exec_tap_data_2m.bin",
+        "format_name": "ExecTapData",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": false,
+        "generated_by": "test/large_inputs/agent_harness.py"
+    },
+    {
+        "name": "rpm_large_git_log_10000",
+        "binary": "$WORK_DIR/save/large_inputs/agent_harness/large_git_log_10000.bin",
+        "format_name": "GitLogBody",
+        "source": "$WORK_DIR/../example/agent_harness/runner_protocol_message.bgn",
+        "failure_case": false,
+        "hex": false,
+        "generated_by": "test/large_inputs/agent_harness.py"
+    }
+]
