@@ -57,6 +57,7 @@ format A:
 | rust | `-> Result<u8, Error>` | `tmp = half(self.a)?;` |
 | c | `int half(uint8_t n, uint8_t* ebm_result)` | `if (half(self->a, &tmp) != 0) { return -1; }` |
 | python、rmw | 変わらない | 変わらない (例外、ERROR 命令が伝わる) |
+| lua、ruby、php、ts、dart、java、csharp、kotlin、scala、swift | 変わらない (swift の fn は元から `throws`) | `tmp = half(a)` (例外が伝わる) |
 
 他の言語は、この形を持つまで、印の付いた fn のある .bgn を生成時の error にする。
 

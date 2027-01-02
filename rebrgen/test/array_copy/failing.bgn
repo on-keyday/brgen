@@ -20,7 +20,7 @@ format Failing:
     c :u8
     c == keep()
 
-# a = a (here, because swift refuses to assign a property or a variable to itself)
+# a = a
 format SelfAssign:
     n :u8
     d :[n]u8

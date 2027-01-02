@@ -363,7 +363,6 @@
             "ebm2cpp",
             "ebm2hike",
             "ebm2llvm",
-            "ebm2swift",
             "ebm2zig"
         ],
         "message": "can fail (assert at failing_function_language.bgn:3); a function that can fail is not supported for this language yet"

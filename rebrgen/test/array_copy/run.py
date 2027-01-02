@@ -41,9 +41,9 @@ INPUTS = {
     "ShortCircuit": [0, 1, 1, 1, 1], "FormatLocal": [2, 1, 2, 5],
     "AppendOwn": [1] * 22 + [40], "SwapFixed": [1, 2, 3, 4, 1], "SwapFormat": [1, 2, 3, 4, 5, 6, 3], "ArgumentSource": [2, 1, 2, 3, 4, 1],
 }
-# failing.bgn: only these languages have functions that can fail (ADR 0057); it also has `a = a`, which swift refuses, and a format with the map of an input, assigned whole
+# failing.bgn: only these languages have functions that can fail (ADR 0057); it also has `a = a`, and a format with the map of an input, assigned whole
 FAILING = {"Failing": [2, 1, 2, 1, 2, 1, 1, 1], "SelfAssign": [2, 1, 2, 1], "Mapped": [2, 1, 2, 2, 1, 2, 2]}
-FAILING_LANGUAGES = ("go", "python", "c", "lua", "ruby", "php", "ts", "dart", "java", "csharp", "kotlin", "scala")
+FAILING_LANGUAGES = ("go", "python", "c", "lua", "ruby", "php", "ts", "dart", "java", "csharp", "kotlin", "scala", "swift")
 
 
 def futils_include():

@@ -402,6 +402,25 @@ DEFINE_VISITOR(entry_before) {
         return CODE("bgnCopy(", value, ")");
     };
     config.parameter_copy_prefix = "var ";
+    config.fallible_call_visitor = [](Context_Statement_FALLIBLE_CALL& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        auto add = ctx.add_writer();
+        MAYBE(call, ctx.visit(ctx.fallible_call.call));
+        MAYBE(got, ctx.get_writer());
+        w.write(std::move(got.get()));
+        if (is_nil(ctx.fallible_call.target)) {
+            MAYBE(call_expr, ctx.get(ctx.fallible_call.call));
+            const bool has_value = !is_nil(call_expr.body.type) && !ctx.is(ebm::TypeKind::VOID, call_expr.body.type);
+            w.writeln(has_value ? "_ = " : "", call.to_writer());
+            return w;
+        }
+        MAYBE(call_type, effective_type(ctx, ctx.fallible_call.call));
+        MAYBE(assign, swift_store(ctx, ctx.fallible_call.target, call_type, call.to_string()));
+        w.write(assign);
+        return w;
+    };
+
     config.assignment_custom = [](Context_Statement_ASSIGNMENT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
@@ -411,6 +430,16 @@ DEFINE_VISITOR(entry_before) {
         w.write(std::move(got.get()));
         MAYBE(value_type, effective_type(ctx, ctx.value));
         MAYBE(assign, swift_store(ctx, ctx.target, value_type, tidy_condition_brace(value.to_string())));
+        // swift refuses `a = a`, which changes nothing
+        auto text = assign.to_string();
+        std::string_view line = text;
+        while (!line.empty() && line.back() == '\n') {
+            line.remove_suffix(1);
+        }
+        if (auto eq = line.find(" = "); eq != line.npos && line.substr(0, eq) == line.substr(eq + 3) &&
+                                        line.find_first_of("([") == line.npos) {
+            return w;
+        }
         w.write(assign);
         return w;
     };
@@ -570,6 +599,7 @@ DEFINE_VISITOR(entry_before) {
         const bool getter = ctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER || ctx.func_decl.kind == ebm::FunctionKind::COMPOSITE_GETTER;
         const bool as_property = method && getter && ctx.func_decl.params.container.empty() && !ret.empty();
         CodeWriter w;
+        write_fail_reason(ctx, w);
         if (as_property) {
             name = accessor_name(ctx, from_weak(ctx.func_decl.parent_format), name);
             w.writeln("public var ", name, ": ", ret, " {");
@@ -707,6 +737,7 @@ DEFINE_VISITOR(entry_before) {
     // Errors are thrown: `if IS_ERROR(x)` is never needed
     config.skip_is_error_if_statement = true;
 
+    config.failure_is_exception = true;
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         // ADR 0074: <path>: <what>, which BgnError puts together
