@@ -97,3 +97,10 @@ bool in_getter = false;
 // Set while writing the body of a coroutine (`?` func), which can return a
 // status from anywhere. See index_access_custom.
 bool in_coroutine = false;
+// Set while writing a function that can fail (ADR 0057): the field of its result (`this.<name>`), or
+// an empty text if it has none. Such a function returns a status.
+std::optional<std::string> failing_result;
+// The call of the FALLIBLE_CALL that is being written (an expression id).
+std::uint64_t fallible_call_expression = 0;
+// The methods that C calls to read such a result, written at the end of the program.
+std::vector<std::string> result_readers;

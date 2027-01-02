@@ -36,6 +36,20 @@
 //   - Wuffs has no growable vectors / heap; dynamic vectors map to `slice`.
 
 namespace ebm2wuffs {
+    // The field that holds the result of a function that can fail (ADR 0057): Wuffs returns one value, the status
+    inline std::string result_field_name(const std::string& function) {
+        return "ebm2wuffs_result_" + function;
+    }
+
+    // The function that a call calls
+    ebmgen::expected<ebm::StatementRef> callee_function(auto&& ctx, ebm::ExpressionRef call) {
+        if (auto id = ctx.template get_field<"call_desc.callee.member.body.id">(call)) {
+            return from_weak(*id);
+        }
+        MAYBE(id, ctx.template get_field<"call_desc.callee.body.id">(call));
+        return from_weak(id);
+    }
+
     // Round a bit width up to the nearest Wuffs-native integer width (8/16/32/64).
     inline std::optional<size_t> wuffs_int_width(size_t bit) {
         if (bit == 0) {
@@ -700,6 +714,42 @@ DEFINE_VISITOR(entry_before) {
                 .build();
         MAYBE_VOID(_, c.template visit<void>(finder, body));
         return found;
+    };
+
+    // The functions that a function body calls and that can fail (ADR 0057), with the functions
+    // outside a format that those call: the copies of these are in the same struct.
+    auto failing_calls = [](auto& c, ebm::StatementRef body) -> expected<std::vector<ebm::StatementRef>> {
+        using namespace CODEGEN_NAMESPACE;
+        std::vector<ebm::StatementRef> called;
+        std::set<std::uint64_t> seen;
+        auto finder =
+            make_visitor<void>(c.visitor)
+                .name("WuffsFailingCalls")
+                .not_before_or_after()
+                .not_context("Type")
+                .on([&](auto&& self, Context_Statement_FALLIBLE_CALL& fctx) -> expected<void> {
+                    MAYBE(callee, ebm2wuffs::callee_function(fctx, fctx.fallible_call.call));
+                    if (seen.insert(get_id(callee)).second) {
+                        called.push_back(callee);
+                    }
+                    return {};
+                })
+                .on([&](auto&& self, Context_Statement_FUNCTION_DECL&) -> expected<void> {
+                    return {};
+                })
+                .on([&](auto&& self, Context_Statement_STRUCT_DECL&) -> expected<void> {
+                    return {};
+                })
+                .on_default_traverse_children()
+                .build();
+        MAYBE_VOID(_, c.template visit<void>(finder, body));
+        for (size_t i = 0; i < called.size(); i++) {
+            MAYBE(fn, c.template get_field<"func_decl">(called[i]));
+            if (is_nil(fn.parent_format)) {
+                MAYBE_VOID(inner, c.template visit<void>(finder, fn.body));
+            }
+        }
+        return called;
     };
 
     // Why a function cannot be written in Wuffs and is left out as a comment
@@ -2184,6 +2234,9 @@ DEFINE_VISITOR(entry_before) {
         else if (is_setter_func(fctx.func_decl.kind)) {
             suffix = "!";  // mutates `this`
         }
+        else if (fctx.func_decl.attribute.can_fail()) {
+            suffix = "!";  // stores its result in the struct, and returns a status (ADR 0057)
+        }
         else {
             MAYBE(mutates, assigns_field(fctx, fctx.func_decl.body));
             if (mutates) {
@@ -2250,7 +2303,8 @@ DEFINE_VISITOR(entry_before) {
         fctx.config().in_coroutine = suffix == "?";
         fctx.config().pure_function.reset();
         fctx.config().in_getter = fctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER;
-        if (suffix.empty() && (fctx.func_decl.kind == ebm::FunctionKind::NORMAL || fctx.func_decl.kind == ebm::FunctionKind::METHOD)) {
+        const bool fails = fctx.func_decl.attribute.can_fail();
+        if ((suffix.empty() || fails) && (fctx.func_decl.kind == ebm::FunctionKind::NORMAL || fctx.func_decl.kind == ebm::FunctionKind::METHOD)) {
             fctx.config().pure_function = std::string(fctx.identifier());
         }
         std::string qualified(emit_name);
@@ -2284,6 +2338,22 @@ DEFINE_VISITOR(entry_before) {
             }
             return ret_str == "slice base.u8" || ret_str == "roslice base.u8";
         };
+        // A function that can fail returns the status, and its result is a field (ADR 0057). The
+        // fields are private in C: a method that reads it goes with one that C can call.
+        fctx.config().failing_result.reset();
+        if (fails) {
+            fctx.config().failing_result = "";
+            if (!ret_str.empty()) {
+                auto field = ebm2wuffs::result_field_name(emit_name);
+                fctx.config().failing_result = "this." + field;
+                if (zero_value_writable() && !free_function) {
+                    fctx.config().result_readers.push_back(std::format("// the result of {}, after it returned ok\npub func {}.{}() {} {{\n    return this.{}\n}}\n\n",
+                                                                       emit_name, fctx.config().current_receiver, "ebm2wuffs_get_" + emit_name, ret_str, field));
+                }
+            }
+            w.writeln(free_function ? "pri" : "pub", " func ", qualified, suffix, "(", param_str, ") base.status {");
+            return w;
+        }
         // A copy of a free function is a helper of its struct, not its API.
         const char* visibility = zero_value_writable() && !free_function ? "pub" : "pri";
         if (ret_str.empty()) {
@@ -3003,7 +3073,7 @@ DEFINE_VISITOR(entry_before) {
     // initialized, so a call of its coroutine fails with "initialize not called",
     // while a field is initialized together with the struct. See lifted_locals.
     config.struct_definition_close_wrapper =
-        [collect_hoisted](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
+        [collect_hoisted, failing_calls](Context_Statement_STRUCT_DECL& sctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         w.writeln("    util : base.utility,");
@@ -3014,10 +3084,37 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("    ebm2wuffs_win_end1 : base.u64,");
         auto& extra = sctx.config().struct_typed_fields;
         std::unordered_set<std::string> lifted_names;
+        // the results of the functions that can fail: of the methods, and of the copies of the
+        // functions outside a format (ADR 0057)
+        std::set<std::string> result_fields;
+        auto add_result = [&](ebm::StatementRef ref, const ebm::FunctionDecl& func) -> expected<void> {
+            if (sctx.is(ebm::TypeKind::VOID, func.return_type)) {
+                return {};
+            }
+            auto field = ebm2wuffs::result_field_name(std::string(sctx.identifier(ref)));
+            MAYBE(type, sctx.visit(func.return_type));
+            if (auto kind = sctx.get_kind(func.return_type); kind == ebm::TypeKind::STRUCT || kind == ebm::TypeKind::RECURSIVE_STRUCT || kind == ebm::TypeKind::VECTOR) {
+                return unexpect_error("wuffs: fn {} can fail, and a result of its type ({}) is not supported", sctx.identifier(ref), to_string(*kind));
+            }
+            if (result_fields.insert(field).second) {
+                w.writeln("    ", field, " : ", type.to_writer(), ",");
+            }
+            return {};
+        };
         for (auto& stmt : sctx.module().module().statements) {
             auto func = stmt.body.func_decl();
             if (!func || get_id(func->parent_format) != get_id(sctx.item_id)) {
                 continue;
+            }
+            if (func->attribute.can_fail()) {
+                MAYBE_VOID(added, add_result(stmt.id, *func));
+            }
+            MAYBE(failing, failing_calls(sctx, func->body));
+            for (auto& ref : failing) {
+                MAYBE(callee, sctx.get_field<"func_decl">(ref));
+                if (is_nil(callee.parent_format)) {
+                    MAYBE_VOID(added, add_result(ref, callee));
+                }
             }
             for (auto& param_ref : func->params.container) {
                 auto param = sctx.get_field<"param_decl">(param_ref);
@@ -3813,7 +3910,7 @@ DEFINE_VISITOR(entry_before) {
     // function, and `var` declarations may not carry an initializer. We emit the
     // bare `var name : type` lines via function_body_prologue, then variable_decl
     // keeps only the assignment at the original location.
-    config.function_body_prologue = [&, collect_hoisted](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
+    config.function_body_prologue = [&, collect_hoisted, failing_calls](Context_Statement_FUNCTION_DECL& fctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
         MAYBE(hoisted, collect_hoisted(fctx, fctx.func_decl.body));
@@ -3852,6 +3949,10 @@ DEFINE_VISITOR(entry_before) {
         // (write_remaining), and skips what a window leaves unread with the
         // same loop as a streamed vector (ADR 0059).
         const bool decode = fctx.func_decl.kind == ebm::FunctionKind::DECODE;
+        MAYBE(failing, failing_calls(fctx, fctx.func_decl.body));
+        if (!failing.empty()) {
+            w.writeln("var ebm2wuffs_status : base.status");
+        }
         if (hoisted.needs_navail || decode) {
             w.writeln("var ebm_navail : base.u64");
         }
@@ -4234,6 +4335,9 @@ DEFINE_VISITOR(entry_before) {
         for (auto& receiver : config.equal_bytes_uses) {
             w.write(ebm2wuffs::equal_bytes_method(config.source_names, receiver));
         }
+        for (auto& reader : config.result_readers) {
+            w.write(reader);
+        }
         return std::move(w);
     };
     // Wuffs requires every returned status string to be declared at the top of
@@ -4269,8 +4373,9 @@ DEFINE_VISITOR(entry_before) {
     config.return_visitor = [&](Context_Statement_RETURN& rctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         CodeWriter w;
+        const auto failing_result = rctx.config().failing_result;  // of a function that can fail (ADR 0057)
         if (is_nil(rctx.value)) {
-            w.writeln("return", rctx.config().endof_statement);
+            w.writeln(failing_result ? "return ok" : "return", rctx.config().endof_statement);
             return w;
         }
         // A tail call to a coroutine (encode/decode) is impure; Wuffs forbids
@@ -4289,8 +4394,43 @@ DEFINE_VISITOR(entry_before) {
         if (impure_call) {
             w.writeln(ret_val.to_writer(), rctx.config().endof_statement);
         }
+        else if (failing_result) {
+            w.writeln(*failing_result, " = ", ret_val.to_writer());
+            w.writeln("return ok");
+        }
         else {
             w.writeln("return ", ret_val.to_writer(), rctx.config().endof_statement);
+        }
+        return w;
+    };
+
+    // ADR 0057: the call returns a status, and its result is a field of the struct of the function.
+    config.fallible_call_visitor = [&](Context_Statement_FALLIBLE_CALL& fctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(call_expr, fctx.get(fctx.fallible_call.call));
+        MAYBE(callee, ebm2wuffs::callee_function(fctx, fctx.fallible_call.call));
+        fctx.config().fallible_call_expression = get_id(call_expr.id);
+        auto add = fctx.add_writer();
+        auto visited = fctx.visit(fctx.fallible_call.call);
+        fctx.config().fallible_call_expression = 0;
+        MAYBE(call, std::move(visited));
+        MAYBE(got, fctx.get_writer());
+        CodeWriter w;
+        w.write(std::move(got.get()));
+        w.writeln(call.to_writer());
+        w.writeln("if not ebm2wuffs_status.is_ok() {");
+        w.indent_writeln("return ebm2wuffs_status");
+        w.writeln("}");
+        if (!is_nil(fctx.fallible_call.target)) {
+            std::string receiver = "this";
+            MAYBE(fn, fctx.get_field<"func_decl">(callee));
+            if (!is_nil(fn.parent_format)) {
+                MAYBE(base, fctx.get_field<"call_desc.callee.body.base">(fctx.fallible_call.call));
+                MAYBE(base_str, fctx.visit(base));
+                receiver = base_str.to_string();
+            }
+            MAYBE(target, fctx.visit(fctx.fallible_call.target));
+            w.writeln(target.to_writer(), " = ", receiver, ".", ebm2wuffs::result_field_name(std::string(fctx.identifier(callee))));
         }
         return w;
     };
@@ -4539,6 +4679,9 @@ DEFINE_VISITOR(entry_before) {
         else if (fn && is_setter_func(fn->kind)) {
             suffix = "!";  // as function_definition_start_wrapper declares it
         }
+        else if (fn && fn->attribute.can_fail()) {
+            suffix = "!";
+        }
         else if (fn) {
             MAYBE(mutates, assigns_field(cctx, fn->body));
             if (mutates) {
@@ -4546,6 +4689,9 @@ DEFINE_VISITOR(entry_before) {
             }
         }
         CodeWriter w;
+        if (cctx.config().fallible_call_expression == get_id(cctx.item_id)) {
+            w.write("ebm2wuffs_status = ");  // here, as a state variable is copied before and after the call
+        }
         w.write(callee.to_writer(), suffix, "(");
         bool first = true;
         // DECODE coroutines carry a synthetic leading `dst: base.token_writer`

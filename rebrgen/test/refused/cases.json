@@ -361,7 +361,6 @@
         "source": "cases/failing_function_language.bgn",
         "tool": [
             "ebm2p4",
-            "ebm2wuffs",
             "ebm2z3",
             "ebm2zig"
         ],
