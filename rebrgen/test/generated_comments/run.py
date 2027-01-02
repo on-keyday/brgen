@@ -117,7 +117,9 @@ def main():
         for text in list(dict.fromkeys(found))[:5]:
             print("    " + text)
     print(f"{len(ebms)} .bgn, {len(langs)} languages: {len(errors)} comments to fix")
-    return 1 if errors else 0
+    if not ebms:
+        print("ebmgen converted no .bgn: nothing was checked")
+    return 1 if errors or not ebms else 0
 
 
 if __name__ == "__main__":
