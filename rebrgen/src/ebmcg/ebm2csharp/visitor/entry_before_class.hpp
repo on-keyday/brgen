@@ -733,6 +733,7 @@ DEFINE_VISITOR(entry_before) {
         }
         return w;
     };
+    config.failure_is_exception = true;
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& rctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         // ADR 0074: <path>: <what>, which the constructor puts together

@@ -361,7 +361,6 @@
         "source": "cases/failing_function_language.bgn",
         "tool": [
             "ebm2cpp",
-            "ebm2csharp",
             "ebm2hike",
             "ebm2kotlin",
             "ebm2llvm",
