@@ -325,6 +325,7 @@ namespace ebm2rmw {
                         return ebmgen::unexpect_error(
                             "type is not a struct, cannot navigate to field '{}'", segment);
                     }
+                    const auto parent = current;  // the condition of a union field reads the fields next to it
                     bool found = false;
                     for (auto& fl : layout->fields) {
                         if (ictx.identifier(fl.field) != field_name) continue;
@@ -342,7 +343,7 @@ namespace ebm2rmw {
                             "field '{}' not found in '{}'", segment,
                             identifier ? *identifier : std::to_string(get_id(layout->type)));
                     }
-                    parent_current = current;
+                    parent_current = parent;
                 }
                 else if (seq.current() == '[') {
                     seq.consume();

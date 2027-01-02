@@ -100,3 +100,21 @@ format Halves:
     n :u8
     n < LIMIT
     data :[half(n)]u8
+
+# encode reads a field of a union before it writes the union: if the union holds another case, encode says
+# so and does not read it (ADR 0092)
+format Choice:
+    kind :u8
+    match kind:
+        0 => len :u8
+        1 => ptr :u16
+
+format Reads:
+    inner :Choice
+
+    fn encode():
+        available(inner.ptr) || u8(inner.len) == 5
+        output.put(inner)
+
+    fn decode():
+        inner = input.get(Choice)

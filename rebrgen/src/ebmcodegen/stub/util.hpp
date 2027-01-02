@@ -3315,6 +3315,12 @@ namespace ebmcodegen::util {
         return read_bool_config(visitor, "no_peek_check", get_visitor(visitor).flags.no_peek_check);
     }
 
+    // Whether the UNION_READ checks are left out (ADR 0092), for speed: what a read of a field does
+    // when the union holds another case is then up to the language (a null pointer in C and C++).
+    ebmgen::expected<bool> no_union_read_check(auto&& visitor) {
+        return read_bool_config(visitor, "no_union_read_check", get_visitor(visitor).flags.no_union_read_check);
+    }
+
     // Whether f32(x) and f16(x) are written as the plain conversion of the language (ADR 0058):
     // no check that a finite number stays finite, and no rounding to a width that the language
     // does not have. The check of u32(f) and the like stays.

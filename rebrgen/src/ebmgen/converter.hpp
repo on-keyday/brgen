@@ -296,6 +296,10 @@ namespace ebmgen {
         // The number that f32(x) or f16(x) converts. Its check is a LENGTH_CHECK (FLOAT_CAST_RANGE),
         // which a setting of the generator can leave out.
         std::optional<ebm::ExpressionRef> float_value;
+        // A member of a union is read in encode: the INIT_CHECKs that the union holds the case that
+        // its condition chooses (ADR 0092). They come after the check of `cond`, which may be null
+        // (a condition that the user wrote already makes it true).
+        ebm::StatementRef case_check;
         // not a condition but a part of the expression that is evaluated before the statement:
         // `declaration` defines a variable that `statement` sets (one of them may be null).
         // They are apart because the statement may go into a branch. See ADR 0057.
@@ -1067,7 +1071,7 @@ namespace ebmgen {
                 return;
             }
             for (auto& g : guard_scope->guards) {
-                if (get_id(g.cond) == get_id(guard.cond)) {
+                if (!g.is_hoisted() && get_id(g.cond) == get_id(guard.cond) && (!is_nil(g.cond) || get_id(g.case_check) == get_id(guard.case_check))) {
                     return;
                 }
             }
@@ -1626,6 +1630,7 @@ namespace ebmgen {
     expected<std::optional<std::pair<ebm::StatementRef, ebm::ExpressionRef>>> handle_variant_alternative(ConverterContext& ctx, ebm::TypeRef alt_type, ebm::InitCheckType typ, ebm::StatementRef related_function);
     // Structs from `current_struct` outward to `parent_format` (exclusive), innermost first: each is an arm of a union
     expected<std::vector<ebm::WeakStatementRef>> variant_chain(ConverterContext& ctx, ebm::WeakStatementRef current_struct, ebm::WeakStatementRef parent_format);
+    expected<ebm::StatementRef> make_union_init_check(ConverterContext& ctx, ebm::TypeRef alt_type, ebm::InitCheckType typ, ebm::StatementRef related_function, ebm::ExpressionRef self_ref);
     expected<ebm::StatementRef> variant_check(ConverterContext& ctx, ebm::WeakStatementRef alt_struct, ebm::InitCheckType typ, ebm::StatementRef func);
     expected<ebm::StatementRef> make_field_init_check(ConverterContext& ctx, ebm::ExpressionRef base_ref, bool encode, ebm::StatementRef function_ref);
     // ENCODE_INT_RANGE check of `value` against `bits` bits (convert/encode.cpp). Also used by

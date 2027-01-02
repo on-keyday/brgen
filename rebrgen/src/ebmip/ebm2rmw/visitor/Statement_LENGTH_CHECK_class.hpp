@@ -33,6 +33,13 @@ DEFINE_VISITOR(Statement_LENGTH_CHECK) {
         }
         return ctx.visit(ctx.length_check.lowered_statement.id);
     }
+    if (ctx.length_check.length_check_type == ebm::LengthCheckType::UNION_READ) {
+        MAYBE(no_check, ebmcodegen::util::no_union_read_check(ctx));
+        if (no_check) {
+            return {};
+        }
+        return ctx.visit(ctx.length_check.lowered_statement.id);
+    }
     // The other checks are of encode: a field is held in the width that is written.
     if (ctx.length_check.length_check_type != ebm::LengthCheckType::FLOAT_CAST_RANGE) {
         return {};

@@ -27,14 +27,20 @@
 DEFINE_VISITOR(Statement_INIT_CHECK) {
     using namespace CODEGEN_NAMESPACE;
     const auto type = ctx.init_check.init_check_type;
-    // decode and a setter choose the case that the union holds (HOLDS_ALTERNATIVE looks at it)
-    if (type != ebm::InitCheckType::union_init_decode && type != ebm::InitCheckType::union_set) {
+    // decode and a setter choose the case that the union holds (HOLDS_ALTERNATIVE looks at it); encode writes no other one
+    const bool is_encode = type == ebm::InitCheckType::union_init_encode;
+    if (!is_encode && type != ebm::InitCheckType::union_init_decode && type != ebm::InitCheckType::union_set) {
         return {};
     }
     MAYBE(target, ctx.get(ctx.init_check.target_field));
     MAYBE(chosen, ctx.get(ctx.init_check.expect_value));
     MAYBE(index, union_case_index(ctx, target.body.type, chosen.body.type));
     MAYBE(place, ctx.visit(ctx.init_check.target_field));
+    if (is_encode) {
+        ctx.config().env.add_instruction({.op = ebm::OpCode::NOP}, std::format("holds({}, {})", place.str_repr, index), holds_case_flag | index);
+        ctx.config().env.add_instruction({.op = ebm::OpCode::ASSERT}, std::format("{}: the union holds another case than its condition chooses", place.str_repr));
+        return {};
+    }
     ctx.config().env.add_instruction({.op = ebm::OpCode::NOP}, std::format("hold({}, {})", place.str_repr, index), hold_case_flag | index);
     return {};
 }

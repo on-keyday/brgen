@@ -721,6 +721,7 @@ enum LengthCheckType:
     ENCODE_FLOAT_RANGE # a finite float written by encode must not become infinite in the width of its field; for a language that holds the field in a wider float. expected_length is nil
     FLOAT_CAST_RANGE # a finite number that f32(x) or f16(x) converts must not become infinite. expected_length is nil. A setting of the generator can leave it out (native_float_cast)
     PEEK_VALUE # the value of a field that is only peeked (input.peek = true) must be the one that encode writes next: target == expected_length. A setting of the generator can leave it out (no_peek_check)
+    UNION_READ # encode reads a field of a case of a union: the union must hold the case that its condition chooses. target is the field that is read, expected_length is nil. A setting of the generator can leave it out (no_union_read_check)
 
 format LengthCheck: # marker statement for length check context (e.g., vector length check, string length check). Besides lengths, it also carries the range check of an integer written by encode
     target :ExpressionRef # Expression to check length of (e.g., vector or string)

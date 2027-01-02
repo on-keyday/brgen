@@ -826,7 +826,16 @@ DEFINE_VISITOR(entry_before) {
             ctx.init_check.init_check_type == ebm::InitCheckType::field_init_decode) {
             return Result{};
         }
-        MAYBE(field, nim_place(ctx, ctx.init_check.target_field));
+        std::string field;
+        if (ctx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
+            // encode only looks, and its object cannot be changed: the proc nameVar takes one that can
+            MAYBE(value, ctx.visit(ctx.init_check.target_field));
+            field = value.to_string();
+        }
+        else {
+            MAYBE(place, nim_place(ctx, ctx.init_check.target_field));
+            field = place;
+        }
         MAYBE(target_expr, ctx.get(ctx.init_check.target_field));
         MAYBE(expect_expr, ctx.get(ctx.init_check.expect_value));
         MAYBE(arm, nim_union_arm(ctx, target_expr.body.type, expect_expr.body.type));

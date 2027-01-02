@@ -15,15 +15,16 @@ Cases (each from a new object):
 
 Usage (from rebrgen/, after the tools are built into tool/):
 
-    python test/union_other_case/run.py [-l go,llvm,ts,hike] [--keep] [--ebmgen PATH]
+    python test/union_other_case/run.py [-l go,llvm,ts,hike,rmw] [--keep] [--ebmgen PATH]
 
-Without -l: go, llvm and ts. hike needs hikec (HIKEC, or HIKE_ROOT with hikec at its root).
+Without -l: go, llvm, ts and rmw. hike needs hikec (HIKEC, or HIKE_ROOT with hikec at its root).
 The exit code is 1 when a case fails.
 """
 
 import argparse
 import os
 import pathlib as pl
+import re
 import shutil
 import subprocess as sp
 import sys
@@ -169,13 +170,40 @@ def hike_output(dir: pl.Path) -> str:
     return "\n".join(lines)
 
 
+def rmw_output(dir: pl.Path, ebm: pl.Path) -> str:
+    """ebm2rmw runs the format itself: --modify-fields changes the object after the decode."""
+    decoded = dir / "in.bin"
+    decoded.write_bytes(bytes.fromhex("020007"))
+    union = re.search(r"self<P>\.(\w+)\[0\]", rmw(ebm, "--dump-ops").stdout).group(1)
+    steps = {"set": [f"--modify-fields=t=1;{union}[0].x=5"], "moved": [f"--modify-fields=t=1;{union}[0].x=5;t=2"],
+             "dec": ["--binary-file", decoded], "dmove": ["--binary-file", decoded, "--modify-fields=t=1"]}
+    lines = []
+    for name, arguments in steps.items():
+        r = rmw(ebm, *arguments, "--dump-output")
+        found = re.search(r"Encoded output \(hex\): (\w+)", r.stdout + r.stderr)
+        if r.returncode == 0 and found:
+            lines.append(f"CASE {name} ok {found.group(1)}")
+        elif "the union holds another case than its condition chooses" in r.stderr:
+            lines.append(f"CASE {name} fail")
+        else:
+            lines.append(f"CASE {name} error {r.stderr[-300:]}")
+    return "\n".join(lines)
+
+
+def rmw(ebm: pl.Path, *arguments):
+    return sp.run([WORK_DIR / "tool" / "ebm2rmw", "-i", ebm, "--entry-point", "P", *arguments], capture_output=True, text=True)
+
+
 def run(lang: str, work: pl.Path, ebm: pl.Path):
     dir = work / lang
     dir.mkdir()
-    source, commands = PROGRAMS[lang](dir)
-    generated = sp.run([WORK_DIR / "tool" / f"ebm2{lang}", "-i", ebm], check=True, capture_output=True).stdout
-    (dir / source).write_bytes(generated)
-    out = ""
+    out, commands = "", []
+    if lang == "rmw":
+        out = rmw_output(dir, ebm)
+    else:
+        source, commands = PROGRAMS[lang](dir)
+        generated = sp.run([WORK_DIR / "tool" / f"ebm2{lang}", "-i", ebm], check=True, capture_output=True).stdout
+        (dir / source).write_bytes(generated)
     for command in commands:
         r = sp.run(command, cwd=dir, capture_output=True, text=True, env={**os.environ, "GOCACHE": str(dir / "gocache"), "GOFLAGS": "-mod=mod"})
         if r.returncode != 0:
@@ -191,7 +219,7 @@ def run(lang: str, work: pl.Path, ebm: pl.Path):
     lines, fails = [], 0
     for name, ok, hex_ in CASES:
         g = got.get(name)
-        passed = g is not None and g[0] == ok and (not ok or g[1] == hex_)
+        passed = g is not None and g[0] == ok and (not ok or g[1] == hex_) and not g[2].startswith(f"CASE {name} error")
         fails += not passed
         want = f"ok {hex_}" if ok else "fail"
         lines.append(f"{lang:5} {name:6} want={want:10} got={g[2][5:] if g else '-'} {'PASS' if passed else 'FAIL'}")
@@ -200,7 +228,7 @@ def run(lang: str, work: pl.Path, ebm: pl.Path):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("-l", "--languages", default="go,llvm,ts")
+    parser.add_argument("-l", "--languages", default="go,llvm,ts,rmw")
     parser.add_argument("--keep", action="store_true", help="keep the work directory")
     parser.add_argument("--ebmgen", default=str(WORK_DIR / "tool" / "ebmgen"), help="the ebmgen to test (default: tool/ebmgen)")
     args = parser.parse_args()

@@ -663,7 +663,7 @@ namespace ebmgen {
                     g.declaration = {};
                 }
             }
-            std::erase_if(scope.guards, [](auto& g) { return !g.is_hoisted() && is_nil(g.cond); });
+            std::erase_if(scope.guards, [](auto& g) { return !g.is_hoisted() && is_nil(g.cond) && is_nil(g.case_check); });
             ebm::ExpressionRef enter = cond;
             if (!when) {
                 EBM_UNARY_OP(not_cond, ebm::UnaryOp::logical_not, bool_type, cond);
@@ -677,24 +677,149 @@ namespace ebmgen {
             return converted;
         }
         for (auto& g : scope.guards) {
-            if (when ? implies_guard(cond_ast, g) : implies_guard_when_false(cond_ast, g)) {
-                continue;
-            }
-            ebm::ExpressionRef skip = cond;
-            if (when) {
-                EBM_UNARY_OP(not_cond, ebm::UnaryOp::logical_not, bool_type, cond);
-                skip = not_cond;
-            }
-            EBM_BINARY_OP(implied, ebm::BinaryOp::logical_or, bool_type, skip, g.cond);
             auto copy = g;
-            copy.cond = implied;
+            if (is_nil(g.cond) || (when ? implies_guard(cond_ast, g) : implies_guard_when_false(cond_ast, g))) {
+                if (is_nil(g.case_check)) {
+                    continue;
+                }
+                copy.cond = {};
+            }
+            ebm::ExpressionRef enter = cond, skip = cond;
+            if (when ? !is_nil(copy.cond) : !is_nil(g.case_check)) {
+                EBM_UNARY_OP(not_cond, ebm::UnaryOp::logical_not, bool_type, cond);
+                (when ? skip : enter) = not_cond;
+            }
+            if (!is_nil(copy.cond)) {
+                EBM_BINARY_OP(implied, ebm::BinaryOp::logical_or, bool_type, skip, g.cond);
+                copy.cond = implied;
+            }
+            if (!is_nil(g.case_check)) {
+                ebm::Block only;
+                append(only, g.case_check);
+                EBM_BLOCK(only_ref, std::move(only));
+                EBM_IF_STATEMENT(evaluated, enter, only_ref, {});
+                copy.case_check = evaluated;
+            }
             ctx.state().add_guard(std::move(copy));
         }
         return converted;
     }
 
-    // a member of a union is read: the data must have it
-    expected<void> add_union_guard(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& node) {
+    // `ref`, a path from the object itself, as the same path from `base`
+    static expected<ebm::ExpressionRef> rebase_self(ConverterContext& ctx, ebm::ExpressionRef ref, ebm::ExpressionRef base) {
+        MAYBE(expr, ctx.repository().get_expression(ref));
+        if (expr.body.kind == ebm::ExpressionKind::SELF) {
+            return base;
+        }
+        if (expr.body.kind != ebm::ExpressionKind::MEMBER_ACCESS) {
+            return unexpect_error("the path of a union is not made of member accesses: {}", to_string(expr.body.kind));
+        }
+        auto body = expr.body;  // copy: adding objects may relocate the repository
+        MAYBE(rebased, rebase_self(ctx, *body.base(), base));
+        body.base(rebased);
+        EBMA_ADD_EXPR(rebased_ref, std::move(body));
+        return rebased_ref;
+    }
+
+    // The checks that the union with the member `node` holds the case that its condition chooses:
+    // the getter of the member gives no value if it holds another one (the condition was changed
+    // after the value was set). `base` is the object, nil for the format itself. Null if no case needs a check.
+    static expected<ebm::StatementRef> union_case_check(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& node, ebm::ExpressionRef base) {
+        EBMU_BOOL_TYPE(bool_type);
+        const auto func = ctx.state().get_current_function_id();
+        std::function<expected<ebm::StatementRef>(const std::shared_ptr<ast::UnionType>&)> lower = [&](const std::shared_ptr<ast::UnionType>& typ) -> expected<ebm::StatementRef> {
+            ebm::ExpressionRef base_cond;
+            if (auto b = typ->cond.lock()) {
+                EBMA_CONVERT_EXPRESSION(cond, b);
+                base_cond = cond;
+            }
+            struct Case {
+                ebm::ExpressionRef cond;
+                ebm::StatementRef check;  // null: nothing to check
+            };
+            std::vector<Case> cases;
+            for (auto& c : typ->candidates) {
+                EBMA_CONVERT_EXPRESSION(cond, c->cond.lock());
+                if (!is_nil(base_cond)) {
+                    MAYBE(eq, ctx.get_expression_converter().convert_equal(base_cond, cond));
+                    cond = eq;
+                }
+                else {
+                    MAYBE(joined, ctx.get_expression_converter().convert_condition_without_target(cond));
+                    cond = joined;
+                }
+                ebm::StatementRef check;
+                if (auto field = ast::as<ast::Field>(c->field.lock())) {
+                    if (ast::as<ast::UnionType>(field->field_type)) {
+                        MAYBE(nested, lower(ast::cast_to<ast::UnionType>(field->field_type)));
+                        check = nested;
+                    }
+                    else {
+                        MAYBE(field_id, ctx.state().is_visited(c->field.lock(), GenerateType::Normal));
+                        MAYBE(field_stmt, ctx.repository().get_statement(field_id));
+                        MAYBE(field_decl, field_stmt.body.field_decl());
+                        MAYBE(chain, variant_chain(ctx, field_decl.parent_struct, {}));
+                        ebm::Block checks;
+                        for (auto& alt : chain | std::views::reverse) {
+                            MAYBE(variant_ref, ctx.state().get_struct_variant_for_id(from_weak(alt)));
+                            MAYBE(variant, ctx.repository().get_type(variant_ref));
+                            MAYBE(desc, variant.body.struct_union_desc());
+                            MAYBE(place, ctx.state().get_self_ref_for_id(from_weak(desc.related_field)));
+                            if (!is_nil(base)) {
+                                MAYBE(rebased, rebase_self(ctx, place, base));
+                                place = rebased;
+                            }
+                            ebm::TypeBody struct_body{.kind = ebm::TypeKind::STRUCT};
+                            struct_body.id(alt);
+                            EBMA_ADD_TYPE(alt_type, std::move(struct_body));
+                            MAYBE(init_check, make_union_init_check(ctx, alt_type, ebm::InitCheckType::union_init_encode, func, place));
+                            append(checks, init_check);
+                        }
+                        if (!checks.container.empty()) {
+                            EBM_BLOCK(checks_ref, std::move(checks));
+                            check = checks_ref;
+                        }
+                    }
+                }
+                cases.push_back(Case{cond, check});
+            }
+            ebm::StatementRef rest;
+            for (auto& c : cases | std::views::reverse) {
+                if (is_nil(c.check) && is_nil(rest)) {
+                    continue;
+                }
+                auto cond = c.cond;
+                auto then = c.check;
+                auto els = rest;
+                if (is_nil(then)) {
+                    EBM_UNARY_OP(other, ebm::UnaryOp::logical_not, bool_type, cond);
+                    cond = other;
+                    then = rest;
+                    els = {};
+                }
+                if (ebm::Block block; then == rest) {
+                    append(block, then);  // ebm2c takes the body of an `if` as a scope of its own
+                    EBM_BLOCK(then_ref, std::move(block));
+                    then = then_ref;
+                }
+                EBM_IF_STATEMENT(if_ref, cond, then, els);
+                rest = if_ref;
+            }
+            return rest;
+        };
+        const auto _suppress = ctx.state().suppress_guards();
+        const auto _union_read = ctx.state().set_union_read(node);
+        const auto typ = ast::cast_to<ast::UnionType>(node->expr_type);
+        if (is_nil(base)) {
+            return lower(typ);
+        }
+        const auto _self = ctx.state().set_format_self_ref(base);
+        const auto _available = ctx.state().set_on_available_check(true);
+        return lower(typ);
+    }
+
+    // a member of a union is read: the data must have it, and the union must hold it
+    expected<void> add_union_guard(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& node, ebm::ExpressionRef ref) {
         if (ctx.state().is_safe_in_function(node.get(), FunctionCheck::member)) {
             return {};
         }
@@ -708,8 +833,25 @@ namespace ebmgen {
             EBMA_CONVERT_EXPRESSION(c, available);
             cond = c;
         }
+        ebm::StatementRef case_check;
+        if (ctx.state().get_current_generate_type() == GenerateType::Encode) {
+            ebm::ExpressionRef base;
+            if (ast::as<ast::MemberAccess>(node)) {
+                MAYBE(member, ctx.repository().get_expression(ref));
+                MAYBE(object, member.body.base());
+                MAYBE(object_expr, ctx.repository().get_expression(object));
+                if (object_expr.body.kind != ebm::ExpressionKind::SELF) {
+                    base = object;
+                }
+            }
+            MAYBE(check, union_case_check(ctx, node, base));
+            if (!is_nil(check)) {
+                EBM_LENGTH_CHECK(marked, ebm::LengthCheckType::UNION_READ, ref, {}, {}, ctx.state().get_current_function_id(), check);
+                case_check = marked;
+            }
+        }
         // the member is named by the path of the error (ADR 0074)
-        ctx.state().add_guard(Guard{.cond = cond, .message = std::string(guard_message::not_present), .available_target = node});
+        ctx.state().add_guard(Guard{.cond = cond, .message = std::string(guard_message::not_present), .available_target = node, .case_check = case_check});
         return {};
     }
 
@@ -1035,7 +1177,7 @@ namespace ebmgen {
         ctx.repository().add_debug_loc(node->loc, ref);
         if ((ast::as<ast::Ident>(node) || ast::as<ast::MemberAccess>(node)) && ast::as<ast::UnionType>(node->expr_type) &&
             ctx.state().can_add_guard() && !ctx.state().is_on_available_check() && !ctx.state().is_assign_target(node.get())) {
-            MAYBE_VOID(guarded, add_union_guard(ctx, node));
+            MAYBE_VOID(guarded, add_union_guard(ctx, node, ref));
         }
         return ref;
     }

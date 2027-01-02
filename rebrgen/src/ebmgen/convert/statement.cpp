@@ -134,6 +134,10 @@ namespace ebmgen {
                     continue;
                 }
             }
+            if (is_nil(g.cond)) {
+                append(block, g.case_check);
+                continue;
+            }
             EBM_UNARY_OP(fails, ebm::UnaryOp::logical_not, bool_type, g.cond);
             MAYBE(cond, ctx.repository().get_expression(g.cond));
             if (auto uop = cond.body.uop(); g.float_value && uop && *uop == ebm::UnaryOp::logical_not) {
@@ -151,6 +155,9 @@ namespace ebmgen {
                 check = cast_check;
             }
             append(block, check);
+            if (!is_nil(g.case_check)) {
+                append(block, g.case_check);
+            }
         }
         return {};
     }

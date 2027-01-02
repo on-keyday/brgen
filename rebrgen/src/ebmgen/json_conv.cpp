@@ -4239,6 +4239,10 @@ namespace ebm {
                 obj = LengthCheckType::PEEK_VALUE;
                 return true;
             }
+            if (s == "UNION_READ") {
+                obj = LengthCheckType::UNION_READ;
+                return true;
+            }
             return false;
         }
         return false;

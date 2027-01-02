@@ -52,6 +52,8 @@ CASES = [
     ("checksum", "Sum", "0505", "sum", 9, "0509", "0509", GOOD),
     # what cannot be written is refused by both: the arm of 2 is not there
     ("no_arm", "Arm", "0105", "kind", 2, FAIL, FAIL, None),
+    # encode reads a field of the case that kind chooses, and the union holds the other (ADR 0092)
+    ("other_case", "Reads", "010005", "inner.kind", 0, FAIL, FAIL, None),
     # no 4 bits are 20; only where the language holds it
     ("too_wide", "Bits", "45", "low", 20, FAIL, FAIL, None),
 ]
@@ -513,7 +515,7 @@ def run_ocaml(dir, ebm):
         else:
             keys = parts(field)
             first = f"o.{mod}.{keys[0]}"
-            inner = first if len(keys) == 1 else f"{first}.Probe.Inner.{keys[1]}" if len(keys) == 2 else f"{first}.({keys[1]}).Probe.Inner.{keys[2]}"
+            inner = first if len(keys) == 1 else f"{first}.Probe.{'Choice' if fmt == 'Reads' else 'Inner'}.{keys[1]}" if len(keys) == 2 else f"{first}.({keys[1]}).Probe.Inner.{keys[2]}"
             change = f"{inner} <- {value}"
         string = lambda data: '"' + numbers(data, "\\x{:02x}", "") + '"'
         lines += [f"  let o, _ = {mod}.decode_exn {string(good)} in", f"  {change};", f'  t "{name}" "unchecked" ({mod}.encode_without_checks o);',
@@ -563,7 +565,7 @@ def run_llvm(dir, ebm):
              "typedef struct { uint8_t x, y; } Fixed;", "typedef struct { uint8_t magic[3], x; } Magic;", "typedef struct { uint8_t n; Vec data; } RawBytes, Words, Halves;",
              "typedef struct { uint8_t bits; } Bits;", "typedef struct { uint8_t a; Inner inner; } Outer;", "typedef struct { uint8_t n; Vec items; } Table;",
              "typedef struct { uint8_t n; Inner inner; uint8_t x; } Sub;", "typedef struct { uint8_t n; Vec data; uint8_t body; } Top;",
-             "typedef struct { uint8_t x, sum; } Sum;", "typedef struct { uint8_t kind, x; uint64_t storage[2]; } Arm;", "bool Bits_set_version(Bits* o, uint8_t v);",
+             "typedef struct { uint8_t x, sum; } Sum;", "typedef struct { uint8_t kind, x; uint64_t storage[2]; } Arm;", "typedef struct { struct { uint8_t kind; uint64_t storage[2]; } inner; } Reads;", "bool Bits_set_version(Bits* o, uint8_t v);",
              "static void t(const char* name, const char* what, int res, const uint8_t* data, size_t size) {",
              '    printf("CASE %s %s %s ", name, what, res == 0 ? "ok" : "fail");', "    for (size_t i = 0; res == 0 && i < size; i++) { printf(\"%02x\", data[i]); }", '    printf("\\n");', "}"]
     lines += [f"int {fmt}_{fn}({fmt}* o, Stream* s);" for fmt in dict.fromkeys(c[1] for c in cases("llvm")) for fn in ("encode", "encode_without_checks", "decode")]
