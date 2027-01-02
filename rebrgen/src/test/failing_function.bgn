@@ -122,3 +122,21 @@ format FailIndex:
     a :u8
     data :[3]u8
     a == 1 || data[half(a)] == 7
+
+# The same function twice in one expression: each call has a result of its own
+format FailTwice:
+    a :u8
+    b :u8
+    c :u8
+    c == half(a) * 16 + half(b)
+
+# It calls a function that can fail between its own values, and that function fails on its own, too
+fn halves(n :u8) -> u8:
+    first := half(n)
+    second := half(n + 2)
+    return first * 16 + second
+
+format FailInner:
+    a :u8
+    b :u8
+    b == halves(a) + half(a)

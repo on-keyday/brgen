@@ -17600,6 +17600,70 @@
         "hex": true
     },
     {
+        "name": "failing_function_twice_ok",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/twice_ok.dat",
+        "format_name": "FailTwice",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_twice_swapped",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/twice_swapped.dat",
+        "format_name": "FailTwice",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_twice_same",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/twice_same.dat",
+        "format_name": "FailTwice",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_twice_first_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/twice_first_fails.dat",
+        "format_name": "FailTwice",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_twice_second_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/twice_second_fails.dat",
+        "format_name": "FailTwice",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_inner_ok",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/inner_ok.dat",
+        "format_name": "FailInner",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "failing_function_inner_other",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/inner_other.dat",
+        "format_name": "FailInner",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "failing_function_inner_fails",
+        "binary": "$WORK_DIR/test/binary_data/failing_function/inner_fails.dat",
+        "format_name": "FailInner",
+        "source": "$WORK_DIR/src/test/failing_function.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
         "name": "union_index_first",
         "binary": "$WORK_DIR/test/binary_data/union_index/first.dat",
         "format_name": "UnionIndex",
