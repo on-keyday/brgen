@@ -626,9 +626,21 @@ static inline EBM_MAYBE_UNUSED int ebm_scratch_grow(EncoderInput* self, size_t s
             }
             return guard;
         };
-        auto write_array_type = [&](const ebm2c::ArrayType& a) -> expected<void> {
-            MAYBE(elem_type, ctx.visit(a.elem_type));
+        std::set<std::string> defined_array_types;
+        std::function<expected<void>(const ebm2c::ArrayType&)> write_array_type = [&](const ebm2c::ArrayType& a) -> expected<void> {
             MAYBE(self_type, ctx.visit(a.self_type));
+            if (!defined_array_types.insert(self_type.to_string()).second) {
+                return {};
+            }
+            MAYBE(elem_type, ctx.visit(a.elem_type));
+            // An array of arrays ([2][3]u8) needs the typedef of its element first, which the order of
+            // array_types does not give
+            for (auto& e : c_ctx.array_types) {
+                MAYBE(e_type, ctx.visit(e.self_type));
+                if (e_type.to_string() == elem_type.to_string()) {
+                    MAYBE_VOID(ok, write_array_type(e));
+                }
+            }
             auto guard = type_guard(self_type.to_string());
             w.writeln("#ifndef ", guard);
             w.writeln("#define ", guard);

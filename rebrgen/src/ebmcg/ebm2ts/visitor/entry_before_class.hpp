@@ -1789,6 +1789,37 @@ DEFINE_VISITOR(entry_before) {
         return w;
     };
 
+    // A temporary of 64 bits is a bigint, also where the functions return a number
+    config.fallible_call_visitor = [](Context_Statement_FALLIBLE_CALL& fctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        CodeWriter w;
+        auto statements = fctx.add_writer();
+        const auto target_ref = fctx.fallible_call.target;
+        auto temporary = is_nil(target_ref) ? std::nullopt : ts_bigint_temporary_name(fctx, target_ref);
+        Result call;
+        if (temporary) {
+            MAYBE(value, ts_render_bigint(fctx, fctx.fallible_call.call));
+            call = std::move(value);
+        }
+        else {
+            MAYBE(value, fctx.visit(fctx.fallible_call.call));
+            call = std::move(value);
+        }
+        MAYBE(before, fctx.get_writer());
+        w.write(std::move(before.get()));
+        if (is_nil(target_ref)) {
+            w.writeln(call.to_writer(), ";");
+            return w;
+        }
+        if (temporary) {
+            w.writeln(*temporary, " = ", tidy_condition_brace(call.to_string()), ";");
+            return w;
+        }
+        MAYBE(target, fctx.visit(target_ref));
+        w.writeln(target.to_writer(), " = ", call.to_writer(), ";");
+        return w;
+    };
+
     // SUB_BYTE_RANGE: scope an inner IO over a fixed slice of the parent IO.
     // INPUT  -> create a sub-DataView over the next `length` bytes; run inner.
     // OUTPUT -> write into a scratch buffer, then splice into the parent.

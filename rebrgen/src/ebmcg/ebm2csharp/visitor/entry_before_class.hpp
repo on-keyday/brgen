@@ -1102,6 +1102,12 @@ DEFINE_VISITOR(entry_before) {
     };
     config.binary_op_custom = [](Context_Expression_BINARY_OP& bctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        // An element of a byte[] is a byte, and `byte + byte` and `byte << 1` are an int, which a uint does not take
+        auto is_byte_element = [&](ebm::ExpressionRef ref) {
+            auto expr = bctx.get(ref);
+            auto type = expr && expr->body.kind == ebm::ExpressionKind::INDEX_ACCESS ? bctx.get(expr->body.type) : nullptr;
+            return type && type->body.kind == ebm::TypeKind::UINT && type->body.size()->value() == 8;
+        };
         if (bctx.bop != ebm::BinaryOp::left_shift && bctx.bop != ebm::BinaryOp::right_shift) {
             MAYBE(compared, compare_wide_integer_as_enum(bctx, [](bool is_signed, const std::string& value) {
                 return std::format("(({}) ({}))", is_signed ? "long" : "ulong", value);
@@ -1122,12 +1128,6 @@ DEFINE_VISITOR(entry_before) {
                 MAYBE(right, render(comparison->right));
                 return CODE(comparison->equal ? "" : "!", "System.Linq.Enumerable.SequenceEqual(", left.to_writer(), ", ", right.to_writer(), ")");
             }
-            // An element of a byte[] is a byte, and `byte + byte` is an int, which a uint does not take
-            auto is_byte_element = [&](ebm::ExpressionRef ref) {
-                auto expr = bctx.get(ref);
-                auto type = expr && expr->body.kind == ebm::ExpressionKind::INDEX_ACCESS ? bctx.get(expr->body.type) : nullptr;
-                return type && type->body.kind == ebm::TypeKind::UINT && type->body.size()->value() == 8;
-            };
             if (bctx.is(ebm::TypeKind::UINT, bctx.type) && is_byte_element(bctx.left) && is_byte_element(bctx.right)) {
                 MAYBE(left, bctx.visit(bctx.left));
                 MAYBE(right, bctx.visit(bctx.right));
@@ -1137,7 +1137,8 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(l, bctx.visit(bctx.left));
         MAYBE(r, bctx.visit(bctx.right));
-        return CODE("(", l.to_writer(), " ", to_string(bctx.bop), " (int) (", r.to_writer(), "))");
+        const bool from_byte = bctx.is(ebm::TypeKind::UINT, bctx.type) && is_byte_element(bctx.left);
+        return CODE("(", from_byte ? "(uint) " : "", l.to_writer(), " ", to_string(bctx.bop), " (int) (", r.to_writer(), "))");
     };
 
     // Casts: C# numeric casts are explicit but total (unchecked truncation);

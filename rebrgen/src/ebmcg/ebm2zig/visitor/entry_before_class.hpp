@@ -1408,11 +1408,20 @@ DEFINE_VISITOR(entry_before) {
     config.index_access_custom = [&](Context_Expression_INDEX_ACCESS& ictx) -> expected<Result> {
         MAYBE(base_str, ctx.visit(ictx.base));
         MAYBE(index_str, ctx.visit(ictx.index));
+        // An index is a usize. One of a signed type was checked not to be negative
+        MAYBE(index_expr, ictx.get(ictx.index));
+        const bool signed_index = ictx.is(ebm::TypeKind::INT, index_expr.body.type);
+        if (signed_index) {
+            index_str = CODE("@as(usize, @intCast(", index_str.to_writer(), "))");
+        }
         // Check if the base expression's type is VECTOR
         MAYBE(base_expr, ictx.get(ictx.base));
         auto base_type_kind = ictx.get_kind(base_expr.body.type);
         if (base_type_kind && *base_type_kind == ebm::TypeKind::VECTOR) {
             return CODE(base_str.to_writer(), ".items[", index_str.to_writer(), "]");
+        }
+        if (signed_index) {
+            return CODE(base_str.to_writer(), "[", index_str.to_writer(), "]");
         }
         return pass;  // use default behavior for non-vector types
     };
