@@ -54,6 +54,14 @@ fn fails_at(xs :[]u8, i :u8) -> u8:
     return xs[i]
 
 # i is changed between the condition and the use
+# the sum is a u4 for its type, and can be 30
+fn fails_sum(xs :[16]u8, a :u4, b :u4) -> u8:
+    return xs[a + b]
+
+fn fails_sum_in_variable(xs :[16]u8, a :u4, b :u4) -> u8:
+    i := a + b
+    return xs[i]
+
 fn fails_changed(xs :[]u8, i :u64) -> u8:
     at := i
     if at < xs.length:

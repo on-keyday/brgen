@@ -160,6 +160,28 @@ namespace ebmgen {
             return member && member->member && member->member->ident == "length" && same(member->target, base);
         }
 
+        // 8, 16, 32 or 64: what an integer of this size is calculated in
+        size_t width_of(size_t bits) {
+            return bits <= 8 ? 8 : bits <= 16 ? 16
+                               : bits <= 32   ? 32
+                                              : 64;
+        }
+
+        // Whether the value fits in its declared type: that of a field, of an element and of a cast does.
+        // The sum of two u4 is a u4 for the .bgn and can be 20, and so can a variable or an argument that
+        // holds it: these are only known to fit in the width.
+        bool fits_declared_type(const Expr& e) {
+            if (ast::as<ast::Cast>(e) || ast::as<ast::Index>(e)) {
+                return true;
+            }
+            auto member = ast::as<ast::MemberAccess>(e);
+            auto ident = member ? member->member : ast::as<ast::Ident>(e) ? ast::cast_to<ast::Ident>(e)
+                                                                          : nullptr;
+            auto definition = ident ? definition_of(ident) : nullptr;
+            auto field = definition ? ast::as<ast::Field>(definition->base.lock()) : nullptr;
+            return field && !field->is_state_variable && ast::as<ast::Format>(field->belong.lock());
+        }
+
         std::optional<Bounds> bounds_of_type(const Expr& e) {
             auto type = e->expr_type;
             if (auto ident = ast::as<ast::IdentType>(type)) {
@@ -173,7 +195,7 @@ namespace ebmgen {
             if (!int_type || !int_type->bit_size || *int_type->bit_size == 0 || *int_type->bit_size > 64) {
                 return std::nullopt;
             }
-            const auto bits = *int_type->bit_size;
+            const auto bits = fits_declared_type(strip_paren(e)) ? *int_type->bit_size : width_of(*int_type->bit_size);
             if (int_type->is_signed) {
                 return Bounds{-(Int(1) << (bits - 1)), (Int(1) << (bits - 1)) - 1};
             }
