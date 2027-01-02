@@ -6,7 +6,7 @@
 
 ## 状態
 
-決定 (2026-12-29、user が承認)。
+決定 (2026-12-29、user が承認)。Rust と Zig の種類、Lua の table は 2027-01-02 に承認。
 
 ## 判断
 
@@ -290,7 +290,7 @@ EBM に足す物:
 
 試験は `test/range_short` (どちらの種類になるか) と `failing_reader.py` (読み手の失敗)。
 
-## Rust と Zig の種類 (提案、2027-01-02、未承認)
+## Rust と Zig の種類 (2027-01-02 承認: Rust は R-b、Zig は下の 3 行)
 
 4 の「型・enum で分けられる」の Rust と Zig の形。公開 API が変わるので operator の判断を待つ。
 

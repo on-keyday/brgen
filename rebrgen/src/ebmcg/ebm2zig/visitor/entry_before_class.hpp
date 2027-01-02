@@ -1281,6 +1281,10 @@ DEFINE_VISITOR(entry_before) {
             rctx.config().use_range_reader = true;
             return CODELINE("return brgen_input_ends(@TypeOf(", rctx.config().function_reader, ")); // ", escaped);
         }
+        // a form that the generated code cannot do yet
+        if (rctx.error_report.kind == ebm::ErrorKind::UNSUPPORTED) {
+            return CODELINE("return error.Unsupported; // ", escaped);
+        }
         return CODELINE("return error.ValidationFailed; // ", escaped);
     };
 
@@ -1511,7 +1515,7 @@ DEFINE_VISITOR(entry_before) {
                 w.writeln("var ", io_, " = sub_range.writer();");
                 w.writeln("_ = &", io_, ";");
                 w.write(do_io.to_writer());
-                w.writeln("if (sub_range.left != 0) return error.LengthMismatch;");
+                w.writeln("if (sub_range.left != 0) return error.ValidationFailed; // fewer bytes than the length of the range");
             }
             w.writeln("}");
         }

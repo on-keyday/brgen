@@ -245,13 +245,13 @@ fn brgen_reader_as(parent: anytype, stream: *std.io.FixedBufferStream([]const u8
     }
     if (ctx.config().use_range_writer) {
         w.write_unformatted(R"(// The writer of a range of a known length: the bytes go on to `parent`, more than the length
-// is error.NoSpaceLeft, and `left` is what is still to be written. Its type does not depend on the
+// is error.ValidationFailed (the value does not fit the range), and `left` is what is still to be written. Its type does not depend on the
 // parent, so a format that holds itself is not a new type at each level.
 const BrgenRangeWriter = struct {
     parent: std.io.AnyWriter,
     left: usize,
     fn write(self: *BrgenRangeWriter, bytes: []const u8) anyerror!usize {
-        if (bytes.len > self.left) return error.NoSpaceLeft;
+        if (bytes.len > self.left) return error.ValidationFailed;
         const n = try self.parent.write(bytes);
         self.left -= n;
         return n;

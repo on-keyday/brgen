@@ -24,16 +24,18 @@ try frame.decode(stream.reader(), allocator);
 
 ## エラー
 
-Zig の error は名前だけで、道 (field の名前) や位置を持たない。生成した code の error の名前と、ADR 0074 の種類の対応:
+Zig の error は名前だけで、道 (field の名前) や位置を持たない (ADR 0074 で決めた。名前は std の reader / writer の物を変えずに使う)。生成した code の error の名前と、ADR 0074 の種類の対応:
 
 | error | 種類 | いつ |
 |---|---|---|
 | `error.EndOfStream` | short input | decode で入力が終わった (std の reader の物)。配列の後ろの field が入る分が無い時もこれ。続きが届けば decode できるかもしれない |
-| `error.ValidationFailed` | decode では invalid、encode では value | decode: .bgn の検査、長さの決まった範囲 (`input.subrange(n)`) の中で足りない、範囲の offset が大きさにならない。encode: .bgn の検査、要素の数が長さと違う、union が条件と別の case を持つ。まだ書けない形 (`a subrange with an offset cannot be written yet`) もこれ |
-| `error.LengthMismatch` | value | encode: 長さの決まった範囲に書いた byte 数が、その長さと違う |
+| `error.ValidationFailed` | decode では invalid、encode では value | decode: .bgn の検査、長さの決まった範囲 (`input.subrange(n)`) の中で足りない、範囲の offset が大きさにならない。encode: .bgn の検査、要素の数が長さと違う、union が条件と別の case を持つ、長さの決まった範囲に書いた byte 数がその長さと違う |
+| `error.Unsupported` | unsupported | 生成した code がまだできない形 (`a subrange with an offset cannot be written yet` など) |
 | `error.Unseekable` | unsupported | peek する format を、seek できない reader (pipe など) から decode した。`std.io.bufferedReader` を通す |
 | `error.OutOfMemory` | (allocator の失敗) | decode の allocator が取れなかった |
 | writer の error (`error.NoSpaceLeft` など) | short output | encode: writer が返した error をそのまま返す |
+
+2027-01-02 まで: `error.LengthMismatch` (今は `error.ValidationFailed`)、まだ書けない形は `error.ValidationFailed` (今は `error.Unsupported`)、範囲に長さより多く書くと `error.NoSpaceLeft` (今は `error.ValidationFailed`)。
 
 decode の `error.EndOfStream` は「続きがあれば進めるかもしれない」、`error.ValidationFailed` は「続きを足しても直らない」で、この 2 つで分けられる。
 

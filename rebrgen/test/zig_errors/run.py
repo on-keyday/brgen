@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Checks which error of ebm2zig a failed decode gives (ADR 0074): error.EndOfStream where more input may
-help (short input), error.ValidationFailed where the data are wrong (invalid).
+"""Checks which error of ebm2zig a failed decode or encode gives (ADR 0074): error.EndOfStream where more
+input may help (short input), error.ValidationFailed where the data are wrong (invalid) or the value does
+not fit (value, in an encode), error.Unsupported for a form that the generated code cannot do yet.
 
 The formats and the inputs are those of exception_errors (test/exception_errors/probe.bgn), as in
 ts_errors. An error set carries no data, so only the name is checked.
@@ -71,6 +72,16 @@ DECODE = [
     ("ArithAdd64", "ffffffffffffffff 0000000000000002", WRONG),
 ]
 
+# (format, input in hex that decodes, a change of the decoded value (Zig, of `x`), the error of the encode or OK)
+ENCODE = [
+    ("Range", "04 00010002", "", "OK"),
+    # fewer / more bytes than the length of the range: the value does not fit
+    ("Range", "04 00010002", "x.n = 5;", WRONG),
+    ("Range", "04 00010002", "x.n = 3;", WRONG),
+    # a range at an offset cannot be written yet
+    ("Ranges", "050209090102000000030707", "", "Unsupported"),
+]
+
 # the formats of this test, after those of probe.bgn
 BEFORE = """
 format Before:
@@ -127,6 +138,24 @@ fn show(comptime T: type, comptime data: []const u8, allocator: std.mem.Allocato
     }
 }
 
+fn encode(comptime T: type, comptime data: []const u8, comptime change: fn (*T) void, allocator: std.mem.Allocator) void {
+    const bytes = hex(data);
+    var stream = std.io.fixedBufferStream(&bytes);
+    var x: T = .{};
+    x.decode(stream.reader(), allocator) catch |err| {
+        std.debug.print("CASE decode {s}\\n", .{@errorName(err)});
+        return;
+    };
+    change(&x);
+    var out: [256]u8 = undefined;
+    var ws = std.io.fixedBufferStream(&out);
+    if (x.encode(ws.writer())) |_| {
+        std.debug.print("CASE OK\\n", .{});
+    } else |err| {
+        std.debug.print("CASE {s}\\n", .{@errorName(err)});
+    }
+}
+
 pub fn main() void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
@@ -153,15 +182,19 @@ def main() -> int:
         out = sp.run([WORK_DIR / "tool" / "ebm2zig", "-i", work / "probe.ebm"], check=True, capture_output=True).stdout
         (work / "probe.zig").write_bytes(out)
         calls = [f'    show(g.{format}, "{data.replace(" ", "")}", allocator);' for format, data, _ in DECODE]
+        calls += [f'    encode(g.{format}, "{data.replace(" ", "")}", struct {{ fn f(x: *g.{format}) void {{ {change or "_ = x;"} }} }}.f, allocator);'
+                  for format, data, change, _ in ENCODE]
         (work / "main.zig").write_text(MAIN + "\n".join(calls) + "\n}\n", encoding="utf-8")
         env = dict(os.environ, ZIG_GLOBAL_CACHE_DIR=str(work / "cache"), ZIG_LOCAL_CACHE_DIR=str(work / "cache"))
         r = sp.run([zig, "run", "main.zig"], cwd=work, capture_output=True, text=True, env=env)
         got = [line[5:] for line in r.stderr.splitlines() if line.startswith("CASE ")]
-        for i, (format, data, want) in enumerate(DECODE):
+        cases = [(f"{format} {data}", want) for format, data, want in DECODE]
+        cases += [(f"encode {format} {data} {change}".rstrip(), want) for format, data, change, want in ENCODE]
+        for i, (name, want) in enumerate(cases):
             line = got[i] if i < len(got) else "(nothing)"
             ok = line == want
             fails += not ok
-            print(("PASS " if ok else "FAIL ") + f"{format} {data}: {line}" + ("" if ok else f"   want: {want}"))
+            print(("PASS " if ok else "FAIL ") + f"{name}: {line}" + ("" if ok else f"   want: {want}"))
         if fails:
             print(r.stderr[-3000:])
     finally:
