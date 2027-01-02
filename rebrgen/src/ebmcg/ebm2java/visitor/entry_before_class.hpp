@@ -650,7 +650,8 @@ DEFINE_VISITOR(entry_before) {
             return CODELINE(type.to_writer(), " ", name, " = null;");  // a BgnInput, of the package
         }
         MAYBE(default_, as_DEFAULT_VALUE(fctx, fctx.field_decl.field_type));
-        auto default_txt = default_.to_string();
+        MAYBE(fixed, fixed_initial_value(fctx, fctx.item_id));
+        auto default_txt = fixed ? *fixed : default_.to_string();
         // Generator-numbered storage (union fields etc.) is private; access
         // goes through the property accessors.
         const char* visibility = is_nil(fctx.field_decl.name) ? "private" : "public";

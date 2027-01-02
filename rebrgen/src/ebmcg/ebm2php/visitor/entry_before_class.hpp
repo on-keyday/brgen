@@ -435,7 +435,8 @@ DEFINE_VISITOR(entry_before) {
                             // a union field has no value until one of its members is set
                             return {};
                         }
-                        w.writeln("$this->", ctx.identifier(field_ref), " = ", default_->to_writer(), ";");
+                        MAYBE(fixed, fixed_initial_value(ctx, field_ref));
+                        w.writeln("$this->", ctx.identifier(field_ref), " = ", fixed ? *fixed : default_->to_string(), ";");
                     }
                     return {};
                 }));

@@ -578,6 +578,10 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(init, d_field_init(ctx, ctx.field_decl.field_type));
         // a recursive format and an array of them are made where the format is made
         // (d_struct_default), not by a field default
+        MAYBE(fixed, fixed_initial_value(ctx, ctx.item_id, [&](const ebm::TypeRef& from, std::string text) { return d_to_kept(ctx, from, ctx.field_decl.field_type, std::move(text)); }));
+        if (fixed) {
+            init = " = " + *fixed;
+        }
         return CODELINE(type.to_writer(), " ", ctx.identifier(), init, ";");
     };
 

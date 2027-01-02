@@ -569,6 +569,10 @@ DEFINE_VISITOR(entry_before) {
             default:
                 break;
         }
+        MAYBE(fixed, fixed_initial_value(ctx, ctx.item_id));
+        if (fixed) {
+            init = " = " + *fixed;
+        }
         return CODELINE(type.to_writer(), " ", name, init, ctx.config().endof_statement);
     };
 

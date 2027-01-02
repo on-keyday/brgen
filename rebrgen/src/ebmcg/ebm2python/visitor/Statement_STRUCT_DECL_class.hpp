@@ -79,7 +79,8 @@ DEFINE_VISITOR(Statement_STRUCT_DECL) {
                     return {};
                 }
                 MAYBE(default_, as_DEFAULT_VALUE(ctx, field_decl->field_type));
-                w.writeln("self.", field_name, " = ", default_.to_writer());
+                MAYBE(fixed, fixed_initial_value(ctx, field_ref));
+                w.writeln("self.", field_name, " = ", fixed ? *fixed : default_.to_string());
             }
             return {};
         });

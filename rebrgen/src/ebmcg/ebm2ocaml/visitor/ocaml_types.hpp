@@ -355,7 +355,8 @@ namespace CODEGEN_NAMESPACE {
                 }
                 MAYBE(type, ctx.visit(decl->field_type));
                 MAYBE(init, as_DEFAULT_VALUE(ctx, decl->field_type));
-                fields.push_back(Field{std::string(ctx.identifier(field_ref)), type.to_string(), init.to_string()});
+                MAYBE(fixed, fixed_initial_value(ctx, field_ref));
+                fields.push_back(Field{std::string(ctx.identifier(field_ref)), type.to_string(), fixed ? *fixed : init.to_string()});
                 return {};
             }));
             std::string record;

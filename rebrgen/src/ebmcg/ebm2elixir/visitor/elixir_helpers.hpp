@@ -293,7 +293,16 @@ namespace CODEGEN_NAMESPACE {
                        }
                        else {
                            MAYBE(text, default_value(ctx, field->field_type));
-                           value = std::move(text);
+                           // there is no function here that could do a statement first
+                           std::vector<code::Stmt> before;
+                           auto* outer = std::exchange(ctx.config().sink, &before);
+                           auto fixed_or_error = fixed_initial_value(ctx, ref);
+                           ctx.config().sink = outer;
+                           MAYBE(fixed, std::move(fixed_or_error));
+                           if (!before.empty()) {
+                               return unexpect_error("ebm2elixir: the constant of the field {} needs a statement", ctx.identifier(ref));
+                           }
+                           value = fixed ? *fixed : std::move(text);
                        }
                        result.emplace_back(ctx.identifier(ref), std::move(value));
                        return {};

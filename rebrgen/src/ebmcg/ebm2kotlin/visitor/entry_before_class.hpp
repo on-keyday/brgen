@@ -567,6 +567,10 @@ DEFINE_VISITOR(entry_before) {
             return CODELINE("var ", ctx.identifier(), ": Any? = null");
         }
         MAYBE(default_, kotlin_kept_default(ctx, ctx.field_decl.field_type));
+        MAYBE(fixed, fixed_initial_value(ctx, ctx.item_id, [&](const ebm::TypeRef& from, std::string text) { return kotlin_to_kept(ctx, from, ctx.field_decl.field_type, std::move(text)); }));
+        if (fixed) {
+            default_ = *fixed;
+        }
         return CODELINE("var ", ctx.identifier(), ": ", type.to_writer(), " = ", default_);
     };
 

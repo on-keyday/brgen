@@ -640,6 +640,10 @@ DEFINE_VISITOR(entry_before) {
                 default_ = k;
             }
         }
+        MAYBE(fixed, fixed_initial_value(ctx, ctx.item_id, [&](const ebm::TypeRef& from, std::string text) { return jl_to_kept(ctx, from, ctx.field_decl.field_type, std::move(text)); }));
+        if (fixed) {
+            default_ = *fixed;
+        }
         if (is_nil(ctx.field_decl.parent_struct)) {
             // a field outside of all formats is a variable of the file
             ctx.config().global_section.writeln(ctx.identifier(), "::", type.to_writer(), " = ", default_);

@@ -712,7 +712,8 @@ DEFINE_VISITOR(entry_before) {
         }
         MAYBE(type, fctx.visit(fctx.field_decl.field_type));
         MAYBE(default_, as_DEFAULT_VALUE(fctx, fctx.field_decl.field_type));
-        auto default_txt = default_.to_string();
+        MAYBE(fixed, fixed_initial_value(fctx, fctx.item_id));
+        auto default_txt = fixed ? *fixed : default_.to_string();
         // Generator-numbered storage (union fields etc.) is internal (not
         // private: dispatchers on the outer format reach through arm-class
         // boundaries); access goes through the property accessors.

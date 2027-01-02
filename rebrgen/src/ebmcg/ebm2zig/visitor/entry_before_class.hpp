@@ -986,6 +986,10 @@ DEFINE_VISITOR(entry_before) {
                     break;
             }
         }
+        MAYBE(fixed, fixed_initial_value(fctx, fctx.item_id));
+        if (fixed) {
+            default_val = " = " + *fixed;
+        }
         return CODELINE(name, ": ", type.to_writer(), default_val, ",");
     };
 

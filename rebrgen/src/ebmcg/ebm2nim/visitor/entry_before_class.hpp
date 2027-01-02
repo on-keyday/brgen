@@ -595,7 +595,8 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(type, ctx.visit(ctx.field_decl.field_type));
         // the elements of a fixed length array that are not zero (a recursive format) are made where
         // the format is made (nim_struct_default), not by a field default
-        return CODELINE(nim_export(ctx.identifier()), ": ", type.to_writer());
+        MAYBE(fixed, fixed_initial_value(ctx, ctx.item_id, [&](const ebm::TypeRef& from, std::string text) { return nim_to_kept(ctx, from, ctx.field_decl.field_type, std::move(text)); }));
+        return CODELINE(nim_export(ctx.identifier()), ": ", type.to_writer(), fixed ? " = " + *fixed : "");
     };
 
     // A format is an object in the type section; its procs come after all types
@@ -775,7 +776,16 @@ DEFINE_VISITOR(entry_before) {
     config.identifier_custom = [](Context_Expression_IDENTIFIER& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (auto member = ctx.template get_field<"enum_member_decl">(from_weak(ctx.id))) {
+            if (ctx.config().fixed_values.writing) {
+                // the constants of the members are declared after all types, so the value is written
+                MAYBE(raw, nim_enum_raw_type(ctx, from_weak(member->enum_decl)));
+                MAYBE(v, enum_member_value(ctx, from_weak(ctx.id)));
+                return CODE(ctx.identifier(from_weak(member->enum_decl)), "(bgnKeep(", raw, ", ", v, "))");
+            }
             return CODE(nim_enum_member(ctx.identifier(from_weak(member->enum_decl)), ctx.identifier(from_weak(ctx.id))));
+        }
+        if (auto value = constant_in_initial_value(ctx, from_weak(ctx.id)); !is_nil(value)) {
+            return ctx.visit(value);
         }
         // a field of the format, in a proc: it keeps the type of its width
         if (auto field = ctx.template get_field<"field_decl">(from_weak(ctx.id)); field && !is_nil(field->parent_struct) && !ctx.config().as_place) {
@@ -1128,6 +1138,9 @@ DEFINE_VISITOR(entry_before) {
 
     config.enum_member_custom = [](Context_Expression_ENUM_MEMBER& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
+        if (ctx.config().fixed_values.writing) {
+            return ctx.visit(ctx.member);  // see identifier_custom
+        }
         MAYBE(member_name, ctx.identifier(ctx.member));
         return CODE(nim_enum_member(ctx.identifier(ctx.enum_decl), member_name));
     };
