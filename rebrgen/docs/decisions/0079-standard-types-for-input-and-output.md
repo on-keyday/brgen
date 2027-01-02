@@ -6,7 +6,7 @@
 
 ## 状態
 
-採用 (2027-01-02)。ebm2swift と ebm2dart は実装した。ebm2kotlin と、Java / C# / Scala は別に進めている。ebm2php はまだ変えていない。
+採用 (2027-01-02)。ebm2swift、ebm2dart、ebm2kotlin、ebm2java、ebm2csharp、ebm2scala、ebm2d、ebm2nim、ebm2julia は実装した。ebm2odin は前からこの形。ebm2php はまだ変えていない。
 下の「具体例」の数は、試作を int-1230c の生成物と比べた物である。実装の数は「実装」の節にある。
 
 ## 判断
@@ -48,6 +48,66 @@
 - `--runtime-import=<URI>` を足した。2 つ目の file は、1 つ目の `BgnException` を import して使う。両方を import する program で、
   例外の名前がぶつからない。付けなければ、file ごとに別の例外になる (今までと同じ)。
 - 速さは変わらない (同じ測り方で 0.93〜1.06。変更前と後の範囲は、どの形式でも重なる)。
+
+### Kotlin
+
+- `BgnReader`、`BgnWriter`、`Bgn` と、それを引数に取る `_decode` / `_encode`、`input = data` の field は `internal` になった。
+  `private` にはできない (同じ file の public な class の method の引数に出せない)。`internal` は module の中の名前の衝突を無くさない
+  ので、同じ module に 2 つの生成物を置く時は今まで通り `--package` を分けるか `--no-runtime` を使う。
+- 公開の入口は `decode(ByteArray, offset): Pair<T, Int>` と `encode(): ByteArray` で、前から同じ。
+- 整数を読む時と書く時に、1 つごとの配列を作らない (reader と writer の配列を直に読み書きする)。
+- 速さ (交互に 5 回、中央値、変更前を 1): decode dns 0.57、bgp 0.68、ws 0.88、ws 64 KiB 0.99。encode 0.95、1.14、1.00、0.99 (差は無い)。
+- 利用者が直す事: `BgnReader` / `BgnWriter` を自分で作って `_decode` / `_encode` を呼んでいたら、`decode(data, offset)` と `encode()`
+  にする。次の位置は `decode` の 2 つ目の値、失敗の位置と不足の数は `BgnException.offset` / `.needed`。
+
+### Java、C#、Scala
+
+- 公開の入口を足した。3 言語とも同じ働き: 渡した byte 列と始めの位置、返すのは終わりの位置。
+
+  | | decode | encode |
+  | --- | --- | --- |
+  | Java | `int decode(byte[] data, int offset)`、`int decode(byte[] data)` | `byte[] encode()` |
+  | C# | `int decode(byte[] data, int offset)`、`int decode(byte[] data)` | `byte[] encode()` |
+  | Scala | `def decode(data: Array[Byte], offset: Int): Int`、`decode(data: Array[Byte])` | `def encode(): Array[Byte]` |
+
+  wrapper の状態変数がある format では、その引数が後ろに付く。`offset` が byte 列の外なら `BgnError` (UNSPECIFIED)。
+  object に読む形なので、失敗した時、object には失敗より前に読めた field が入っている。
+- `BgnInput` / `BgnOutput` と、それを取る `decode` / `encode`、`input = data` の field は、Java では package の中、C# では
+  `internal`、Scala では生成物の object の中 (`private[<object>]`) になった。Java と C# の stream の入口
+  (`InputStream` / `OutputStream`、`System.IO.Stream`) は今まで通り (`--no-stream-io` で消せる)。
+- 標準の型にしなかった理由:
+  - Java / Scala の `java.nio.ByteBuffer`: 失敗の位置 (ADR 0074) に要る「一番外の入力での位置」を持てないので、包む class が残る。
+    JVM では配列の上の class より速くない (Kotlin の試作の数。Java と Scala では測っていない)。
+  - C# の `ReadOnlySpan<byte>`: ref struct は class の field (`input = data` と範囲の入力) にも lambda にも置けない。span を取る入口は
+    配列へ写す事になる (測っていない)。
+- 整数は今も 1 つずつ `byte[]` を作って読む (ebmgen が読みを `readBytes` と shift に下ろしている)。この変更では変えていない。
+- 速さは変わらない (同じ codec。交互に 5 回の中央値で、Java 0.95〜1.02、C# 0.95〜1.03、Scala 0.87〜1.02)。
+- 利用者が直す事: `new X.BgnInput(bytes)` を作って `decode(in)` を呼び、`in.offset` や `in.remaining()` を見ていたら、
+  `int end = value.decode(bytes)` にして `bytes.length - end` を見る。`encode(new X.BgnOutput())` と `out.toBytes()` は `encode()` にする。
+  同じ package (Java、Scala は object の中だけ) や assembly (C#) からは前の形も呼べるが、中の物である。
+  sample_app/certview の `Der.read` / `Der.write` はこの形に直した。
+
+### D、Nim、Julia
+
+- 標準の型の入口は前からある (D: `const(ubyte)[]` / `ubyte[]`、Nim: `openArray[byte]` / `seq[byte]`、Julia: `AbstractVector{UInt8}` /
+  `Vector{UInt8}`)。整数も配列を作らずに読んでいる。
+- 「今ある値へ読む」入口を足した。3 言語とも同じ働き: 渡した byte 列と始めの位置、返すのは次の値が始まる位置。失敗した時、値には
+  失敗より前に読めた field が入っている。
+  - D: `size_t decodeInto(const(ubyte)[] input, size_t pos = 0)`。`decodeInto` は予約した名前に足した (`.bgn` の名前は `decodeInto_` になる)。
+  - Nim: `proc decodeInto*(self: var T, data: openArray[byte], pos: int = 0): int`
+  - Julia: `decode!(self::T, data, pos = firstindex(data))` (位置は Julia の添字)
+- `BgnReader` / `BgnWriter` を取る format ごとの `decode` / `encode` は、D では `private` (module の中)、Nim では export しない。
+  Julia には隠す手段が無い (同じ generic 関数の method) ので、文書で中の物と決めた。
+- runtime の型と関数 (`BgnReader`、`bgnReader` など) は、`--runtime-module` で 2 つ目の file が使うので、module の外に見えるまま。
+  runtime の先頭の comment と各言語の文書に「中の物」と書いた。
+- 生成物の decode と encode の本体は変わらない (websocket、bgp、dns_packet、elf の生成物を前後で比べ、違いは可視性と足した入口と
+  comment だけ)。速さは測っていない。
+- 利用者が直す事は web/doc の d_output.md、nim_output.md、julia_output.md に書いた。
+
+### Odin
+
+- 変えていない。`Bgn_Reader` / `Bgn_Writer`、`bgn_decode_<Format>` / `bgn_encode_<Format>` は前から `@(private)` で、
+  公開は `decode_<Format>([]u8)` / `encode_<Format>` / `encode_into_<Format>` だけ。
 
 ## 動機
 
