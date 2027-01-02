@@ -7,13 +7,13 @@ namespace CODEGEN_NAMESPACE {
     // The runtime of the generated code, in the package of the file (ADR 0086). SystemVerilog has no
     // exception: a function that can fail returns a BgnError handle, and null when it did not fail.
     // The runtime does not call $fatal or $error (they stop the testbench of the user).
-    inline constexpr std::string_view sv_runtime = R"SV(// the kinds of a failure (ADR 0074)
+    inline constexpr std::string_view sv_runtime = R"SV(// the kinds of a failure
 typedef enum int {
-    BGN_SHORT_INPUT,
-    BGN_INVALID,
-    BGN_VALUE,
-    BGN_SHORT_OUTPUT,
-    BGN_UNSUPPORTED
+    BGN_SHORT_INPUT,   // the input ends too early: more input may decode
+    BGN_INVALID,       // the input is wrong
+    BGN_VALUE,         // a value of the object cannot be written
+    BGN_SHORT_OUTPUT,  // the output is too short
+    BGN_UNSUPPORTED    // the format needs what this code does not do
 } bgn_error_kind;
 
 // A size or an index of .bgn (usize): unsigned, as a length of 2^64 - 1 is one
