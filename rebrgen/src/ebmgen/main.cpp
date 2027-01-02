@@ -140,7 +140,7 @@ struct Flags : futils::cmdline::templ::HelpOption {
         ctx.VarBool(&print_output_size, "output-size", "print output size to stderr (for debugging)");
         ctx.VarBool(&verify_uniqueness, "verify-uniqueness", "verify uniqueness of identifiers during conversion (for debugging)");
         ctx.VarBool(&very_slow_bit_ops, "very-slow-bit-ops", "derive bit-stream (very slow bit ops) encode/decode variants (experimental)");
-        ctx.VarBool(&encode_without_checks, "encode-without-checks", "add encode_without_checks to each format: an encode that writes values that decode refuses (for tests of the reader)");
+        ctx.VarBool(&encode_without_checks, "encode-without-checks", "add encode_without_checks to each format: an encode that writes values that decode refuses (for tests of the reader; it may not end if a check of the .bgn is what ends a loop)");
     }
 };
 

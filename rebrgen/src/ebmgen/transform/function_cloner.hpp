@@ -34,6 +34,16 @@ namespace ebmgen {
         }
     }
 
+    // The functions share the declaration of a constant, as encode and decode do: some languages write it
+    // outside of them
+    inline bool is_shared_declaration(const ebm::StatementBody& body) {
+        if (is_decl_boundary(body.kind)) {
+            return true;
+        }
+        auto* var = body.var_decl();
+        return var && var->decl_kind() == ebm::VariableDeclKind::CONSTANT;
+    }
+
     // Copies the body of a function for a second function that is made from it. What is not the same
     // in the second one is in clone_stmt and clone_expr of each pass.
     struct FunctionCloner {

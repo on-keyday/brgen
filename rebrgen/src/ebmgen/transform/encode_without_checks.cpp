@@ -362,11 +362,7 @@ namespace ebmgen {
                 return it->second;
             }
             MAYBE(stmt, ctx.repository().get_statement(ref));
-            if (is_decl_boundary(stmt.body.kind)) {
-                return ref;
-            }
-            if (auto* var = stmt.body.var_decl(); var && var->decl_kind() == ebm::VariableDeclKind::CONSTANT) {
-                // encode and decode have the same one; some languages write it outside of them
+            if (is_shared_declaration(stmt.body)) {
                 return ref;
             }
             MAYBE(new_id, ctx.repository().new_statement_id());

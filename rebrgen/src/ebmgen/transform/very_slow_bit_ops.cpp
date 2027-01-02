@@ -918,7 +918,7 @@ namespace ebmgen {
             if (!stmt) {
                 return unexpect_error("very_slow_bit_ops: statement {} not found", get_id(ref));
             }
-            if (is_decl_boundary(stmt->body.kind)) {
+            if (is_shared_declaration(stmt->body)) {
                 return ref;
             }
             MAYBE(new_id, ctx.repository().new_statement_id());

@@ -50,7 +50,8 @@ Built executables go to `tool/`.
 ./tool/ebmgen -i format.ebm --interactive
 
 # also add encode_without_checks to each format: it writes a packet that decode must refuse,
-# for tests (docs/decisions/0087-encode-without-checks.md)
+# for tests (docs/decisions/0087-encode-without-checks.md). It may not end for a value that a check refuses,
+# where that check is what makes a loop of the .bgn end
 ./tool/ebmgen -i format.bgn -o format.ebm --encode-without-checks
 ```
 
