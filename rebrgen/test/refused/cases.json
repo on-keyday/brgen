@@ -368,7 +368,6 @@
             "ebm2kotlin",
             "ebm2llvm",
             "ebm2php",
-            "ebm2ruby",
             "ebm2scala",
             "ebm2swift",
             "ebm2ts",

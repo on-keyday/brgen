@@ -352,6 +352,7 @@ DEFINE_VISITOR(entry_before) {
     // 0038 requires.
 
     // Error report: raise Ruby exception.
+    config.failure_is_exception = true;
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         // ADR 0074: <path>: <what>, which _bgn_error puts together
