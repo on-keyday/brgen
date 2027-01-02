@@ -547,7 +547,10 @@ class Nim(Language):
         for type_, names in getters.items():
             lines.append(f"proc crossGetters(v: {type_}, res: var seq[(string, string)]) =")
             for g in names:
-                lines.append("  try:")
+                # a getter of a field that is there already does not count (canonical): it is not
+                # dumped, which would double the text at each level of a recursive format
+                lines.append(f'  if not crossHas(res, "{g.strip("`")}"):')
+                lines.append("   try:")
                 lines.append(f"    let g = v.{g}")
                 lines.append("    when typeof(g) is Option:")
                 lines.append(f'      if g.isSome: res.add(("?{g.strip("`")}", crossDump(g.get)))')
@@ -555,7 +558,7 @@ class Nim(Language):
                 lines.append(f'      if g != nil: res.add(("?{g.strip("`")}", crossDump(g)))')
                 lines.append("    else:")
                 lines.append(f'      res.add(("?{g.strip("`")}", crossDump(g)))')
-                lines.append("  except CatchableError: discard")
+                lines.append("   except CatchableError: discard")
         found = {}
         names = self.code_names(ebm, dir)
         for f in formats:
@@ -921,10 +924,14 @@ def no_core():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
 
-def run_variant(command, cases: pl.Path, count: int, args, reuse=False, leaks: list | None = None) -> list[dict]:
+def run_variant(command, cases: pl.Path, count: int, args, reuse=False, leaks: list | None = None,
+                problems: list | None = None) -> list[dict]:
     """Runs all cases in one process; after a death or a hang, goes on from the next case.
-    With `leaks`, the memory that a program did not free when it ends is reported there."""
+    With `leaks`, the memory that a program did not free when it ends is reported there.
+    A program that writes more than --max-output MB for the cases is stopped, and the rest are
+    not run: that is a problem (in `problems`), not a difference."""
     results: list[dict] = []
+    written = 0
     env = dict(os.environ, GOMEMLIMIT="1GiB", GOTRACEBACK="none", GOMAXPROCS="2",
                ASAN_OPTIONS="allocator_may_return_null=0:max_allocation_size_mb=512:"
                f"detect_leaks={int(leaks is not None)}")
@@ -950,6 +957,14 @@ def run_variant(command, cases: pl.Path, count: int, args, reuse=False, leaks: l
                 chunk = os.read(p.stdout.fileno(), 1 << 20)
                 if not chunk:
                     break
+                written += len(chunk)
+                if written > args.max_output << 20:
+                    p.kill()
+                    p.stdout.close()
+                    p.wait()
+                    if problems is not None:
+                        problems.append(f"stopped: more than {args.max_output} MB of output, at case {len(results) + (rest + chunk).count(b'\n')}")
+                    return results + [{"s": "not run"}] * (count - len(results))
                 deadline = time.monotonic() + args.timeout
                 *lines, rest = (rest + chunk).split(b"\n")
                 results += [json.loads(line) for line in lines]
@@ -1216,9 +1231,13 @@ def test_source(source: str, formats: dict[str, list[bytes]], languages, work: p
                     lang_cases.write_text("".join(f"{names.get(f, f)}\t{d.hex()}\n" for f, d in cases), encoding="utf-8")
                 for variant, command in commands.items():
                     leaks = [] if lang.finds_leaks and not args.no_asan else None
-                    outcomes[variant] = run_variant(command, lang_cases, len(cases), args, leaks=leaks)
+                    stopped: list[str] = []
+                    outcomes[variant] = run_variant(command, lang_cases, len(cases), args, leaks=leaks, problems=stopped)
+                    result["problems"] += [(variant, text) for text in stopped]
                     if args.reuse:
-                        outcomes[variant + REUSED] = run_variant(command, lang_cases, len(cases), args, reuse=True, leaks=leaks)
+                        stopped = []
+                        outcomes[variant + REUSED] = run_variant(command, lang_cases, len(cases), args, reuse=True, leaks=leaks, problems=stopped)
+                        result["problems"] += [(variant + REUSED, text) for text in stopped]
                     result["problems"] += [(variant, text) for text in leaks or []]
                 refused = [f for i, (f, _) in enumerate(cases) if not commands or any(outcomes[v][i]["s"] == "refused" for v in commands)]
                 for f in dict.fromkeys(refused):
@@ -1301,6 +1320,7 @@ def main():
     p.add_argument("--max-size", type=int, default=65536)
     p.add_argument("--timeout", type=float, default=5, help="seconds for one case")
     p.add_argument("--max-restarts", type=int, default=20)
+    p.add_argument("--max-output", type=int, default=512, help="MB of output of one program for the cases of one source")
     p.add_argument("--min-free-gb", type=float, default=4)
     p.add_argument("--no-asan", action="store_true")
     p.add_argument("--keep", action="store_true", help="keep the work directory")

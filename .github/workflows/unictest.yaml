@@ -216,9 +216,10 @@ jobs:
               array_copy/run.py -l cpp,rust,rust-zero-copy,zig,llvm,rmw,ada
               eval_order/run.py -l c,cpp,rust,rust-zero-copy,zig,llvm,rmw,ada
           - name: cross_language
-            deps: ebm2go ebm2python ebm2ts ebm2cpp
+            deps: ebm2go ebm2python ebm2ts ebm2cpp ebm2nim
             tests: |
               cross_language/run.py
+              cross_language/run.py -l go,nim --reuse -f recursive_function|generics_recursive|recursive_member
           - name: subrange_offset-1
             deps: ebm2python ebm2go ebm2ts ebm2rust ebm2zig ebm2llvm ebm2dart ebm2elixir ebm2php ebm2lua ebm2ruby
             tests: |

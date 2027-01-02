@@ -34,6 +34,14 @@ proc crossName(k: string): string =
   if soft:
     result = "?" & result
 
+# a field of this name is in res already: run.py compares names without case and `_`, and a getter
+# ("?name") of a field that is there does not count
+proc crossHas(res: seq[(string, string)], name: string): bool =
+  let n = crossName(name).replace("_", "").toLowerAscii
+  for (k, _) in res:
+    if crossName(k).replace("_", "").toLowerAscii == n:
+      return true
+
 proc crossInt(v: int64): string =
   if v < 0: crossJson("i64:" & $v) else: $v
 
