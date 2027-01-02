@@ -13,7 +13,7 @@ weight: 13
 ```sh
 ebmgen -i frame.bgn -o frame.ebm
 ebm2swift -i frame.ebm -o Frame.swift
-# 同じ module の 2 つ目からは runtime (BgnError, BgnReader, BgnWriter, Bgn) を書かない
+# 同じ module の 2 つ目からは、共有する BgnError を書かない
 ebm2swift -i other.ebm --no-runtime -o Other.swift
 ```
 
@@ -24,6 +24,10 @@ let (value, next) = try Message.decode(bytes)          // next: 読み終えた�
 let (second, _) = try Message.decode(bytes, at: next)  // 続きから
 let out = try value.encode()
 ```
+
+入力も出力も `[UInt8]` で、自前の reader や writer の型は無い。中で使う関数は `fileprivate` なので、
+module に見えるのは format の型と `BgnError` だけになる。中では、入力の残りを `ArraySlice<UInt8>` として持つ
+(byte を写さず、添字が元の配列での位置になる。ADR 0079)。
 
 ## エラー
 
@@ -45,7 +49,7 @@ program で分けるのは `kind` でする。
 | `.shortInput` | 入力が終わった。続きが届けば decode できるかもしれない |
 | `.invalid` | 入力が誤り。続きを足しても直らない。長さの決まった範囲 (`input.subrange(n)`) の中で足りない時もこれ |
 | `.value` | encode できない値 (検査に合わない、bit に入らない、union が条件と別の case を持つ) |
-| `.shortOutput` | 書く先が足りない。Swift では出ない (`BgnWriter` は伸びる。他の言語と揃えるための名前) |
+| `.shortOutput` | 書く先が足りない。Swift では出ない (出力の配列は伸びる。他の言語と揃えるための名前) |
 | `.unsupported` | 生成した code ができない事 |
 | `.unspecified` | 分からない (`BgnError("...")` で作った物、添字の外れなど runtime の helper の失敗) |
 

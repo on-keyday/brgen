@@ -24,4 +24,4 @@
 /*DO NOT EDIT ABOVE SECTION MANUALLY*/
 
 FILE_EXTENSIONS(".swift");
-DEFINE_BOOL_FLAG(no_runtime, false, "no-runtime", "Do not write the runtime (BgnReader, BgnWriter, Bgn): for a second file of the same module");
+DEFINE_BOOL_FLAG(no_runtime, false, "no-runtime", "Do not write BgnError, which the files of a module share: for a second file of the same module");

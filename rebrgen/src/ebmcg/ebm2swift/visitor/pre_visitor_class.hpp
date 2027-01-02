@@ -34,7 +34,7 @@ DEFINE_VISITOR(pre_visitor) {
         "Bool", "Float", "Double", "String", "Character", "Array", "Dictionary", "Set", "Optional",
         "Error", "Never", "Void", "AnyObject", "Equatable", "Hashable", "RawRepresentable", "Result",
         "print", "min", "max", "abs", "precondition", "fatalError", "assert", "type",
-        "Bgn", "BgnReader", "BgnWriter", "BgnError"};
+        "ArraySlice", "StaticString", "Bgn", "BgnError"};
     ebmcodegen::util::set_class_identifier_modifier<InitialContext>(ctx, std::move(options));
     return pass;
 }

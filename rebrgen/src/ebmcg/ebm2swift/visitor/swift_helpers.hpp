@@ -359,8 +359,27 @@ namespace CODEGEN_NAMESPACE {
         return std::format("bgn{}", variable);
     }
 
+    // The input of a decode is an `inout ArraySlice<UInt8>`, and this variable is where the last read of it
+    // starts: the place of a check that fails (ADR 0074). The output of an encode is an `inout [UInt8]`.
+    inline std::string swift_last_read(std::string_view io) {
+        return std::format("{}_last", io);
+    }
+
+    inline std::string swift_input_arguments(std::string_view io) {
+        return std::format("{}, {}", io, swift_last_read(io));
+    }
+
+    // Does the function read or write the input or the output of a codec? It is not for the user of the file
+    template <typename Ctx>
+    bool swift_takes_io(Ctx& ctx, const ebm::FunctionDecl& fn) {
+        return std::ranges::any_of(fn.params.container, [&](auto& ref) {
+            auto param = ctx.template get_field<"param_decl">(ref);
+            return param && (ctx.is(ebm::TypeKind::DECODER_INPUT, param->param_type) || ctx.is(ebm::TypeKind::ENCODER_INPUT, param->param_type));
+        });
+    }
+
     // The place of an error (BgnError only: an error of a reader or a fn of the user keeps its type)
-    // and what it means for the one outside. method: placed(in:), inRange, inWholeInput or inEncode
+    // and what it means for the one outside. method: placed(in:), inRange, inWholeInput, inBytes or inEncode
     inline void swift_write_guarded(CodeWriter& w, const CodeWriter& inner, std::string_view call) {
         w.writeln("do {");
         {
