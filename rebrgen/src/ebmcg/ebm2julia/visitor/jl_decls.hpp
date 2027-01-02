@@ -555,6 +555,15 @@ namespace CODEGEN_NAMESPACE {
                 MAYBE(base_ref, callee.body.base());
                 MAYBE(b, jl_receiver(ctx, base_ref));
                 receiver = std::move(b);
+                // a decode into a recursive format makes its value when the field is nothing (a
+                // value that is there, as in decode!, has nothing there); one that is there is read into
+                if (fd->kind == ebm::FunctionKind::DECODE && receiver.starts_with("bgnget(")) {
+                    MAYBE(base_expr, ctx.get(base_ref));
+                    MAYBE(made, ebmcodegen::util::as_DEFAULT_VALUE(ctx, base_expr.body.type));
+                    auto place = receiver.substr(std::string_view("bgnget(").size());
+                    place.pop_back();
+                    receiver = std::format("({0} === nothing ? ({0} = {1}) : {0})", place, made.to_string());
+                }
             }
         }
         else if (callee.body.kind == ebm::ExpressionKind::IDENTIFIER) {
