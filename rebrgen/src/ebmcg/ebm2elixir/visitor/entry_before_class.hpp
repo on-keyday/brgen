@@ -805,6 +805,13 @@ DEFINE_VISITOR(entry_before) {
         count_offset_of(ctx, write.io_ref, count);
         return Result{};
     };
+    // HOLDS_ALTERNATIVE: whether the union holds the case, for a getter of a field whose case a state chooses (ADR 0089)
+    config.holds_alternative_visitor = [](Context_Expression_HOLDS_ALTERNATIVE& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(place, visit_text(ctx, ctx.target_expr));
+        MAYBE(test, type_test(ctx, ctx.alternative_type, place));
+        return Result(std::move(test));
+    };
     config.get_remaining_bytes_custom = [](Context_Expression_GET_REMAINING_BYTES& ctx) -> expected<Result> {
         return Result(std::format("byte_size({})", ctx.identifier(ctx.io_ref)));
     };

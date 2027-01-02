@@ -172,3 +172,11 @@ proc feed*(r: var Reader, data: openArray[byte]): seq[Message] =
 
 - `value.decode(reader)` と `value.encode(writer)` (`var BgnReader` / `var BgnWriter` を取る物) は export されなくなった。
   `var r = bgnReader(data, pos); value.decode(r); next = r.pos` は `next = value.decodeInto(data, pos)` に、書く方は `encode()` か `encodeTo(buf)` にする。
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`v.value(state)` は `v.value()`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。

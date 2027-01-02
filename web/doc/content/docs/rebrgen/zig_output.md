@@ -52,3 +52,11 @@ error を返せない関数 (.bgn の `fn`、getter、setter) の中の計算だ
 bit を詰めた field は Zig の `u4` などの型で持つので、入らない値は型で断られる (encode に「bit 数に入らない」は無い)。
 条件で有る無しが決まる field (union の中) の setter (`set_ExtendedPayloadLength`) は `bool` を返し、条件が選ばない case や、
 選ばれた case の型に入らない値 (`PayloadLength` が 126 の時の 70000) では `false` を返して何も変えない。この `false` に種類は無い。
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`v.value(&state)` は `v.value()`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。

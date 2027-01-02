@@ -159,3 +159,11 @@ byte 列の field は入力の binary の一部を指す (写さない)。その
 
 - decode の途中の状態は取り出せない。失敗した時、それまでに読めた field は返らない。
 - 入力は binary 1 つ。file や socket から少しずつ読む口は無い (上の `feed/2` の形にする)。
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`Mod.value(v, state)` は `Mod.value(v)`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。

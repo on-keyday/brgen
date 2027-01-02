@@ -2323,6 +2323,28 @@ namespace ebmcodegen::util {
         modify_keyword_identifier(ctx.ebm, keyword_list, change_rule);
     }
 
+    // The fields of the unions whose case a getter asks for (HOLDS_ALTERNATIVE, ADR 0089): a state
+    // chooses their case, and the getter is not given the state. A language whose union does not
+    // tell which case it holds keeps a tag for these unions only.
+    inline std::unordered_set<std::uint64_t> unions_asked_which_case(auto&& visitor) {
+        ebmgen::MappingTable& module_ = get_visitor(visitor).module_;
+        std::unordered_set<std::uint64_t> fields;
+        for (auto& expr : module_.module().expressions) {
+            auto target = expr.body.target_expr();
+            if (expr.body.kind != ebm::ExpressionKind::HOLDS_ALTERNATIVE || !target) {
+                continue;
+            }
+            auto target_expr = module_.get_expression(*target);
+            auto member = target_expr ? target_expr->body.member() : nullptr;
+            auto member_expr = member ? module_.get_expression(*member) : nullptr;
+            auto id = member_expr ? member_expr->body.id() : nullptr;
+            if (id) {
+                fields.insert(get_id(*id));
+            }
+        }
+        return fields;
+    }
+
     ebmgen::expected<size_t> get_struct_union_index(auto&& visitor, ebm::TypeRef variant_type, ebm::TypeRef candidate_type) {
         ebmgen::MappingTable& module_ = get_visitor(visitor).module_;
         MAYBE(type, module_.get_type(variant_type));

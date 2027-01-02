@@ -58,6 +58,12 @@ DEFINE_VISITOR(Statement_FIELD_DECL_before) {
                     auto name = ctx.identifier(member.first);
                     w.writeln(name, " ", name);
                 }
+                // A state chooses the case of this union, and its getter is not given the state: the
+                // struct of all the cases keeps which case decode or a setter wrote (k for the k-th
+                // case, 0 for none), which the getter reads (ADR 0089)
+                if (ebmcodegen::util::unions_asked_which_case(ctx).contains(get_id(ctx.item_id))) {
+                    w.writeln("caseOf ", struct_members.size() > 255 ? "uint16" : "uint8");
+                }
             }
             w.writeln("}");
         }

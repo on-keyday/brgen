@@ -313,6 +313,25 @@ type TracedReader = { offset: number; trace?: DecodeTrace; traceState?: DecodeTr
 
     // "export " for the declarations of a named struct. The name of an anonymous one
     // (`attr :format:`) carries an IR id, which is not public API (ADR 0044).
+    // A union whose case a state chooses: its getter, which is not given the state, asks which case
+    // the union holds (HOLDS_ALTERNATIVE, ADR 0089). An object of TS does not tell which case it is,
+    // so the struct that holds such a union has a member case_of_<union> that names the case that
+    // decode or a setter wrote (k for the k-th case; unset: none). Other unions have none.
+    inline bool ts_union_has_tag(auto& ctx, std::uint64_t field_id) {
+        auto& asked = ctx.config().unions_with_tag;
+        if (!asked) {
+            asked = ebmcodegen::util::unions_asked_which_case(ctx);
+        }
+        return asked->contains(field_id);
+    }
+    // `this.tmp12` -> `this.case_of_tmp12`
+    inline std::string ts_union_tag(std::string_view union_field) {
+        auto dot = union_field.rfind('.');
+        auto head = dot == std::string_view::npos ? std::string_view{} : union_field.substr(0, dot + 1);
+        auto name = dot == std::string_view::npos ? union_field : union_field.substr(dot + 1);
+        return std::format("{}case_of_{}", head, name);
+    }
+
     inline std::string_view ts_struct_export(auto& ctx, const auto& struct_ref) {
         auto decl = ctx.template get_field<"struct_decl">(struct_ref);
         return decl && is_nil(decl->name) ? "" : "export ";
@@ -1106,6 +1125,12 @@ DEFINE_VISITOR(entry_before) {
         // A union field stays unset until the decoder or a setter selects an arm.
         const bool optional = fctx.get_kind(fctx.field_decl.field_type) == ebm::TypeKind::STRUCT_UNION ||
                               is_whole_input_field(fctx, fctx.item_id);
+        if (ts_union_has_tag(fctx, get_id(fctx.item_id))) {
+            CodeWriter w;
+            w.writeln(name, "?: ", type.to_writer(), ";");
+            w.writeln(ts_union_tag(name), "?: number;");
+            return w;
+        }
         return CODELINE(name, optional ? "?: " : ": ", type.to_writer(), ";");
     };
     // A field of a union arm: the static type of the base is the whole union, so
@@ -1347,8 +1372,25 @@ DEFINE_VISITOR(entry_before) {
                 w.indent_writeln(field_txt.to_writer(), " = ", init, " as ", expect_type.to_writer(), ";");
             }
             w.writeln("}");
+            if (auto field = ictx.get_field<"body.member.body.id">(ictx.init_check.target_field); field && ts_union_has_tag(ictx, get_id(*field))) {
+                MAYBE(target_expr, ictx.get(ictx.init_check.target_field));
+                MAYBE(index, get_struct_union_index(ictx, target_expr.body.type, expect_expr.body.type));
+                w.writeln(ts_union_tag(field_txt.to_string()), " = ", std::to_string(index + 1), ";");
+            }
         }
         return w;
+    };
+    // HOLDS_ALTERNATIVE: whether the union holds the case, for a getter of a field whose case a state chooses (ADR 0089)
+    config.holds_alternative_visitor = [](Context_Expression_HOLDS_ALTERNATIVE& hctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto field = hctx.get_field<"body.member.body.id">(hctx.target_expr);
+        if (!field || !ts_union_has_tag(hctx, get_id(*field))) {
+            return unexpect_error("ebm2ts: the union that a getter asks for the case of has no tag (ADR 0089)");
+        }
+        MAYBE(target_expr, hctx.get(hctx.target_expr));
+        MAYBE(index, get_struct_union_index(hctx, target_expr.body.type, hctx.alternative_type));
+        MAYBE(target, hctx.visit(hctx.target_expr));
+        return CODE("(", ts_union_tag(target.to_string()), " === ", std::to_string(index + 1), ")");
     };
 
     // Enum: emit as a frozen object literal in both TS and JS. TS `enum` is

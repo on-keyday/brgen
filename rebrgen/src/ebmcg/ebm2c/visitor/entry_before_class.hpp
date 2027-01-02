@@ -144,6 +144,16 @@ DEFINE_VISITOR(entry_before) {
         }
         return target;
     };
+    // the getter of a field whose case a state chooses reads the case from the tag (ADR 0089): such a
+    // union keeps its tag also with --omit-union-tag
+    ctx.config().holds_alternative_visitor = [](Context_Expression_HOLDS_ALTERNATIVE& hctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(found, union_case_of(hctx, hctx.target_expr, hctx.alternative_type));
+        if (!found) {
+            return unexpect_error("ebm2c: the union that a getter asks for the case of has no tag (ADR 0089)");
+        }
+        return CODE("(", found->tag_member, " == ", found->tag->cases[found->index], ")");
+    };
     // TODO: use floatN_t types if available
     ctx.config().make_float_type = [&](size_t bit_size) -> expected<Result> {
         if (bit_size <= 32) {

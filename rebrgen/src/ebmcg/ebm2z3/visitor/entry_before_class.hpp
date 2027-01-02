@@ -136,6 +136,12 @@ DEFINE_VISITOR(entry_before) {
         }
         return "";
     };
+    // HOLDS_ALTERNATIVE (ADR 0089): which case a union holds is not modelled, so it is a Bool of its own
+    ctx.config().holds_alternative_visitor = [](Context_Expression_HOLDS_ALTERNATIVE& ctx) -> expected<Result> {
+        MAYBE(field, ctx.get_field<"member.body.id">(ctx.target_expr));
+        MAYBE(alt, ctx.get_field<"body.id">(ctx.alternative_type));
+        return CODE("z3.Bool('", ctx.identifier(from_weak(field)), "_holds_", ctx.identifier(from_weak(alt)), "')");
+    };
     ctx.config().init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
         CodeWriter w;
         return w;

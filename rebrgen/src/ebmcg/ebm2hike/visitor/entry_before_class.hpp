@@ -715,7 +715,28 @@ DEFINE_VISITOR(entry_before) {
     // A struct field holds its arms by value, so a union needs no activation
     // and a plain nested struct is already zero-initialized. Only a recursive
     // field, which is a pointer, has anything to check.
+    // HOLDS_ALTERNATIVE: whether the union holds the case, for a getter of a field whose case a state
+    // chooses (ADR 0089): the struct of all the cases keeps it (Statement_FIELD_DECL_before)
+    config.holds_alternative_visitor = [&](Context_Expression_HOLDS_ALTERNATIVE& hctx) -> expected<Result> {
+        MAYBE(target_expr, hctx.get(hctx.target_expr));
+        MAYBE(index, get_struct_union_index(hctx, target_expr.body.type, hctx.alternative_type));
+        MAYBE(field_txt, hctx.visit(hctx.target_expr));
+        return CODE("(", field_txt.to_writer(), ".caseOf == ", std::to_string(index + 1), ")");
+    };
     config.init_check_visitor = [&](Context_Statement_INIT_CHECK& ictx) -> expected<Result> {
+        if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_decode ||
+            ictx.init_check.init_check_type == ebm::InitCheckType::union_set) {
+            // the case of a union that a getter asks for (Statement_FIELD_DECL_before, ADR 0089)
+            auto field = ictx.get_field<"member.body.id">(ictx.init_check.target_field);
+            if (!field || !ebmcodegen::util::unions_asked_which_case(ictx).contains(get_id(*field))) {
+                return CodeWriter{};
+            }
+            MAYBE(target_expr, ictx.get(ictx.init_check.target_field));
+            MAYBE(expect_type, ictx.get_field<"type">(ictx.init_check.expect_value));
+            MAYBE(index, get_struct_union_index(ictx, target_expr.body.type, expect_type));
+            MAYBE(field_txt, ictx.visit(ictx.init_check.target_field));
+            return CODELINE(field_txt.to_writer(), ".caseOf = ", std::to_string(index + 1));
+        }
         auto needs_pointer = [&]() -> expected<bool> {
             MAYBE(type, ictx.get_field<"body.type.instance">(ictx.init_check.target_field));
             return type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT ||

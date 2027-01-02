@@ -325,6 +325,9 @@ std::string getter_presence_test = "";
 std::function<std::string(const std::string& getter)> recursive_getter_presence_test;
 // Override IS_PRESENT; return `pass` for the above.
 std::function<expected<Result>(Context_Expression_IS_PRESENT& ctx)> is_present_visitor;
+// Writes HOLDS_ALTERNATIVE: whether the union holds the alternative, as the INIT_CHECK union_get
+// of the language tests it (ADR 0089). Without it, a getter that needs it is an error.
+std::function<expected<Result>(Context_Expression_HOLDS_ALTERNATIVE& ctx)> holds_alternative_visitor;
 // The access of a property that is written as what its getter gives, not as the value in it.
 // A member access hook that takes the value out (`*p`, `.unwrap()`, `.?`) has to leave this one.
 std::optional<std::uint64_t> getter_as_option;

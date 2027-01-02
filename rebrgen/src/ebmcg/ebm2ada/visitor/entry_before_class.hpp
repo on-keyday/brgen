@@ -1000,6 +1000,15 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // The member of a union that is about to be read or written
+    // HOLDS_ALTERNATIVE: whether the union holds the case, for a getter of a field whose case a state chooses (ADR 0089)
+    config.holds_alternative_visitor = [](Context_Expression_HOLDS_ALTERNATIVE& hctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(target_expr, hctx.get(hctx.target_expr));
+        MAYBE(place, hctx.visit(hctx.target_expr));
+        MAYBE(alt_id, hctx.get_field<"body.id">(hctx.alternative_type));
+        MAYBE(arm, arm_of(hctx, target_expr.body.type, alt_id));
+        return CODE("(", place.to_writer(), ".Kind = ", arm, ")");
+    };
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         const auto kind = ctx.init_check.init_check_type;

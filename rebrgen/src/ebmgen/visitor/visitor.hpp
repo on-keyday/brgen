@@ -500,6 +500,10 @@ namespace ebmgen::visitor {
     template<typename Result = Result, typename UserContext,typename TypeContext>
     expected<Result> traverse_children_Expression_IS_PRESENT(UserContext&& ctx,TypeContext&& type_ctx);
     template<typename Result = Result,typename Context>
+    expected<Result> dispatch_Expression_HOLDS_ALTERNATIVE(Context&& ctx,const ebm::Expression& in,ebm::ExpressionRef alias_ref = {});
+    template<typename Result = Result, typename UserContext,typename TypeContext>
+    expected<Result> traverse_children_Expression_HOLDS_ALTERNATIVE(UserContext&& ctx,TypeContext&& type_ctx);
+    template<typename Result = Result,typename Context>
     expected<Result> dispatch_Expression(Context&& ctx,const ebm::Expression& in,ebm::ExpressionRef alias_ref = {});
     template<typename Result = Result, typename Context>
     expected<Result> dispatch_Expression_default(Context&& ctx,const ebm::Expression& in,ebm::ExpressionRef alias_ref = {}) {
@@ -620,6 +624,9 @@ namespace ebmgen::visitor {
             }
             case ebm::ExpressionKind::IS_PRESENT: {
                 return dispatch_Expression_IS_PRESENT<Result>(std::forward<Context>(ctx),in,alias_ref);
+            }
+            case ebm::ExpressionKind::HOLDS_ALTERNATIVE: {
+                return dispatch_Expression_HOLDS_ALTERNATIVE<Result>(std::forward<Context>(ctx),in,alias_ref);
             }
             default: {
                 return unexpect_error("Unknown Expression kind: {}", to_string(in.body.kind));
@@ -3404,6 +3411,38 @@ namespace ebmgen::visitor {
         const ebm::TypeRef& type;
         const ebm::ExpressionKind& kind;
         const ebm::LoweredExpressionRef& lowered_expr;
+        const ebm::ExpressionRef& target_expr;
+        ebmcodegen::util::MainLogicWrapper<Result> main_logic;
+        expected<Result>& result;
+    };
+    struct Context_Expression_HOLDS_ALTERNATIVE : ebmcodegen::util::ContextBase<Context_Expression_HOLDS_ALTERNATIVE> {
+        constexpr static std::string_view context_name = "Expression_HOLDS_ALTERNATIVE";
+        BaseVisitor& visitor;
+        ebm::ExpressionRef item_id;
+        const ebm::TypeRef& type;
+        const ebm::ExpressionKind& kind;
+        const ebm::TypeRef& alternative_type;
+        const ebm::ExpressionRef& target_expr;
+    };
+    template <typename Result>
+    struct Context_Expression_HOLDS_ALTERNATIVE_before : ebmcodegen::util::ContextBase<Context_Expression_HOLDS_ALTERNATIVE_before<Result>> {
+        constexpr static std::string_view context_name = "Expression_HOLDS_ALTERNATIVE_before";
+        BaseVisitor& visitor;
+        ebm::ExpressionRef item_id;
+        const ebm::TypeRef& type;
+        const ebm::ExpressionKind& kind;
+        const ebm::TypeRef& alternative_type;
+        const ebm::ExpressionRef& target_expr;
+        ebmcodegen::util::MainLogicWrapper<Result> main_logic;
+    };
+    template <typename Result>
+    struct Context_Expression_HOLDS_ALTERNATIVE_after : ebmcodegen::util::ContextBase<Context_Expression_HOLDS_ALTERNATIVE_after<Result>> {
+        constexpr static std::string_view context_name = "Expression_HOLDS_ALTERNATIVE_after";
+        BaseVisitor& visitor;
+        ebm::ExpressionRef item_id;
+        const ebm::TypeRef& type;
+        const ebm::ExpressionKind& kind;
+        const ebm::TypeRef& alternative_type;
         const ebm::ExpressionRef& target_expr;
         ebmcodegen::util::MainLogicWrapper<Result> main_logic;
         expected<Result>& result;
@@ -9071,6 +9110,77 @@ namespace ebmgen::visitor {
         return {};
     }
     template<typename Result,typename Context>
+    expected<Result> dispatch_Expression_HOLDS_ALTERNATIVE(Context&& ctx,const ebm::Expression& in,ebm::ExpressionRef alias_ref){
+        auto& type = in.body.type;
+        auto& kind = in.body.kind;
+        if (!in.body.alternative_type()) {
+            return unexpect_error("Unexpected null pointer for ExpressionBody::alternative_type");
+        }
+        auto& alternative_type = *in.body.alternative_type();
+        if (!in.body.target_expr()) {
+            return unexpect_error("Unexpected null pointer for ExpressionBody::target_expr");
+        }
+        auto& target_expr = *in.body.target_expr();
+        auto main_logic = [&]() -> expected<Result>{
+            Context_Expression_HOLDS_ALTERNATIVE new_ctx{
+                .visitor = get_visitor_arg_from_context(ctx),
+                .item_id = is_nil(alias_ref) ? in.id : alias_ref,
+                .type = type,
+                .kind = kind,
+                .alternative_type = alternative_type,
+                .target_expr = target_expr,
+            };
+            return get_visitor_from_context<Result>(ctx,new_ctx).visit(new_ctx);
+        };
+        Context_Expression_HOLDS_ALTERNATIVE_before<Result> before_ctx{
+            .visitor = get_visitor_arg_from_context(ctx),
+            .item_id = is_nil(alias_ref) ? in.id : alias_ref,
+            .type = type,
+            .kind = kind,
+            .alternative_type = alternative_type,
+            .target_expr = target_expr,
+            .main_logic = main_logic,
+        };
+        expected<Result> before_result = get_visitor_from_context<Result>(ctx,before_ctx).visit(before_ctx);
+        CODEGEN_MAY_HIJACK(before_result);
+        expected<Result> main_result = main_logic();
+        Context_Expression_HOLDS_ALTERNATIVE_after<Result> after_ctx{
+            .visitor = get_visitor_arg_from_context(ctx),
+            .item_id = is_nil(alias_ref) ? in.id : alias_ref,
+            .type = type,
+            .kind = kind,
+            .alternative_type = alternative_type,
+            .target_expr = target_expr,
+            .main_logic = main_logic,
+            .result = main_result,
+        };
+        expected<Result> after_result = get_visitor_from_context<Result>(ctx,after_ctx).visit(after_ctx);
+        CODEGEN_MAY_HIJACK(after_result);
+        return main_result;
+    }
+    template<typename Result, typename UserContext,typename TypeContext>
+    expected<Result> traverse_children_Expression_HOLDS_ALTERNATIVE(UserContext&& ctx,TypeContext&& type_ctx) {
+        if (!is_nil(type_ctx.type)) {
+            auto result_type = visit_Object<Result>(std::forward<UserContext>(ctx),type_ctx.type);
+            if (!result_type) {
+                return unexpect_error(std::move(result_type.error()));
+            }
+        }
+        if (!is_nil(type_ctx.alternative_type)) {
+            auto result_alternative_type = visit_Object<Result>(std::forward<UserContext>(ctx),type_ctx.alternative_type);
+            if (!result_alternative_type) {
+                return unexpect_error(std::move(result_alternative_type.error()));
+            }
+        }
+        if (!is_nil(type_ctx.target_expr)) {
+            auto result_target_expr = visit_Object<Result>(std::forward<UserContext>(ctx),type_ctx.target_expr);
+            if (!result_target_expr) {
+                return unexpect_error(std::move(result_target_expr.error()));
+            }
+        }
+        return {};
+    }
+    template<typename Result,typename Context>
     expected<Result> dispatch_Expression(Context&& ctx,const ebm::Expression& in,ebm::ExpressionRef alias_ref){
         auto main_logic = [&]() -> expected<Result>{
             Context_Expression new_ctx{
@@ -10494,6 +10604,9 @@ namespace ebmgen::visitor {
         }
         else if constexpr (std::is_same_v<TypeContextType,Context_Expression_IS_PRESENT> || std::is_same_v<TypeContextType,Context_Expression_IS_PRESENT_before<Result>> || std::is_same_v<TypeContextType,Context_Expression_IS_PRESENT_after<Result>>) {
             return traverse_children_Expression_IS_PRESENT<Result>(std::forward<UserContext>(uctx),std::forward<TypeContext>(type_ctx));
+        }
+        else if constexpr (std::is_same_v<TypeContextType,Context_Expression_HOLDS_ALTERNATIVE> || std::is_same_v<TypeContextType,Context_Expression_HOLDS_ALTERNATIVE_before<Result>> || std::is_same_v<TypeContextType,Context_Expression_HOLDS_ALTERNATIVE_after<Result>>) {
+            return traverse_children_Expression_HOLDS_ALTERNATIVE<Result>(std::forward<UserContext>(uctx),std::forward<TypeContext>(type_ctx));
         }
         else if constexpr (std::is_same_v<TypeContextType,Context_Expression> || std::is_same_v<TypeContextType,Context_Expression_before<Result>> || std::is_same_v<TypeContextType,Context_Expression_after<Result>>) {
             return traverse_children_Expression<Result>(std::forward<UserContext>(uctx),std::forward<TypeContext>(type_ctx));

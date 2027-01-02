@@ -633,7 +633,8 @@ namespace ebm2c {
         }
     }
 
-    inline ebmgen::expected<UnionTags> collect_union_tags(auto&& ctx, std::string_view u8_type, std::string_view u16_type) {
+    // only: the fields of the unions that get a tag (nullptr: all)
+    inline ebmgen::expected<UnionTags> collect_union_tags(auto&& ctx, std::string_view u8_type, std::string_view u16_type, const std::unordered_set<std::uint64_t>* only = nullptr) {
         UnionTags tags;
         auto taken = names_of_header(ctx);
         // the members of each struct, which a tag must not take
@@ -646,7 +647,7 @@ namespace ebm2c {
             }
             members[get_id(field->parent_struct)].insert(ctx.identifier(stmt.id));
             auto type = ctx.get(field->field_type);
-            if (type && type->body.kind == ebm::TypeKind::STRUCT_UNION && !field->is_state_variable()) {
+            if (type && type->body.kind == ebm::TypeKind::STRUCT_UNION && !field->is_state_variable() && (!only || only->contains(get_id(stmt.id)))) {
                 union_fields.emplace_back(stmt.id, field);
             }
         }
@@ -749,6 +750,40 @@ namespace ebm2c {
         std::string field_name;  // for a message: `W.a` (ADR 0074)
     };
 
+    // the case `type` of the union `target_field` (a member of a struct), as INIT_CHECK and
+    // HOLDS_ALTERNATIVE (ADR 0089) name them
+    inline ebmgen::expected<std::optional<UnionCase>> union_case_of(auto&& ctx, ebm::ExpressionRef target_field, ebm::TypeRef type) {
+        auto& tags = ctx.config().union_tags.by_field;
+        auto field = ctx.template get_field<"body.member.body.id">(target_field);
+        if (!field) {
+            return std::nullopt;
+        }
+        auto found = tags.find(get_id(*field));
+        if (found == tags.end()) {
+            return std::nullopt;
+        }
+        UnionCase c;
+        c.tag = &found->second;
+        if (is_nil(type)) {
+            return ebmgen::unexpect_error("the case of the union {} has no type", ctx.identifier(from_weak(*field)));
+        }
+        auto it = std::ranges::find(c.tag->types, get_id(type));
+        if (it == c.tag->types.end()) {
+            return ebmgen::unexpect_error("the type of the case is not a case of the union {}", ctx.identifier(from_weak(*field)));
+        }
+        c.index = it - c.tag->types.begin();
+        MAYBE(target, ctx.visit(target_field));
+        c.target = target.to_string();
+        auto member = "." + ctx.identifier(from_weak(*field));
+        if (!c.target.ends_with(member)) {
+            return ebmgen::unexpect_error("the union {} is not a member of a struct: {}", member, c.target);
+        }
+        c.tag_member = c.target.substr(0, c.target.size() - member.size()) + "." + c.tag->field;
+        auto first = c.tag->first[c.index];
+        c.field_name = c.tag->format_name + "." + (first.empty() ? c.tag->field : first);
+        return c;
+    }
+
     inline ebmgen::expected<std::optional<UnionCase>> union_case_of(auto&& ctx, const ebm::InitCheck& check) {
         switch (check.init_check_type) {
             case ebm::InitCheckType::union_init_encode:
@@ -759,36 +794,8 @@ namespace ebm2c {
             default:
                 return std::nullopt;
         }
-        auto& tags = ctx.config().union_tags.by_field;
-        auto field = ctx.template get_field<"body.member.body.id">(check.target_field);
-        if (!field) {
-            return std::nullopt;
-        }
-        auto found = tags.find(get_id(*field));
-        if (found == tags.end()) {
-            return std::nullopt;
-        }
-        UnionCase c;
-        c.tag = &found->second;
         auto type = ctx.template get_field<"body.type">(check.expect_value);
-        if (!type) {
-            return ebmgen::unexpect_error("the case of the union {} has no type", ctx.identifier(from_weak(*field)));
-        }
-        auto it = std::ranges::find(c.tag->types, get_id(*type));
-        if (it == c.tag->types.end()) {
-            return ebmgen::unexpect_error("the type of the case is not a case of the union {}", ctx.identifier(from_weak(*field)));
-        }
-        c.index = it - c.tag->types.begin();
-        MAYBE(target, ctx.visit(check.target_field));
-        c.target = target.to_string();
-        auto member = "." + ctx.identifier(from_weak(*field));
-        if (!c.target.ends_with(member)) {
-            return ebmgen::unexpect_error("the union {} is not a member of a struct: {}", member, c.target);
-        }
-        c.tag_member = c.target.substr(0, c.target.size() - member.size()) + "." + c.tag->field;
-        auto first = c.tag->first[c.index];
-        c.field_name = c.tag->format_name + "." + (first.empty() ? c.tag->field : first);
-        return c;
+        return union_case_of(ctx, check.target_field, type ? *type : ebm::TypeRef{});
     }
 
     // `x :T(input = data)` (ADR 0070): the variable that an encode writes the bytes of x to

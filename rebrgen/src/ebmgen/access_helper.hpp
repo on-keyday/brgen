@@ -500,39 +500,42 @@ namespace ebmcodegen {
                 return ref;
             }
             else if constexpr (FieldIndex == 34) {
-                return in.array_expr();
+                return in.alternative_type();
             }
             else if constexpr (FieldIndex == 35) {
-                return in.as_arg();
+                return in.array_expr();
             }
             else if constexpr (FieldIndex == 36) {
-                return in.base();
+                return in.as_arg();
             }
             else if constexpr (FieldIndex == 37) {
-                return in.bool_value();
+                return in.base();
             }
             else if constexpr (FieldIndex == 38) {
-                return in.bop();
+                return in.bool_value();
             }
             else if constexpr (FieldIndex == 39) {
-                return in.call_desc();
+                return in.bop();
             }
             else if constexpr (FieldIndex == 40) {
+                return in.call_desc();
+            }
+            else if constexpr (FieldIndex == 41) {
                 return in.char_value();
             }
             else if constexpr (FieldIndex == 4) {
                 return in.condition();
             }
-            else if constexpr (FieldIndex == 41) {
+            else if constexpr (FieldIndex == 42) {
                 return in.conditional_stmt();
             }
-            else if constexpr (FieldIndex == 42) {
+            else if constexpr (FieldIndex == 43) {
                 return in.else_();
             }
-            else if constexpr (FieldIndex == 43) {
+            else if constexpr (FieldIndex == 44) {
                 return in.end();
             }
-            else if constexpr (FieldIndex == 44) {
+            else if constexpr (FieldIndex == 45) {
                 return in.endian_expr();
             }
             else if constexpr (FieldIndex == 25) {
@@ -541,85 +544,85 @@ namespace ebmcodegen {
             else if constexpr (FieldIndex == 31) {
                 return in.id();
             }
-            else if constexpr (FieldIndex == 45) {
+            else if constexpr (FieldIndex == 46) {
                 return in.index();
             }
-            else if constexpr (FieldIndex == 46) {
+            else if constexpr (FieldIndex == 47) {
                 return in.int64_value();
             }
-            else if constexpr (FieldIndex == 47) {
+            else if constexpr (FieldIndex == 48) {
                 return in.int_value();
             }
-            else if constexpr (FieldIndex == 48) {
+            else if constexpr (FieldIndex == 49) {
                 return in.io_ref();
             }
-            else if constexpr (FieldIndex == 49) {
+            else if constexpr (FieldIndex == 50) {
                 return in.io_statement();
             }
-            else if constexpr (FieldIndex == 50) {
+            else if constexpr (FieldIndex == 51) {
                 return in.is_inclusive();
             }
-            else if constexpr (FieldIndex == 51) {
+            else if constexpr (FieldIndex == 52) {
                 return in.left();
             }
-            else if constexpr (FieldIndex == 52) {
+            else if constexpr (FieldIndex == 53) {
                 return in.lowered_expr();
             }
-            else if constexpr (FieldIndex == 53) {
+            else if constexpr (FieldIndex == 54) {
                 return in.member();
             }
-            else if constexpr (FieldIndex == 54) {
+            else if constexpr (FieldIndex == 55) {
                 return in.num_bytes();
             }
-            else if constexpr (FieldIndex == 55) {
+            else if constexpr (FieldIndex == 56) {
                 return in.operand();
             }
-            else if constexpr (FieldIndex == 56) {
+            else if constexpr (FieldIndex == 57) {
                 return in.or_cond();
             }
-            else if constexpr (FieldIndex == 57) {
+            else if constexpr (FieldIndex == 58) {
                 return in.range_expr();
             }
-            else if constexpr (FieldIndex == 58) {
+            else if constexpr (FieldIndex == 59) {
                 return in.right();
             }
-            else if constexpr (FieldIndex == 59) {
+            else if constexpr (FieldIndex == 60) {
                 return in.setter_status();
             }
-            else if constexpr (FieldIndex == 60) {
+            else if constexpr (FieldIndex == 61) {
                 return in.sizeof_desc();
             }
-            else if constexpr (FieldIndex == 61) {
+            else if constexpr (FieldIndex == 62) {
                 return in.start();
             }
-            else if constexpr (FieldIndex == 62) {
+            else if constexpr (FieldIndex == 63) {
                 return in.stream_type();
             }
-            else if constexpr (FieldIndex == 63) {
+            else if constexpr (FieldIndex == 64) {
                 return in.string_value();
             }
-            else if constexpr (FieldIndex == 64) {
+            else if constexpr (FieldIndex == 65) {
                 return in.sub_range();
             }
             else if constexpr (FieldIndex == 0) {
                 return in.target_expr();
             }
-            else if constexpr (FieldIndex == 65) {
+            else if constexpr (FieldIndex == 66) {
                 return in.target_stmt();
             }
-            else if constexpr (FieldIndex == 66) {
+            else if constexpr (FieldIndex == 67) {
                 return in.then();
             }
-            else if constexpr (FieldIndex == 67) {
+            else if constexpr (FieldIndex == 68) {
                 return in.type_cast_desc();
             }
-            else if constexpr (FieldIndex == 68) {
+            else if constexpr (FieldIndex == 69) {
                 return in.type_ref();
             }
-            else if constexpr (FieldIndex == 69) {
+            else if constexpr (FieldIndex == 70) {
                 return in.unit();
             }
-            else if constexpr (FieldIndex == 70) {
+            else if constexpr (FieldIndex == 71) {
                 return in.uop();
             }
             else if constexpr (FieldIndex == 26) {
@@ -642,41 +645,47 @@ namespace ebmcodegen {
             }
             else if constexpr (FieldIndex == 34) {
                 if (!in) {
+                    return decltype(in->alternative_type())();
+                }
+                return in->alternative_type();
+            }
+            else if constexpr (FieldIndex == 35) {
+                if (!in) {
                     return decltype(in->array_expr())();
                 }
                 return in->array_expr();
             }
-            else if constexpr (FieldIndex == 35) {
+            else if constexpr (FieldIndex == 36) {
                 if (!in) {
                     return decltype(in->as_arg())();
                 }
                 return in->as_arg();
             }
-            else if constexpr (FieldIndex == 36) {
+            else if constexpr (FieldIndex == 37) {
                 if (!in) {
                     return decltype(in->base())();
                 }
                 return in->base();
             }
-            else if constexpr (FieldIndex == 37) {
+            else if constexpr (FieldIndex == 38) {
                 if (!in) {
                     return decltype(in->bool_value())();
                 }
                 return in->bool_value();
             }
-            else if constexpr (FieldIndex == 38) {
+            else if constexpr (FieldIndex == 39) {
                 if (!in) {
                     return decltype(in->bop())();
                 }
                 return in->bop();
             }
-            else if constexpr (FieldIndex == 39) {
+            else if constexpr (FieldIndex == 40) {
                 if (!in) {
                     return decltype(in->call_desc())();
                 }
                 return in->call_desc();
             }
-            else if constexpr (FieldIndex == 40) {
+            else if constexpr (FieldIndex == 41) {
                 if (!in) {
                     return decltype(in->char_value())();
                 }
@@ -688,25 +697,25 @@ namespace ebmcodegen {
                 }
                 return in->condition();
             }
-            else if constexpr (FieldIndex == 41) {
+            else if constexpr (FieldIndex == 42) {
                 if (!in) {
                     return decltype(in->conditional_stmt())();
                 }
                 return in->conditional_stmt();
             }
-            else if constexpr (FieldIndex == 42) {
+            else if constexpr (FieldIndex == 43) {
                 if (!in) {
                     return decltype(in->else_())();
                 }
                 return in->else_();
             }
-            else if constexpr (FieldIndex == 43) {
+            else if constexpr (FieldIndex == 44) {
                 if (!in) {
                     return decltype(in->end())();
                 }
                 return in->end();
             }
-            else if constexpr (FieldIndex == 44) {
+            else if constexpr (FieldIndex == 45) {
                 if (!in) {
                     return decltype(in->endian_expr())();
                 }
@@ -724,121 +733,121 @@ namespace ebmcodegen {
                 }
                 return in->id();
             }
-            else if constexpr (FieldIndex == 45) {
+            else if constexpr (FieldIndex == 46) {
                 if (!in) {
                     return decltype(in->index())();
                 }
                 return in->index();
             }
-            else if constexpr (FieldIndex == 46) {
+            else if constexpr (FieldIndex == 47) {
                 if (!in) {
                     return decltype(in->int64_value())();
                 }
                 return in->int64_value();
             }
-            else if constexpr (FieldIndex == 47) {
+            else if constexpr (FieldIndex == 48) {
                 if (!in) {
                     return decltype(in->int_value())();
                 }
                 return in->int_value();
             }
-            else if constexpr (FieldIndex == 48) {
+            else if constexpr (FieldIndex == 49) {
                 if (!in) {
                     return decltype(in->io_ref())();
                 }
                 return in->io_ref();
             }
-            else if constexpr (FieldIndex == 49) {
+            else if constexpr (FieldIndex == 50) {
                 if (!in) {
                     return decltype(in->io_statement())();
                 }
                 return in->io_statement();
             }
-            else if constexpr (FieldIndex == 50) {
+            else if constexpr (FieldIndex == 51) {
                 if (!in) {
                     return decltype(in->is_inclusive())();
                 }
                 return in->is_inclusive();
             }
-            else if constexpr (FieldIndex == 51) {
+            else if constexpr (FieldIndex == 52) {
                 if (!in) {
                     return decltype(in->left())();
                 }
                 return in->left();
             }
-            else if constexpr (FieldIndex == 52) {
+            else if constexpr (FieldIndex == 53) {
                 if (!in) {
                     return decltype(in->lowered_expr())();
                 }
                 return in->lowered_expr();
             }
-            else if constexpr (FieldIndex == 53) {
+            else if constexpr (FieldIndex == 54) {
                 if (!in) {
                     return decltype(in->member())();
                 }
                 return in->member();
             }
-            else if constexpr (FieldIndex == 54) {
+            else if constexpr (FieldIndex == 55) {
                 if (!in) {
                     return decltype(in->num_bytes())();
                 }
                 return in->num_bytes();
             }
-            else if constexpr (FieldIndex == 55) {
+            else if constexpr (FieldIndex == 56) {
                 if (!in) {
                     return decltype(in->operand())();
                 }
                 return in->operand();
             }
-            else if constexpr (FieldIndex == 56) {
+            else if constexpr (FieldIndex == 57) {
                 if (!in) {
                     return decltype(in->or_cond())();
                 }
                 return in->or_cond();
             }
-            else if constexpr (FieldIndex == 57) {
+            else if constexpr (FieldIndex == 58) {
                 if (!in) {
                     return decltype(in->range_expr())();
                 }
                 return in->range_expr();
             }
-            else if constexpr (FieldIndex == 58) {
+            else if constexpr (FieldIndex == 59) {
                 if (!in) {
                     return decltype(in->right())();
                 }
                 return in->right();
             }
-            else if constexpr (FieldIndex == 59) {
+            else if constexpr (FieldIndex == 60) {
                 if (!in) {
                     return decltype(in->setter_status())();
                 }
                 return in->setter_status();
             }
-            else if constexpr (FieldIndex == 60) {
+            else if constexpr (FieldIndex == 61) {
                 if (!in) {
                     return decltype(in->sizeof_desc())();
                 }
                 return in->sizeof_desc();
             }
-            else if constexpr (FieldIndex == 61) {
+            else if constexpr (FieldIndex == 62) {
                 if (!in) {
                     return decltype(in->start())();
                 }
                 return in->start();
             }
-            else if constexpr (FieldIndex == 62) {
+            else if constexpr (FieldIndex == 63) {
                 if (!in) {
                     return decltype(in->stream_type())();
                 }
                 return in->stream_type();
             }
-            else if constexpr (FieldIndex == 63) {
+            else if constexpr (FieldIndex == 64) {
                 if (!in) {
                     return decltype(in->string_value())();
                 }
                 return in->string_value();
             }
-            else if constexpr (FieldIndex == 64) {
+            else if constexpr (FieldIndex == 65) {
                 if (!in) {
                     return decltype(in->sub_range())();
                 }
@@ -850,37 +859,37 @@ namespace ebmcodegen {
                 }
                 return in->target_expr();
             }
-            else if constexpr (FieldIndex == 65) {
+            else if constexpr (FieldIndex == 66) {
                 if (!in) {
                     return decltype(in->target_stmt())();
                 }
                 return in->target_stmt();
             }
-            else if constexpr (FieldIndex == 66) {
+            else if constexpr (FieldIndex == 67) {
                 if (!in) {
                     return decltype(in->then())();
                 }
                 return in->then();
             }
-            else if constexpr (FieldIndex == 67) {
+            else if constexpr (FieldIndex == 68) {
                 if (!in) {
                     return decltype(in->type_cast_desc())();
                 }
                 return in->type_cast_desc();
             }
-            else if constexpr (FieldIndex == 68) {
+            else if constexpr (FieldIndex == 69) {
                 if (!in) {
                     return decltype(in->type_ref())();
                 }
                 return in->type_ref();
             }
-            else if constexpr (FieldIndex == 69) {
+            else if constexpr (FieldIndex == 70) {
                 if (!in) {
                     return decltype(in->unit())();
                 }
                 return in->unit();
             }
-            else if constexpr (FieldIndex == 70) {
+            else if constexpr (FieldIndex == 71) {
                 if (!in) {
                     return decltype(in->uop())();
                 }
@@ -921,154 +930,154 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::ExtendedBinaryModule>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 71) {
+            else if constexpr (FieldIndex == 72) {
                 auto& ref = in.version;
                 return ref;
             }
-            else if constexpr (FieldIndex == 72) {
+            else if constexpr (FieldIndex == 73) {
                 auto& ref = in.max_id;
                 return ref;
             }
-            else if constexpr (FieldIndex == 73) {
+            else if constexpr (FieldIndex == 74) {
                 auto& ref = in.identifiers_len;
                 return ref;
             }
-            else if constexpr (FieldIndex == 74) {
+            else if constexpr (FieldIndex == 75) {
                 auto& ref = in.identifiers;
                 return ref;
             }
-            else if constexpr (FieldIndex == 75) {
+            else if constexpr (FieldIndex == 76) {
                 auto& ref = in.strings_len;
                 return ref;
             }
-            else if constexpr (FieldIndex == 76) {
+            else if constexpr (FieldIndex == 77) {
                 auto& ref = in.strings;
                 return ref;
             }
-            else if constexpr (FieldIndex == 77) {
+            else if constexpr (FieldIndex == 78) {
                 auto& ref = in.types_len;
                 return ref;
             }
-            else if constexpr (FieldIndex == 78) {
+            else if constexpr (FieldIndex == 79) {
                 auto& ref = in.types;
                 return ref;
             }
-            else if constexpr (FieldIndex == 79) {
+            else if constexpr (FieldIndex == 80) {
                 auto& ref = in.statements_len;
                 return ref;
             }
-            else if constexpr (FieldIndex == 80) {
+            else if constexpr (FieldIndex == 81) {
                 auto& ref = in.statements;
                 return ref;
             }
-            else if constexpr (FieldIndex == 81) {
+            else if constexpr (FieldIndex == 82) {
                 auto& ref = in.expressions_len;
                 return ref;
             }
-            else if constexpr (FieldIndex == 82) {
+            else if constexpr (FieldIndex == 83) {
                 auto& ref = in.expressions;
                 return ref;
             }
-            else if constexpr (FieldIndex == 83) {
+            else if constexpr (FieldIndex == 84) {
                 auto& ref = in.aliases_len;
                 return ref;
             }
-            else if constexpr (FieldIndex == 84) {
+            else if constexpr (FieldIndex == 85) {
                 auto& ref = in.aliases;
                 return ref;
             }
-            else if constexpr (FieldIndex == 85) {
+            else if constexpr (FieldIndex == 86) {
                 auto& ref = in.debug_info;
                 return ref;
             }
         }
         else if constexpr (std::is_same_v<T,ebm::ExtendedBinaryModule*> || std::is_same_v<T,const ebm::ExtendedBinaryModule*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 71) {
+            else if constexpr (FieldIndex == 72) {
                 if (!in) {
                     return decltype(std::addressof(in->version))();
                 }
                 return std::addressof(in->version);
             }
-            else if constexpr (FieldIndex == 72) {
+            else if constexpr (FieldIndex == 73) {
                 if (!in) {
                     return decltype(std::addressof(in->max_id))();
                 }
                 return std::addressof(in->max_id);
             }
-            else if constexpr (FieldIndex == 73) {
+            else if constexpr (FieldIndex == 74) {
                 if (!in) {
                     return decltype(std::addressof(in->identifiers_len))();
                 }
                 return std::addressof(in->identifiers_len);
             }
-            else if constexpr (FieldIndex == 74) {
+            else if constexpr (FieldIndex == 75) {
                 if (!in) {
                     return decltype(std::addressof(in->identifiers))();
                 }
                 return std::addressof(in->identifiers);
             }
-            else if constexpr (FieldIndex == 75) {
+            else if constexpr (FieldIndex == 76) {
                 if (!in) {
                     return decltype(std::addressof(in->strings_len))();
                 }
                 return std::addressof(in->strings_len);
             }
-            else if constexpr (FieldIndex == 76) {
+            else if constexpr (FieldIndex == 77) {
                 if (!in) {
                     return decltype(std::addressof(in->strings))();
                 }
                 return std::addressof(in->strings);
             }
-            else if constexpr (FieldIndex == 77) {
+            else if constexpr (FieldIndex == 78) {
                 if (!in) {
                     return decltype(std::addressof(in->types_len))();
                 }
                 return std::addressof(in->types_len);
             }
-            else if constexpr (FieldIndex == 78) {
+            else if constexpr (FieldIndex == 79) {
                 if (!in) {
                     return decltype(std::addressof(in->types))();
                 }
                 return std::addressof(in->types);
             }
-            else if constexpr (FieldIndex == 79) {
+            else if constexpr (FieldIndex == 80) {
                 if (!in) {
                     return decltype(std::addressof(in->statements_len))();
                 }
                 return std::addressof(in->statements_len);
             }
-            else if constexpr (FieldIndex == 80) {
+            else if constexpr (FieldIndex == 81) {
                 if (!in) {
                     return decltype(std::addressof(in->statements))();
                 }
                 return std::addressof(in->statements);
             }
-            else if constexpr (FieldIndex == 81) {
+            else if constexpr (FieldIndex == 82) {
                 if (!in) {
                     return decltype(std::addressof(in->expressions_len))();
                 }
                 return std::addressof(in->expressions_len);
             }
-            else if constexpr (FieldIndex == 82) {
+            else if constexpr (FieldIndex == 83) {
                 if (!in) {
                     return decltype(std::addressof(in->expressions))();
                 }
                 return std::addressof(in->expressions);
             }
-            else if constexpr (FieldIndex == 83) {
+            else if constexpr (FieldIndex == 84) {
                 if (!in) {
                     return decltype(std::addressof(in->aliases_len))();
                 }
                 return std::addressof(in->aliases_len);
             }
-            else if constexpr (FieldIndex == 84) {
+            else if constexpr (FieldIndex == 85) {
                 if (!in) {
                     return decltype(std::addressof(in->aliases))();
                 }
                 return std::addressof(in->aliases);
             }
-            else if constexpr (FieldIndex == 85) {
+            else if constexpr (FieldIndex == 86) {
                 if (!in) {
                     return decltype(std::addressof(in->debug_info))();
                 }
@@ -1081,7 +1090,7 @@ namespace ebmcodegen {
                 auto& ref = in.target;
                 return ref;
             }
-            else if constexpr (FieldIndex == 86) {
+            else if constexpr (FieldIndex == 87) {
                 auto& ref = in.call;
                 return ref;
             }
@@ -1094,7 +1103,7 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->target);
             }
-            else if constexpr (FieldIndex == 86) {
+            else if constexpr (FieldIndex == 87) {
                 if (!in) {
                     return decltype(std::addressof(in->call))();
                 }
@@ -1107,42 +1116,42 @@ namespace ebmcodegen {
                 auto& ref = in.name;
                 return ref;
             }
-            else if constexpr (FieldIndex == 87) {
+            else if constexpr (FieldIndex == 88) {
                 auto& ref = in.field_type;
                 return ref;
             }
-            else if constexpr (FieldIndex == 88) {
+            else if constexpr (FieldIndex == 89) {
                 auto& ref = in.parent_struct;
                 return ref;
             }
-            else if constexpr (FieldIndex == 89) {
+            else if constexpr (FieldIndex == 90) {
                 return in.is_state_variable();
             }
-            else if constexpr (FieldIndex == 90) {
+            else if constexpr (FieldIndex == 91) {
                 return in.inner_composite();
             }
-            else if constexpr (FieldIndex == 91) {
+            else if constexpr (FieldIndex == 92) {
                 return in.has_metadata();
             }
-            else if constexpr (FieldIndex == 92) {
+            else if constexpr (FieldIndex == 93) {
                 return in.has_range();
             }
             else if constexpr (FieldIndex == 2) {
                 return in.reserved();
             }
-            else if constexpr (FieldIndex == 93) {
+            else if constexpr (FieldIndex == 94) {
                 return in.composite_field();
             }
-            else if constexpr (FieldIndex == 94) {
+            else if constexpr (FieldIndex == 95) {
                 return in.composite_getter();
             }
-            else if constexpr (FieldIndex == 95) {
+            else if constexpr (FieldIndex == 96) {
                 return in.composite_setter();
             }
-            else if constexpr (FieldIndex == 96) {
+            else if constexpr (FieldIndex == 97) {
                 return in.metadata();
             }
-            else if constexpr (FieldIndex == 97) {
+            else if constexpr (FieldIndex == 98) {
                 return in.range_statement();
             }
         }
@@ -1154,37 +1163,37 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->name);
             }
-            else if constexpr (FieldIndex == 87) {
+            else if constexpr (FieldIndex == 88) {
                 if (!in) {
                     return decltype(std::addressof(in->field_type))();
                 }
                 return std::addressof(in->field_type);
             }
-            else if constexpr (FieldIndex == 88) {
+            else if constexpr (FieldIndex == 89) {
                 if (!in) {
                     return decltype(std::addressof(in->parent_struct))();
                 }
                 return std::addressof(in->parent_struct);
             }
-            else if constexpr (FieldIndex == 89) {
+            else if constexpr (FieldIndex == 90) {
                 if (!in) {
                     return std::optional<decltype(in->is_state_variable())>{};
                 }
                 return std::optional<decltype(in->is_state_variable())>(in->is_state_variable());
             }
-            else if constexpr (FieldIndex == 90) {
+            else if constexpr (FieldIndex == 91) {
                 if (!in) {
                     return std::optional<decltype(in->inner_composite())>{};
                 }
                 return std::optional<decltype(in->inner_composite())>(in->inner_composite());
             }
-            else if constexpr (FieldIndex == 91) {
+            else if constexpr (FieldIndex == 92) {
                 if (!in) {
                     return std::optional<decltype(in->has_metadata())>{};
                 }
                 return std::optional<decltype(in->has_metadata())>(in->has_metadata());
             }
-            else if constexpr (FieldIndex == 92) {
+            else if constexpr (FieldIndex == 93) {
                 if (!in) {
                     return std::optional<decltype(in->has_range())>{};
                 }
@@ -1196,31 +1205,31 @@ namespace ebmcodegen {
                 }
                 return std::optional<decltype(in->reserved())>(in->reserved());
             }
-            else if constexpr (FieldIndex == 93) {
+            else if constexpr (FieldIndex == 94) {
                 if (!in) {
                     return decltype(in->composite_field())();
                 }
                 return in->composite_field();
             }
-            else if constexpr (FieldIndex == 94) {
+            else if constexpr (FieldIndex == 95) {
                 if (!in) {
                     return decltype(in->composite_getter())();
                 }
                 return in->composite_getter();
             }
-            else if constexpr (FieldIndex == 95) {
+            else if constexpr (FieldIndex == 96) {
                 if (!in) {
                     return decltype(in->composite_setter())();
                 }
                 return in->composite_setter();
             }
-            else if constexpr (FieldIndex == 96) {
+            else if constexpr (FieldIndex == 97) {
                 if (!in) {
                     return decltype(in->metadata())();
                 }
                 return in->metadata();
             }
-            else if constexpr (FieldIndex == 97) {
+            else if constexpr (FieldIndex == 98) {
                 if (!in) {
                     return decltype(in->range_statement())();
                 }
@@ -1229,7 +1238,7 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::FieldStoreDesc>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 98) {
+            else if constexpr (FieldIndex == 99) {
                 auto& ref = in.field;
                 return ref;
             }
@@ -1248,7 +1257,7 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T,ebm::FieldStoreDesc*> || std::is_same_v<T,const ebm::FieldStoreDesc*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 98) {
+            else if constexpr (FieldIndex == 99) {
                 if (!in) {
                     return decltype(std::addressof(in->field))();
                 }
@@ -1275,15 +1284,15 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::FuncTypeDesc>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 99) {
+            else if constexpr (FieldIndex == 100) {
                 auto& ref = in.return_type;
                 return ref;
             }
-            else if constexpr (FieldIndex == 100) {
+            else if constexpr (FieldIndex == 101) {
                 auto& ref = in.params;
                 return ref;
             }
-            else if constexpr (FieldIndex == 101) {
+            else if constexpr (FieldIndex == 102) {
                 return in.annotation();
             }
             else if constexpr (FieldIndex == 2) {
@@ -1292,19 +1301,19 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T,ebm::FuncTypeDesc*> || std::is_same_v<T,const ebm::FuncTypeDesc*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 99) {
+            else if constexpr (FieldIndex == 100) {
                 if (!in) {
                     return decltype(std::addressof(in->return_type))();
                 }
                 return std::addressof(in->return_type);
             }
-            else if constexpr (FieldIndex == 100) {
+            else if constexpr (FieldIndex == 101) {
                 if (!in) {
                     return decltype(std::addressof(in->params))();
                 }
                 return std::addressof(in->params);
             }
-            else if constexpr (FieldIndex == 101) {
+            else if constexpr (FieldIndex == 102) {
                 if (!in) {
                     return std::optional<decltype(in->annotation())>{};
                 }
@@ -1319,22 +1328,22 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::FunctionAttribute>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 102) {
+            else if constexpr (FieldIndex == 103) {
                 return in.is_user_defined();
             }
-            else if constexpr (FieldIndex == 103) {
+            else if constexpr (FieldIndex == 104) {
                 return in.has_wrapper();
             }
-            else if constexpr (FieldIndex == 104) {
+            else if constexpr (FieldIndex == 105) {
                 return in.is_mutable();
             }
-            else if constexpr (FieldIndex == 105) {
+            else if constexpr (FieldIndex == 106) {
                 return in.is_wrapper();
             }
-            else if constexpr (FieldIndex == 106) {
+            else if constexpr (FieldIndex == 107) {
                 return in.is_very_slow();
             }
-            else if constexpr (FieldIndex == 107) {
+            else if constexpr (FieldIndex == 108) {
                 return in.can_fail();
             }
             else if constexpr (FieldIndex == 2) {
@@ -1343,37 +1352,37 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T,ebm::FunctionAttribute*> || std::is_same_v<T,const ebm::FunctionAttribute*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 102) {
+            else if constexpr (FieldIndex == 103) {
                 if (!in) {
                     return std::optional<decltype(in->is_user_defined())>{};
                 }
                 return std::optional<decltype(in->is_user_defined())>(in->is_user_defined());
             }
-            else if constexpr (FieldIndex == 103) {
+            else if constexpr (FieldIndex == 104) {
                 if (!in) {
                     return std::optional<decltype(in->has_wrapper())>{};
                 }
                 return std::optional<decltype(in->has_wrapper())>(in->has_wrapper());
             }
-            else if constexpr (FieldIndex == 104) {
+            else if constexpr (FieldIndex == 105) {
                 if (!in) {
                     return std::optional<decltype(in->is_mutable())>{};
                 }
                 return std::optional<decltype(in->is_mutable())>(in->is_mutable());
             }
-            else if constexpr (FieldIndex == 105) {
+            else if constexpr (FieldIndex == 106) {
                 if (!in) {
                     return std::optional<decltype(in->is_wrapper())>{};
                 }
                 return std::optional<decltype(in->is_wrapper())>(in->is_wrapper());
             }
-            else if constexpr (FieldIndex == 106) {
+            else if constexpr (FieldIndex == 107) {
                 if (!in) {
                     return std::optional<decltype(in->is_very_slow())>{};
                 }
                 return std::optional<decltype(in->is_very_slow())>(in->is_very_slow());
             }
-            else if constexpr (FieldIndex == 107) {
+            else if constexpr (FieldIndex == 108) {
                 if (!in) {
                     return std::optional<decltype(in->can_fail())>{};
                 }
@@ -1392,15 +1401,15 @@ namespace ebmcodegen {
                 auto& ref = in.name;
                 return ref;
             }
-            else if constexpr (FieldIndex == 99) {
+            else if constexpr (FieldIndex == 100) {
                 auto& ref = in.return_type;
                 return ref;
             }
-            else if constexpr (FieldIndex == 100) {
+            else if constexpr (FieldIndex == 101) {
                 auto& ref = in.params;
                 return ref;
             }
-            else if constexpr (FieldIndex == 108) {
+            else if constexpr (FieldIndex == 109) {
                 auto& ref = in.parent_format;
                 return ref;
             }
@@ -1408,17 +1417,17 @@ namespace ebmcodegen {
                 auto& ref = in.kind;
                 return ref;
             }
-            else if constexpr (FieldIndex == 109) {
+            else if constexpr (FieldIndex == 110) {
                 return in.property();
             }
-            else if constexpr (FieldIndex == 110) {
+            else if constexpr (FieldIndex == 111) {
                 auto& ref = in.attribute;
                 return ref;
             }
-            else if constexpr (FieldIndex == 111) {
+            else if constexpr (FieldIndex == 112) {
                 return in.wrapper_function();
             }
-            else if constexpr (FieldIndex == 112) {
+            else if constexpr (FieldIndex == 113) {
                 return in.fail_reason();
             }
             else if constexpr (FieldIndex == 32) {
@@ -1434,19 +1443,19 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->name);
             }
-            else if constexpr (FieldIndex == 99) {
+            else if constexpr (FieldIndex == 100) {
                 if (!in) {
                     return decltype(std::addressof(in->return_type))();
                 }
                 return std::addressof(in->return_type);
             }
-            else if constexpr (FieldIndex == 100) {
+            else if constexpr (FieldIndex == 101) {
                 if (!in) {
                     return decltype(std::addressof(in->params))();
                 }
                 return std::addressof(in->params);
             }
-            else if constexpr (FieldIndex == 108) {
+            else if constexpr (FieldIndex == 109) {
                 if (!in) {
                     return decltype(std::addressof(in->parent_format))();
                 }
@@ -1458,25 +1467,25 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->kind);
             }
-            else if constexpr (FieldIndex == 109) {
+            else if constexpr (FieldIndex == 110) {
                 if (!in) {
                     return decltype(in->property())();
                 }
                 return in->property();
             }
-            else if constexpr (FieldIndex == 110) {
+            else if constexpr (FieldIndex == 111) {
                 if (!in) {
                     return decltype(std::addressof(in->attribute))();
                 }
                 return std::addressof(in->attribute);
             }
-            else if constexpr (FieldIndex == 111) {
+            else if constexpr (FieldIndex == 112) {
                 if (!in) {
                     return decltype(in->wrapper_function())();
                 }
                 return in->wrapper_function();
             }
-            else if constexpr (FieldIndex == 112) {
+            else if constexpr (FieldIndex == 113) {
                 if (!in) {
                     return decltype(in->fail_reason())();
                 }
@@ -1494,22 +1503,22 @@ namespace ebmcodegen {
             else if constexpr (FieldIndex == 18) {
                 return in.endian();
             }
-            else if constexpr (FieldIndex == 113) {
+            else if constexpr (FieldIndex == 114) {
                 return in.sign();
             }
-            else if constexpr (FieldIndex == 114) {
+            else if constexpr (FieldIndex == 115) {
                 return in.is_peek();
             }
-            else if constexpr (FieldIndex == 115) {
+            else if constexpr (FieldIndex == 116) {
                 return in.has_lowered_statement();
             }
-            else if constexpr (FieldIndex == 116) {
+            else if constexpr (FieldIndex == 117) {
                 return in.has_offset();
             }
             else if constexpr (FieldIndex == 2) {
                 return in.reserved();
             }
-            else if constexpr (FieldIndex == 117) {
+            else if constexpr (FieldIndex == 118) {
                 return in.dynamic_ref();
             }
         }
@@ -1521,25 +1530,25 @@ namespace ebmcodegen {
                 }
                 return std::optional<decltype(in->endian())>(in->endian());
             }
-            else if constexpr (FieldIndex == 113) {
+            else if constexpr (FieldIndex == 114) {
                 if (!in) {
                     return std::optional<decltype(in->sign())>{};
                 }
                 return std::optional<decltype(in->sign())>(in->sign());
             }
-            else if constexpr (FieldIndex == 114) {
+            else if constexpr (FieldIndex == 115) {
                 if (!in) {
                     return std::optional<decltype(in->is_peek())>{};
                 }
                 return std::optional<decltype(in->is_peek())>(in->is_peek());
             }
-            else if constexpr (FieldIndex == 115) {
+            else if constexpr (FieldIndex == 116) {
                 if (!in) {
                     return std::optional<decltype(in->has_lowered_statement())>{};
                 }
                 return std::optional<decltype(in->has_lowered_statement())>(in->has_lowered_statement());
             }
-            else if constexpr (FieldIndex == 116) {
+            else if constexpr (FieldIndex == 117) {
                 if (!in) {
                     return std::optional<decltype(in->has_offset())>{};
                 }
@@ -1551,7 +1560,7 @@ namespace ebmcodegen {
                 }
                 return std::optional<decltype(in->reserved())>(in->reserved());
             }
-            else if constexpr (FieldIndex == 117) {
+            else if constexpr (FieldIndex == 118) {
                 if (!in) {
                     return decltype(in->dynamic_ref())();
                 }
@@ -1560,11 +1569,11 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::IOData>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 48) {
+            else if constexpr (FieldIndex == 49) {
                 auto& ref = in.io_ref;
                 return ref;
             }
-            else if constexpr (FieldIndex == 98) {
+            else if constexpr (FieldIndex == 99) {
                 auto& ref = in.field;
                 return ref;
             }
@@ -1572,34 +1581,34 @@ namespace ebmcodegen {
                 auto& ref = in.target;
                 return ref;
             }
-            else if constexpr (FieldIndex == 118) {
+            else if constexpr (FieldIndex == 119) {
                 auto& ref = in.data_type;
                 return ref;
             }
-            else if constexpr (FieldIndex == 110) {
+            else if constexpr (FieldIndex == 111) {
                 auto& ref = in.attribute;
                 return ref;
             }
-            else if constexpr (FieldIndex == 119) {
+            else if constexpr (FieldIndex == 120) {
                 auto& ref = in.size;
                 return ref;
             }
             else if constexpr (FieldIndex == 5) {
                 return in.lowered_statement();
             }
-            else if constexpr (FieldIndex == 120) {
+            else if constexpr (FieldIndex == 121) {
                 return in.offset();
             }
         }
         else if constexpr (std::is_same_v<T,ebm::IOData*> || std::is_same_v<T,const ebm::IOData*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 48) {
+            else if constexpr (FieldIndex == 49) {
                 if (!in) {
                     return decltype(std::addressof(in->io_ref))();
                 }
                 return std::addressof(in->io_ref);
             }
-            else if constexpr (FieldIndex == 98) {
+            else if constexpr (FieldIndex == 99) {
                 if (!in) {
                     return decltype(std::addressof(in->field))();
                 }
@@ -1611,19 +1620,19 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->target);
             }
-            else if constexpr (FieldIndex == 118) {
+            else if constexpr (FieldIndex == 119) {
                 if (!in) {
                     return decltype(std::addressof(in->data_type))();
                 }
                 return std::addressof(in->data_type);
             }
-            else if constexpr (FieldIndex == 110) {
+            else if constexpr (FieldIndex == 111) {
                 if (!in) {
                     return decltype(std::addressof(in->attribute))();
                 }
                 return std::addressof(in->attribute);
             }
-            else if constexpr (FieldIndex == 119) {
+            else if constexpr (FieldIndex == 120) {
                 if (!in) {
                     return decltype(std::addressof(in->size))();
                 }
@@ -1635,7 +1644,7 @@ namespace ebmcodegen {
                 }
                 return in->lowered_statement();
             }
-            else if constexpr (FieldIndex == 120) {
+            else if constexpr (FieldIndex == 121) {
                 if (!in) {
                     return decltype(in->offset())();
                 }
@@ -1644,13 +1653,13 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::IOInputDesc>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 121) {
+            else if constexpr (FieldIndex == 122) {
                 return in.is_seekable();
             }
-            else if constexpr (FieldIndex == 122) {
+            else if constexpr (FieldIndex == 123) {
                 return in.has_absolute_offset();
             }
-            else if constexpr (FieldIndex == 123) {
+            else if constexpr (FieldIndex == 124) {
                 return in.has_bit_offset();
             }
             else if constexpr (FieldIndex == 2) {
@@ -1659,19 +1668,19 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T,ebm::IOInputDesc*> || std::is_same_v<T,const ebm::IOInputDesc*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 121) {
+            else if constexpr (FieldIndex == 122) {
                 if (!in) {
                     return std::optional<decltype(in->is_seekable())>{};
                 }
                 return std::optional<decltype(in->is_seekable())>(in->is_seekable());
             }
-            else if constexpr (FieldIndex == 122) {
+            else if constexpr (FieldIndex == 123) {
                 if (!in) {
                     return std::optional<decltype(in->has_absolute_offset())>{};
                 }
                 return std::optional<decltype(in->has_absolute_offset())>(in->has_absolute_offset());
             }
-            else if constexpr (FieldIndex == 123) {
+            else if constexpr (FieldIndex == 124) {
                 if (!in) {
                     return std::optional<decltype(in->has_bit_offset())>{};
                 }
@@ -1716,11 +1725,11 @@ namespace ebmcodegen {
                 auto& ref = in.condition;
                 return ref;
             }
-            else if constexpr (FieldIndex == 124) {
+            else if constexpr (FieldIndex == 125) {
                 auto& ref = in.then_block;
                 return ref;
             }
-            else if constexpr (FieldIndex == 125) {
+            else if constexpr (FieldIndex == 126) {
                 auto& ref = in.else_block;
                 return ref;
             }
@@ -1733,13 +1742,13 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->condition);
             }
-            else if constexpr (FieldIndex == 124) {
+            else if constexpr (FieldIndex == 125) {
                 if (!in) {
                     return decltype(std::addressof(in->then_block))();
                 }
                 return std::addressof(in->then_block);
             }
-            else if constexpr (FieldIndex == 125) {
+            else if constexpr (FieldIndex == 126) {
                 if (!in) {
                     return decltype(std::addressof(in->else_block))();
                 }
@@ -1752,11 +1761,11 @@ namespace ebmcodegen {
                 auto& ref = in.name;
                 return ref;
             }
-            else if constexpr (FieldIndex == 126) {
+            else if constexpr (FieldIndex == 127) {
                 auto& ref = in.path;
                 return ref;
             }
-            else if constexpr (FieldIndex == 127) {
+            else if constexpr (FieldIndex == 128) {
                 auto& ref = in.program;
                 return ref;
             }
@@ -1769,13 +1778,13 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->name);
             }
-            else if constexpr (FieldIndex == 126) {
+            else if constexpr (FieldIndex == 127) {
                 if (!in) {
                     return decltype(std::addressof(in->path))();
                 }
                 return std::addressof(in->path);
             }
-            else if constexpr (FieldIndex == 127) {
+            else if constexpr (FieldIndex == 128) {
                 if (!in) {
                     return decltype(std::addressof(in->program))();
                 }
@@ -1784,44 +1793,44 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::InitCheck>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 128) {
+            else if constexpr (FieldIndex == 129) {
                 auto& ref = in.init_check_type;
                 return ref;
             }
-            else if constexpr (FieldIndex == 129) {
+            else if constexpr (FieldIndex == 130) {
                 auto& ref = in.target_field;
                 return ref;
             }
-            else if constexpr (FieldIndex == 130) {
+            else if constexpr (FieldIndex == 131) {
                 auto& ref = in.expect_value;
                 return ref;
             }
-            else if constexpr (FieldIndex == 131) {
+            else if constexpr (FieldIndex == 132) {
                 auto& ref = in.related_function;
                 return ref;
             }
         }
         else if constexpr (std::is_same_v<T,ebm::InitCheck*> || std::is_same_v<T,const ebm::InitCheck*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 128) {
+            else if constexpr (FieldIndex == 129) {
                 if (!in) {
                     return decltype(std::addressof(in->init_check_type))();
                 }
                 return std::addressof(in->init_check_type);
             }
-            else if constexpr (FieldIndex == 129) {
+            else if constexpr (FieldIndex == 130) {
                 if (!in) {
                     return decltype(std::addressof(in->target_field))();
                 }
                 return std::addressof(in->target_field);
             }
-            else if constexpr (FieldIndex == 130) {
+            else if constexpr (FieldIndex == 131) {
                 if (!in) {
                     return decltype(std::addressof(in->expect_value))();
                 }
                 return std::addressof(in->expect_value);
             }
-            else if constexpr (FieldIndex == 131) {
+            else if constexpr (FieldIndex == 132) {
                 if (!in) {
                     return decltype(std::addressof(in->related_function))();
                 }
@@ -1830,47 +1839,47 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::Instruction>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 132) {
+            else if constexpr (FieldIndex == 133) {
                 auto& ref = in.op;
                 return ref;
             }
-            else if constexpr (FieldIndex == 133) {
+            else if constexpr (FieldIndex == 134) {
                 return in.arg_num();
             }
-            else if constexpr (FieldIndex == 134) {
+            else if constexpr (FieldIndex == 135) {
                 return in.cast_type();
             }
-            else if constexpr (FieldIndex == 135) {
+            else if constexpr (FieldIndex == 136) {
                 return in.func_id();
             }
-            else if constexpr (FieldIndex == 136) {
+            else if constexpr (FieldIndex == 137) {
                 return in.imm();
             }
-            else if constexpr (FieldIndex == 45) {
+            else if constexpr (FieldIndex == 46) {
                 return in.index();
             }
-            else if constexpr (FieldIndex == 137) {
+            else if constexpr (FieldIndex == 138) {
                 return in.member_id();
             }
-            else if constexpr (FieldIndex == 138) {
+            else if constexpr (FieldIndex == 139) {
                 return in.msg_id();
             }
-            else if constexpr (FieldIndex == 120) {
+            else if constexpr (FieldIndex == 121) {
                 return in.offset();
             }
-            else if constexpr (FieldIndex == 139) {
+            else if constexpr (FieldIndex == 140) {
                 return in.reg();
             }
-            else if constexpr (FieldIndex == 140) {
+            else if constexpr (FieldIndex == 141) {
                 return in.ret_value();
             }
-            else if constexpr (FieldIndex == 141) {
+            else if constexpr (FieldIndex == 142) {
                 return in.set_endian();
             }
-            else if constexpr (FieldIndex == 142) {
+            else if constexpr (FieldIndex == 143) {
                 return in.str_id();
             }
-            else if constexpr (FieldIndex == 143) {
+            else if constexpr (FieldIndex == 144) {
                 return in.struct_id();
             }
             else if constexpr (FieldIndex == 19) {
@@ -1882,85 +1891,85 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T,ebm::Instruction*> || std::is_same_v<T,const ebm::Instruction*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 132) {
+            else if constexpr (FieldIndex == 133) {
                 if (!in) {
                     return decltype(std::addressof(in->op))();
                 }
                 return std::addressof(in->op);
             }
-            else if constexpr (FieldIndex == 133) {
+            else if constexpr (FieldIndex == 134) {
                 if (!in) {
                     return decltype(in->arg_num())();
                 }
                 return in->arg_num();
             }
-            else if constexpr (FieldIndex == 134) {
+            else if constexpr (FieldIndex == 135) {
                 if (!in) {
                     return decltype(in->cast_type())();
                 }
                 return in->cast_type();
             }
-            else if constexpr (FieldIndex == 135) {
+            else if constexpr (FieldIndex == 136) {
                 if (!in) {
                     return decltype(in->func_id())();
                 }
                 return in->func_id();
             }
-            else if constexpr (FieldIndex == 136) {
+            else if constexpr (FieldIndex == 137) {
                 if (!in) {
                     return decltype(in->imm())();
                 }
                 return in->imm();
             }
-            else if constexpr (FieldIndex == 45) {
+            else if constexpr (FieldIndex == 46) {
                 if (!in) {
                     return decltype(in->index())();
                 }
                 return in->index();
             }
-            else if constexpr (FieldIndex == 137) {
+            else if constexpr (FieldIndex == 138) {
                 if (!in) {
                     return decltype(in->member_id())();
                 }
                 return in->member_id();
             }
-            else if constexpr (FieldIndex == 138) {
+            else if constexpr (FieldIndex == 139) {
                 if (!in) {
                     return decltype(in->msg_id())();
                 }
                 return in->msg_id();
             }
-            else if constexpr (FieldIndex == 120) {
+            else if constexpr (FieldIndex == 121) {
                 if (!in) {
                     return decltype(in->offset())();
                 }
                 return in->offset();
             }
-            else if constexpr (FieldIndex == 139) {
+            else if constexpr (FieldIndex == 140) {
                 if (!in) {
                     return decltype(in->reg())();
                 }
                 return in->reg();
             }
-            else if constexpr (FieldIndex == 140) {
+            else if constexpr (FieldIndex == 141) {
                 if (!in) {
                     return decltype(in->ret_value())();
                 }
                 return in->ret_value();
             }
-            else if constexpr (FieldIndex == 141) {
+            else if constexpr (FieldIndex == 142) {
                 if (!in) {
                     return decltype(in->set_endian())();
                 }
                 return in->set_endian();
             }
-            else if constexpr (FieldIndex == 142) {
+            else if constexpr (FieldIndex == 143) {
                 if (!in) {
                     return decltype(in->str_id())();
                 }
                 return in->str_id();
             }
-            else if constexpr (FieldIndex == 143) {
+            else if constexpr (FieldIndex == 144) {
                 if (!in) {
                     return decltype(in->struct_id())();
                 }
@@ -1981,20 +1990,20 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::JumpOffset>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 144) {
+            else if constexpr (FieldIndex == 145) {
                 return in.backward();
             }
             else if constexpr (FieldIndex == 2) {
                 return in.reserved();
             }
-            else if constexpr (FieldIndex == 120) {
+            else if constexpr (FieldIndex == 121) {
                 auto& ref = in.offset;
                 return ref;
             }
         }
         else if constexpr (std::is_same_v<T,ebm::JumpOffset*> || std::is_same_v<T,const ebm::JumpOffset*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 144) {
+            else if constexpr (FieldIndex == 145) {
                 if (!in) {
                     return std::optional<decltype(in->backward())>{};
                 }
@@ -2006,7 +2015,7 @@ namespace ebmcodegen {
                 }
                 return std::optional<decltype(in->reserved())>(in->reserved());
             }
-            else if constexpr (FieldIndex == 120) {
+            else if constexpr (FieldIndex == 121) {
                 if (!in) {
                     return decltype(std::addressof(in->offset))();
                 }
@@ -2019,7 +2028,7 @@ namespace ebmcodegen {
                 auto& ref = in.target;
                 return ref;
             }
-            else if constexpr (FieldIndex == 145) {
+            else if constexpr (FieldIndex == 146) {
                 auto& ref = in.expected_length;
                 return ref;
             }
@@ -2027,7 +2036,7 @@ namespace ebmcodegen {
                 auto& ref = in.related_field;
                 return ref;
             }
-            else if constexpr (FieldIndex == 131) {
+            else if constexpr (FieldIndex == 132) {
                 auto& ref = in.related_function;
                 return ref;
             }
@@ -2035,7 +2044,7 @@ namespace ebmcodegen {
                 auto& ref = in.lowered_statement;
                 return ref;
             }
-            else if constexpr (FieldIndex == 146) {
+            else if constexpr (FieldIndex == 147) {
                 auto& ref = in.length_check_type;
                 return ref;
             }
@@ -2048,7 +2057,7 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->target);
             }
-            else if constexpr (FieldIndex == 145) {
+            else if constexpr (FieldIndex == 146) {
                 if (!in) {
                     return decltype(std::addressof(in->expected_length))();
                 }
@@ -2060,7 +2069,7 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->related_field);
             }
-            else if constexpr (FieldIndex == 131) {
+            else if constexpr (FieldIndex == 132) {
                 if (!in) {
                     return decltype(std::addressof(in->related_function))();
                 }
@@ -2072,7 +2081,7 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->lowered_statement);
             }
-            else if constexpr (FieldIndex == 146) {
+            else if constexpr (FieldIndex == 147) {
                 if (!in) {
                     return decltype(std::addressof(in->length_check_type))();
                 }
@@ -2081,64 +2090,64 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::Loc>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 147) {
+            else if constexpr (FieldIndex == 148) {
                 auto& ref = in.ident;
                 return ref;
             }
-            else if constexpr (FieldIndex == 148) {
+            else if constexpr (FieldIndex == 149) {
                 auto& ref = in.file_id;
                 return ref;
             }
-            else if constexpr (FieldIndex == 149) {
+            else if constexpr (FieldIndex == 150) {
                 auto& ref = in.line;
                 return ref;
             }
-            else if constexpr (FieldIndex == 150) {
+            else if constexpr (FieldIndex == 151) {
                 auto& ref = in.column;
                 return ref;
             }
-            else if constexpr (FieldIndex == 61) {
+            else if constexpr (FieldIndex == 62) {
                 auto& ref = in.start;
                 return ref;
             }
-            else if constexpr (FieldIndex == 43) {
+            else if constexpr (FieldIndex == 44) {
                 auto& ref = in.end;
                 return ref;
             }
         }
         else if constexpr (std::is_same_v<T,ebm::Loc*> || std::is_same_v<T,const ebm::Loc*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 147) {
+            else if constexpr (FieldIndex == 148) {
                 if (!in) {
                     return decltype(std::addressof(in->ident))();
                 }
                 return std::addressof(in->ident);
             }
-            else if constexpr (FieldIndex == 148) {
+            else if constexpr (FieldIndex == 149) {
                 if (!in) {
                     return decltype(std::addressof(in->file_id))();
                 }
                 return std::addressof(in->file_id);
             }
-            else if constexpr (FieldIndex == 149) {
+            else if constexpr (FieldIndex == 150) {
                 if (!in) {
                     return decltype(std::addressof(in->line))();
                 }
                 return std::addressof(in->line);
             }
-            else if constexpr (FieldIndex == 150) {
+            else if constexpr (FieldIndex == 151) {
                 if (!in) {
                     return decltype(std::addressof(in->column))();
                 }
                 return std::addressof(in->column);
             }
-            else if constexpr (FieldIndex == 61) {
+            else if constexpr (FieldIndex == 62) {
                 if (!in) {
                     return decltype(std::addressof(in->start))();
                 }
                 return std::addressof(in->start);
             }
-            else if constexpr (FieldIndex == 43) {
+            else if constexpr (FieldIndex == 44) {
                 if (!in) {
                     return decltype(std::addressof(in->end))();
                 }
@@ -2147,14 +2156,14 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::LoopFlowControl>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 151) {
+            else if constexpr (FieldIndex == 152) {
                 auto& ref = in.related_statement;
                 return ref;
             }
         }
         else if constexpr (std::is_same_v<T,ebm::LoopFlowControl*> || std::is_same_v<T,const ebm::LoopFlowControl*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 151) {
+            else if constexpr (FieldIndex == 152) {
                 if (!in) {
                     return decltype(std::addressof(in->related_statement))();
                 }
@@ -2163,23 +2172,23 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::LoopStatement>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 152) {
+            else if constexpr (FieldIndex == 153) {
                 auto& ref = in.loop_type;
                 return ref;
             }
-            else if constexpr (FieldIndex == 153) {
+            else if constexpr (FieldIndex == 154) {
                 return in.collection();
             }
             else if constexpr (FieldIndex == 4) {
                 return in.condition();
             }
-            else if constexpr (FieldIndex == 154) {
+            else if constexpr (FieldIndex == 155) {
                 return in.increment();
             }
-            else if constexpr (FieldIndex == 155) {
+            else if constexpr (FieldIndex == 156) {
                 return in.init();
             }
-            else if constexpr (FieldIndex == 156) {
+            else if constexpr (FieldIndex == 157) {
                 return in.item_var();
             }
             else if constexpr (FieldIndex == 32) {
@@ -2190,20 +2199,20 @@ namespace ebmcodegen {
                 auto& ref = in.lowered_statement;
                 return ref;
             }
-            else if constexpr (FieldIndex == 157) {
+            else if constexpr (FieldIndex == 158) {
                 auto& ref = in.next_lowered_loop;
                 return ref;
             }
         }
         else if constexpr (std::is_same_v<T,ebm::LoopStatement*> || std::is_same_v<T,const ebm::LoopStatement*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 152) {
+            else if constexpr (FieldIndex == 153) {
                 if (!in) {
                     return decltype(std::addressof(in->loop_type))();
                 }
                 return std::addressof(in->loop_type);
             }
-            else if constexpr (FieldIndex == 153) {
+            else if constexpr (FieldIndex == 154) {
                 if (!in) {
                     return decltype(in->collection())();
                 }
@@ -2215,19 +2224,19 @@ namespace ebmcodegen {
                 }
                 return in->condition();
             }
-            else if constexpr (FieldIndex == 154) {
+            else if constexpr (FieldIndex == 155) {
                 if (!in) {
                     return decltype(in->increment())();
                 }
                 return in->increment();
             }
-            else if constexpr (FieldIndex == 155) {
+            else if constexpr (FieldIndex == 156) {
                 if (!in) {
                     return decltype(in->init())();
                 }
                 return in->init();
             }
-            else if constexpr (FieldIndex == 156) {
+            else if constexpr (FieldIndex == 157) {
                 if (!in) {
                     return decltype(in->item_var())();
                 }
@@ -2245,7 +2254,7 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->lowered_statement);
             }
-            else if constexpr (FieldIndex == 157) {
+            else if constexpr (FieldIndex == 158) {
                 if (!in) {
                     return decltype(std::addressof(in->next_lowered_loop))();
                 }
@@ -2270,24 +2279,24 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::LoweredIOStatement>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 158) {
+            else if constexpr (FieldIndex == 159) {
                 auto& ref = in.lowering_type;
                 return ref;
             }
-            else if constexpr (FieldIndex == 49) {
+            else if constexpr (FieldIndex == 50) {
                 auto& ref = in.io_statement;
                 return ref;
             }
         }
         else if constexpr (std::is_same_v<T,ebm::LoweredIOStatement*> || std::is_same_v<T,const ebm::LoweredIOStatement*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 158) {
+            else if constexpr (FieldIndex == 159) {
                 if (!in) {
                     return decltype(std::addressof(in->lowering_type))();
                 }
                 return std::addressof(in->lowering_type);
             }
-            else if constexpr (FieldIndex == 49) {
+            else if constexpr (FieldIndex == 50) {
                 if (!in) {
                     return decltype(std::addressof(in->io_statement))();
                 }
@@ -2368,17 +2377,17 @@ namespace ebmcodegen {
                 auto& ref = in.target;
                 return ref;
             }
-            else if constexpr (FieldIndex == 159) {
+            else if constexpr (FieldIndex == 160) {
                 return in.is_exhaustive();
             }
             else if constexpr (FieldIndex == 2) {
                 return in.reserved();
             }
-            else if constexpr (FieldIndex == 160) {
+            else if constexpr (FieldIndex == 161) {
                 auto& ref = in.branches;
                 return ref;
             }
-            else if constexpr (FieldIndex == 161) {
+            else if constexpr (FieldIndex == 162) {
                 auto& ref = in.lowered_if_statement;
                 return ref;
             }
@@ -2391,7 +2400,7 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->target);
             }
-            else if constexpr (FieldIndex == 159) {
+            else if constexpr (FieldIndex == 160) {
                 if (!in) {
                     return std::optional<decltype(in->is_exhaustive())>{};
                 }
@@ -2403,13 +2412,13 @@ namespace ebmcodegen {
                 }
                 return std::optional<decltype(in->reserved())>(in->reserved());
             }
-            else if constexpr (FieldIndex == 160) {
+            else if constexpr (FieldIndex == 161) {
                 if (!in) {
                     return decltype(std::addressof(in->branches))();
                 }
                 return std::addressof(in->branches);
             }
-            else if constexpr (FieldIndex == 161) {
+            else if constexpr (FieldIndex == 162) {
                 if (!in) {
                     return decltype(std::addressof(in->lowered_if_statement))();
                 }
@@ -2422,7 +2431,7 @@ namespace ebmcodegen {
                 auto& ref = in.name;
                 return ref;
             }
-            else if constexpr (FieldIndex == 162) {
+            else if constexpr (FieldIndex == 163) {
                 auto& ref = in.values;
                 return ref;
             }
@@ -2435,7 +2444,7 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->name);
             }
-            else if constexpr (FieldIndex == 162) {
+            else if constexpr (FieldIndex == 163) {
                 if (!in) {
                     return decltype(std::addressof(in->values))();
                 }
@@ -2444,19 +2453,19 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::OptionalImmediateSize>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 163) {
+            else if constexpr (FieldIndex == 164) {
                 return in.is_immediate();
             }
             else if constexpr (FieldIndex == 2) {
                 return in.reserved();
             }
-            else if constexpr (FieldIndex == 119) {
+            else if constexpr (FieldIndex == 120) {
                 return in.size();
             }
         }
         else if constexpr (std::is_same_v<T,ebm::OptionalImmediateSize*> || std::is_same_v<T,const ebm::OptionalImmediateSize*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 163) {
+            else if constexpr (FieldIndex == 164) {
                 if (!in) {
                     return std::optional<decltype(in->is_immediate())>{};
                 }
@@ -2468,7 +2477,7 @@ namespace ebmcodegen {
                 }
                 return std::optional<decltype(in->reserved())>(in->reserved());
             }
-            else if constexpr (FieldIndex == 119) {
+            else if constexpr (FieldIndex == 120) {
                 if (!in) {
                     return decltype(in->size())();
                 }
@@ -2481,23 +2490,23 @@ namespace ebmcodegen {
                 auto& ref = in.name;
                 return ref;
             }
-            else if constexpr (FieldIndex == 164) {
+            else if constexpr (FieldIndex == 165) {
                 auto& ref = in.param_type;
                 return ref;
             }
-            else if constexpr (FieldIndex == 89) {
+            else if constexpr (FieldIndex == 90) {
                 return in.is_state_variable();
             }
-            else if constexpr (FieldIndex == 165) {
+            else if constexpr (FieldIndex == 166) {
                 return in.is_mutated();
             }
-            else if constexpr (FieldIndex == 166) {
+            else if constexpr (FieldIndex == 167) {
                 return in.is_runtime_state();
             }
             else if constexpr (FieldIndex == 2) {
                 return in.reserved();
             }
-            else if constexpr (FieldIndex == 131) {
+            else if constexpr (FieldIndex == 132) {
                 auto& ref = in.related_function;
                 return ref;
             }
@@ -2510,25 +2519,25 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->name);
             }
-            else if constexpr (FieldIndex == 164) {
+            else if constexpr (FieldIndex == 165) {
                 if (!in) {
                     return decltype(std::addressof(in->param_type))();
                 }
                 return std::addressof(in->param_type);
             }
-            else if constexpr (FieldIndex == 89) {
+            else if constexpr (FieldIndex == 90) {
                 if (!in) {
                     return std::optional<decltype(in->is_state_variable())>{};
                 }
                 return std::optional<decltype(in->is_state_variable())>(in->is_state_variable());
             }
-            else if constexpr (FieldIndex == 165) {
+            else if constexpr (FieldIndex == 166) {
                 if (!in) {
                     return std::optional<decltype(in->is_mutated())>{};
                 }
                 return std::optional<decltype(in->is_mutated())>(in->is_mutated());
             }
-            else if constexpr (FieldIndex == 166) {
+            else if constexpr (FieldIndex == 167) {
                 if (!in) {
                     return std::optional<decltype(in->is_runtime_state())>{};
                 }
@@ -2540,7 +2549,7 @@ namespace ebmcodegen {
                 }
                 return std::optional<decltype(in->reserved())>(in->reserved());
             }
-            else if constexpr (FieldIndex == 131) {
+            else if constexpr (FieldIndex == 132) {
                 if (!in) {
                     return decltype(std::addressof(in->related_function))();
                 }
@@ -2553,27 +2562,27 @@ namespace ebmcodegen {
                 auto& ref = in.name;
                 return ref;
             }
-            else if constexpr (FieldIndex == 108) {
+            else if constexpr (FieldIndex == 109) {
                 auto& ref = in.parent_format;
                 return ref;
             }
-            else if constexpr (FieldIndex == 88) {
+            else if constexpr (FieldIndex == 89) {
                 auto& ref = in.parent_struct;
                 return ref;
             }
-            else if constexpr (FieldIndex == 167) {
+            else if constexpr (FieldIndex == 168) {
                 auto& ref = in.property_type;
                 return ref;
             }
-            else if constexpr (FieldIndex == 168) {
+            else if constexpr (FieldIndex == 169) {
                 auto& ref = in.merge_mode;
                 return ref;
             }
-            else if constexpr (FieldIndex == 169) {
+            else if constexpr (FieldIndex == 170) {
                 auto& ref = in.setter_condition;
                 return ref;
             }
-            else if constexpr (FieldIndex == 170) {
+            else if constexpr (FieldIndex == 171) {
                 auto& ref = in.getter_condition;
                 return ref;
             }
@@ -2581,15 +2590,15 @@ namespace ebmcodegen {
                 auto& ref = in.members;
                 return ref;
             }
-            else if constexpr (FieldIndex == 171) {
+            else if constexpr (FieldIndex == 172) {
                 auto& ref = in.setter_function;
                 return ref;
             }
-            else if constexpr (FieldIndex == 172) {
+            else if constexpr (FieldIndex == 173) {
                 auto& ref = in.getter_function;
                 return ref;
             }
-            else if constexpr (FieldIndex == 173) {
+            else if constexpr (FieldIndex == 174) {
                 return in.derived_from();
             }
         }
@@ -2601,37 +2610,37 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->name);
             }
-            else if constexpr (FieldIndex == 108) {
+            else if constexpr (FieldIndex == 109) {
                 if (!in) {
                     return decltype(std::addressof(in->parent_format))();
                 }
                 return std::addressof(in->parent_format);
             }
-            else if constexpr (FieldIndex == 88) {
+            else if constexpr (FieldIndex == 89) {
                 if (!in) {
                     return decltype(std::addressof(in->parent_struct))();
                 }
                 return std::addressof(in->parent_struct);
             }
-            else if constexpr (FieldIndex == 167) {
+            else if constexpr (FieldIndex == 168) {
                 if (!in) {
                     return decltype(std::addressof(in->property_type))();
                 }
                 return std::addressof(in->property_type);
             }
-            else if constexpr (FieldIndex == 168) {
+            else if constexpr (FieldIndex == 169) {
                 if (!in) {
                     return decltype(std::addressof(in->merge_mode))();
                 }
                 return std::addressof(in->merge_mode);
             }
-            else if constexpr (FieldIndex == 169) {
+            else if constexpr (FieldIndex == 170) {
                 if (!in) {
                     return decltype(std::addressof(in->setter_condition))();
                 }
                 return std::addressof(in->setter_condition);
             }
-            else if constexpr (FieldIndex == 170) {
+            else if constexpr (FieldIndex == 171) {
                 if (!in) {
                     return decltype(std::addressof(in->getter_condition))();
                 }
@@ -2643,19 +2652,19 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->members);
             }
-            else if constexpr (FieldIndex == 171) {
+            else if constexpr (FieldIndex == 172) {
                 if (!in) {
                     return decltype(std::addressof(in->setter_function))();
                 }
                 return std::addressof(in->setter_function);
             }
-            else if constexpr (FieldIndex == 172) {
+            else if constexpr (FieldIndex == 173) {
                 if (!in) {
                     return decltype(std::addressof(in->getter_function))();
                 }
                 return std::addressof(in->getter_function);
             }
-            else if constexpr (FieldIndex == 173) {
+            else if constexpr (FieldIndex == 174) {
                 if (!in) {
                     return decltype(in->derived_from())();
                 }
@@ -2664,34 +2673,34 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::PropertyMemberDecl>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 169) {
+            else if constexpr (FieldIndex == 170) {
                 auto& ref = in.setter_condition;
                 return ref;
             }
-            else if constexpr (FieldIndex == 170) {
+            else if constexpr (FieldIndex == 171) {
                 auto& ref = in.getter_condition;
                 return ref;
             }
-            else if constexpr (FieldIndex == 98) {
+            else if constexpr (FieldIndex == 99) {
                 auto& ref = in.field;
                 return ref;
             }
         }
         else if constexpr (std::is_same_v<T,ebm::PropertyMemberDecl*> || std::is_same_v<T,const ebm::PropertyMemberDecl*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 169) {
+            else if constexpr (FieldIndex == 170) {
                 if (!in) {
                     return decltype(std::addressof(in->setter_condition))();
                 }
                 return std::addressof(in->setter_condition);
             }
-            else if constexpr (FieldIndex == 170) {
+            else if constexpr (FieldIndex == 171) {
                 if (!in) {
                     return decltype(std::addressof(in->getter_condition))();
                 }
                 return std::addressof(in->getter_condition);
             }
-            else if constexpr (FieldIndex == 98) {
+            else if constexpr (FieldIndex == 99) {
                 if (!in) {
                     return decltype(std::addressof(in->field))();
                 }
@@ -2700,34 +2709,34 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::RefAlias>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 174) {
+            else if constexpr (FieldIndex == 175) {
                 auto& ref = in.hint;
                 return ref;
             }
-            else if constexpr (FieldIndex == 175) {
+            else if constexpr (FieldIndex == 176) {
                 auto& ref = in.from;
                 return ref;
             }
-            else if constexpr (FieldIndex == 176) {
+            else if constexpr (FieldIndex == 177) {
                 auto& ref = in.to;
                 return ref;
             }
         }
         else if constexpr (std::is_same_v<T,ebm::RefAlias*> || std::is_same_v<T,const ebm::RefAlias*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 174) {
+            else if constexpr (FieldIndex == 175) {
                 if (!in) {
                     return decltype(std::addressof(in->hint))();
                 }
                 return std::addressof(in->hint);
             }
-            else if constexpr (FieldIndex == 175) {
+            else if constexpr (FieldIndex == 176) {
                 if (!in) {
                     return decltype(std::addressof(in->from))();
                 }
                 return std::addressof(in->from);
             }
-            else if constexpr (FieldIndex == 176) {
+            else if constexpr (FieldIndex == 177) {
                 if (!in) {
                     return decltype(std::addressof(in->to))();
                 }
@@ -2736,14 +2745,14 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::RegisterIndex>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 45) {
+            else if constexpr (FieldIndex == 46) {
                 auto& ref = in.index;
                 return ref;
             }
         }
         else if constexpr (std::is_same_v<T,ebm::RegisterIndex*> || std::is_same_v<T,const ebm::RegisterIndex*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 45) {
+            else if constexpr (FieldIndex == 46) {
                 if (!in) {
                     return decltype(std::addressof(in->index))();
                 }
@@ -2752,24 +2761,24 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::ReserveData>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 177) {
+            else if constexpr (FieldIndex == 178) {
                 auto& ref = in.write_data;
                 return ref;
             }
-            else if constexpr (FieldIndex == 119) {
+            else if constexpr (FieldIndex == 120) {
                 auto& ref = in.size;
                 return ref;
             }
         }
         else if constexpr (std::is_same_v<T,ebm::ReserveData*> || std::is_same_v<T,const ebm::ReserveData*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 177) {
+            else if constexpr (FieldIndex == 178) {
                 if (!in) {
                     return decltype(std::addressof(in->write_data))();
                 }
                 return std::addressof(in->write_data);
             }
-            else if constexpr (FieldIndex == 119) {
+            else if constexpr (FieldIndex == 120) {
                 if (!in) {
                     return decltype(std::addressof(in->size))();
                 }
@@ -2778,7 +2787,7 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::RetValue>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 178) {
+            else if constexpr (FieldIndex == 179) {
                 return in.has_value();
             }
             else if constexpr (FieldIndex == 2) {
@@ -2787,7 +2796,7 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T,ebm::RetValue*> || std::is_same_v<T,const ebm::RetValue*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 178) {
+            else if constexpr (FieldIndex == 179) {
                 if (!in) {
                     return std::optional<decltype(in->has_value())>{};
                 }
@@ -2826,32 +2835,32 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::Size>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 69) {
+            else if constexpr (FieldIndex == 70) {
                 auto& ref = in.unit;
                 return ref;
             }
-            else if constexpr (FieldIndex == 179) {
+            else if constexpr (FieldIndex == 180) {
                 return in.ref();
             }
-            else if constexpr (FieldIndex == 119) {
+            else if constexpr (FieldIndex == 120) {
                 return in.size();
             }
         }
         else if constexpr (std::is_same_v<T,ebm::Size*> || std::is_same_v<T,const ebm::Size*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 69) {
+            else if constexpr (FieldIndex == 70) {
                 if (!in) {
                     return decltype(std::addressof(in->unit))();
                 }
                 return std::addressof(in->unit);
             }
-            else if constexpr (FieldIndex == 179) {
+            else if constexpr (FieldIndex == 180) {
                 if (!in) {
                     return decltype(in->ref())();
                 }
                 return in->ref();
             }
-            else if constexpr (FieldIndex == 119) {
+            else if constexpr (FieldIndex == 120) {
                 if (!in) {
                     return decltype(in->size())();
                 }
@@ -2864,11 +2873,11 @@ namespace ebmcodegen {
                 auto& ref = in.target_expr;
                 return ref;
             }
-            else if constexpr (FieldIndex == 180) {
+            else if constexpr (FieldIndex == 181) {
                 auto& ref = in.target_type;
                 return ref;
             }
-            else if constexpr (FieldIndex == 119) {
+            else if constexpr (FieldIndex == 120) {
                 auto& ref = in.size;
                 return ref;
             }
@@ -2881,13 +2890,13 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->target_expr);
             }
-            else if constexpr (FieldIndex == 180) {
+            else if constexpr (FieldIndex == 181) {
                 if (!in) {
                     return decltype(std::addressof(in->target_type))();
                 }
                 return std::addressof(in->target_type);
             }
-            else if constexpr (FieldIndex == 119) {
+            else if constexpr (FieldIndex == 120) {
                 if (!in) {
                     return decltype(std::addressof(in->size))();
                 }
@@ -2926,103 +2935,103 @@ namespace ebmcodegen {
                 auto& ref = in.kind;
                 return ref;
             }
-            else if constexpr (FieldIndex == 181) {
+            else if constexpr (FieldIndex == 182) {
                 return in.assert_desc();
             }
-            else if constexpr (FieldIndex == 182) {
+            else if constexpr (FieldIndex == 183) {
                 return in.block();
             }
-            else if constexpr (FieldIndex == 183) {
+            else if constexpr (FieldIndex == 184) {
                 return in.break_();
             }
-            else if constexpr (FieldIndex == 184) {
+            else if constexpr (FieldIndex == 185) {
                 return in.composite_field_decl();
             }
-            else if constexpr (FieldIndex == 185) {
+            else if constexpr (FieldIndex == 186) {
                 return in.continue_();
             }
-            else if constexpr (FieldIndex == 186) {
+            else if constexpr (FieldIndex == 187) {
                 return in.endian_convert();
             }
-            else if constexpr (FieldIndex == 187) {
+            else if constexpr (FieldIndex == 188) {
                 return in.endian_variable();
             }
             else if constexpr (FieldIndex == 25) {
                 return in.enum_decl();
             }
-            else if constexpr (FieldIndex == 188) {
+            else if constexpr (FieldIndex == 189) {
                 return in.enum_member_decl();
             }
-            else if constexpr (FieldIndex == 189) {
+            else if constexpr (FieldIndex == 190) {
                 return in.error_report();
             }
-            else if constexpr (FieldIndex == 190) {
+            else if constexpr (FieldIndex == 191) {
                 return in.expression();
             }
-            else if constexpr (FieldIndex == 191) {
+            else if constexpr (FieldIndex == 192) {
                 return in.fallible_call();
             }
-            else if constexpr (FieldIndex == 192) {
+            else if constexpr (FieldIndex == 193) {
                 return in.field_decl();
             }
-            else if constexpr (FieldIndex == 193) {
+            else if constexpr (FieldIndex == 194) {
                 return in.field_store();
             }
-            else if constexpr (FieldIndex == 194) {
+            else if constexpr (FieldIndex == 195) {
                 return in.func_decl();
             }
-            else if constexpr (FieldIndex == 195) {
+            else if constexpr (FieldIndex == 196) {
                 return in.if_statement();
             }
-            else if constexpr (FieldIndex == 196) {
+            else if constexpr (FieldIndex == 197) {
                 return in.import_decl();
             }
-            else if constexpr (FieldIndex == 197) {
+            else if constexpr (FieldIndex == 198) {
                 return in.init_check();
             }
-            else if constexpr (FieldIndex == 198) {
+            else if constexpr (FieldIndex == 199) {
                 return in.length_check();
             }
-            else if constexpr (FieldIndex == 199) {
+            else if constexpr (FieldIndex == 200) {
                 return in.loop();
             }
-            else if constexpr (FieldIndex == 200) {
+            else if constexpr (FieldIndex == 201) {
                 return in.lowered_io_statements();
             }
-            else if constexpr (FieldIndex == 201) {
+            else if constexpr (FieldIndex == 202) {
                 return in.match_branch();
             }
-            else if constexpr (FieldIndex == 202) {
+            else if constexpr (FieldIndex == 203) {
                 return in.match_statement();
             }
-            else if constexpr (FieldIndex == 96) {
+            else if constexpr (FieldIndex == 97) {
                 return in.metadata();
             }
-            else if constexpr (FieldIndex == 203) {
+            else if constexpr (FieldIndex == 204) {
                 return in.param_decl();
             }
-            else if constexpr (FieldIndex == 204) {
+            else if constexpr (FieldIndex == 205) {
                 return in.property_decl();
             }
-            else if constexpr (FieldIndex == 205) {
+            else if constexpr (FieldIndex == 206) {
                 return in.property_member_decl();
             }
-            else if constexpr (FieldIndex == 206) {
+            else if constexpr (FieldIndex == 207) {
                 return in.read_data();
             }
             else if constexpr (FieldIndex == 30) {
                 return in.related_field();
             }
-            else if constexpr (FieldIndex == 131) {
+            else if constexpr (FieldIndex == 132) {
                 return in.related_function();
             }
-            else if constexpr (FieldIndex == 207) {
+            else if constexpr (FieldIndex == 208) {
                 return in.reserve_data();
             }
-            else if constexpr (FieldIndex == 208) {
+            else if constexpr (FieldIndex == 209) {
                 return in.struct_decl();
             }
-            else if constexpr (FieldIndex == 209) {
+            else if constexpr (FieldIndex == 210) {
                 return in.sub_byte_range();
             }
             else if constexpr (FieldIndex == 19) {
@@ -3031,10 +3040,10 @@ namespace ebmcodegen {
             else if constexpr (FieldIndex == 26) {
                 return in.value();
             }
-            else if constexpr (FieldIndex == 210) {
+            else if constexpr (FieldIndex == 211) {
                 return in.var_decl();
             }
-            else if constexpr (FieldIndex == 177) {
+            else if constexpr (FieldIndex == 178) {
                 return in.write_data();
             }
         }
@@ -3046,43 +3055,43 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->kind);
             }
-            else if constexpr (FieldIndex == 181) {
+            else if constexpr (FieldIndex == 182) {
                 if (!in) {
                     return decltype(in->assert_desc())();
                 }
                 return in->assert_desc();
             }
-            else if constexpr (FieldIndex == 182) {
+            else if constexpr (FieldIndex == 183) {
                 if (!in) {
                     return decltype(in->block())();
                 }
                 return in->block();
             }
-            else if constexpr (FieldIndex == 183) {
+            else if constexpr (FieldIndex == 184) {
                 if (!in) {
                     return decltype(in->break_())();
                 }
                 return in->break_();
             }
-            else if constexpr (FieldIndex == 184) {
+            else if constexpr (FieldIndex == 185) {
                 if (!in) {
                     return decltype(in->composite_field_decl())();
                 }
                 return in->composite_field_decl();
             }
-            else if constexpr (FieldIndex == 185) {
+            else if constexpr (FieldIndex == 186) {
                 if (!in) {
                     return decltype(in->continue_())();
                 }
                 return in->continue_();
             }
-            else if constexpr (FieldIndex == 186) {
+            else if constexpr (FieldIndex == 187) {
                 if (!in) {
                     return decltype(in->endian_convert())();
                 }
                 return in->endian_convert();
             }
-            else if constexpr (FieldIndex == 187) {
+            else if constexpr (FieldIndex == 188) {
                 if (!in) {
                     return decltype(in->endian_variable())();
                 }
@@ -3094,121 +3103,121 @@ namespace ebmcodegen {
                 }
                 return in->enum_decl();
             }
-            else if constexpr (FieldIndex == 188) {
+            else if constexpr (FieldIndex == 189) {
                 if (!in) {
                     return decltype(in->enum_member_decl())();
                 }
                 return in->enum_member_decl();
             }
-            else if constexpr (FieldIndex == 189) {
+            else if constexpr (FieldIndex == 190) {
                 if (!in) {
                     return decltype(in->error_report())();
                 }
                 return in->error_report();
             }
-            else if constexpr (FieldIndex == 190) {
+            else if constexpr (FieldIndex == 191) {
                 if (!in) {
                     return decltype(in->expression())();
                 }
                 return in->expression();
             }
-            else if constexpr (FieldIndex == 191) {
+            else if constexpr (FieldIndex == 192) {
                 if (!in) {
                     return decltype(in->fallible_call())();
                 }
                 return in->fallible_call();
             }
-            else if constexpr (FieldIndex == 192) {
+            else if constexpr (FieldIndex == 193) {
                 if (!in) {
                     return decltype(in->field_decl())();
                 }
                 return in->field_decl();
             }
-            else if constexpr (FieldIndex == 193) {
+            else if constexpr (FieldIndex == 194) {
                 if (!in) {
                     return decltype(in->field_store())();
                 }
                 return in->field_store();
             }
-            else if constexpr (FieldIndex == 194) {
+            else if constexpr (FieldIndex == 195) {
                 if (!in) {
                     return decltype(in->func_decl())();
                 }
                 return in->func_decl();
             }
-            else if constexpr (FieldIndex == 195) {
+            else if constexpr (FieldIndex == 196) {
                 if (!in) {
                     return decltype(in->if_statement())();
                 }
                 return in->if_statement();
             }
-            else if constexpr (FieldIndex == 196) {
+            else if constexpr (FieldIndex == 197) {
                 if (!in) {
                     return decltype(in->import_decl())();
                 }
                 return in->import_decl();
             }
-            else if constexpr (FieldIndex == 197) {
+            else if constexpr (FieldIndex == 198) {
                 if (!in) {
                     return decltype(in->init_check())();
                 }
                 return in->init_check();
             }
-            else if constexpr (FieldIndex == 198) {
+            else if constexpr (FieldIndex == 199) {
                 if (!in) {
                     return decltype(in->length_check())();
                 }
                 return in->length_check();
             }
-            else if constexpr (FieldIndex == 199) {
+            else if constexpr (FieldIndex == 200) {
                 if (!in) {
                     return decltype(in->loop())();
                 }
                 return in->loop();
             }
-            else if constexpr (FieldIndex == 200) {
+            else if constexpr (FieldIndex == 201) {
                 if (!in) {
                     return decltype(in->lowered_io_statements())();
                 }
                 return in->lowered_io_statements();
             }
-            else if constexpr (FieldIndex == 201) {
+            else if constexpr (FieldIndex == 202) {
                 if (!in) {
                     return decltype(in->match_branch())();
                 }
                 return in->match_branch();
             }
-            else if constexpr (FieldIndex == 202) {
+            else if constexpr (FieldIndex == 203) {
                 if (!in) {
                     return decltype(in->match_statement())();
                 }
                 return in->match_statement();
             }
-            else if constexpr (FieldIndex == 96) {
+            else if constexpr (FieldIndex == 97) {
                 if (!in) {
                     return decltype(in->metadata())();
                 }
                 return in->metadata();
             }
-            else if constexpr (FieldIndex == 203) {
+            else if constexpr (FieldIndex == 204) {
                 if (!in) {
                     return decltype(in->param_decl())();
                 }
                 return in->param_decl();
             }
-            else if constexpr (FieldIndex == 204) {
+            else if constexpr (FieldIndex == 205) {
                 if (!in) {
                     return decltype(in->property_decl())();
                 }
                 return in->property_decl();
             }
-            else if constexpr (FieldIndex == 205) {
+            else if constexpr (FieldIndex == 206) {
                 if (!in) {
                     return decltype(in->property_member_decl())();
                 }
                 return in->property_member_decl();
             }
-            else if constexpr (FieldIndex == 206) {
+            else if constexpr (FieldIndex == 207) {
                 if (!in) {
                     return decltype(in->read_data())();
                 }
@@ -3220,25 +3229,25 @@ namespace ebmcodegen {
                 }
                 return in->related_field();
             }
-            else if constexpr (FieldIndex == 131) {
+            else if constexpr (FieldIndex == 132) {
                 if (!in) {
                     return decltype(in->related_function())();
                 }
                 return in->related_function();
             }
-            else if constexpr (FieldIndex == 207) {
+            else if constexpr (FieldIndex == 208) {
                 if (!in) {
                     return decltype(in->reserve_data())();
                 }
                 return in->reserve_data();
             }
-            else if constexpr (FieldIndex == 208) {
+            else if constexpr (FieldIndex == 209) {
                 if (!in) {
                     return decltype(in->struct_decl())();
                 }
                 return in->struct_decl();
             }
-            else if constexpr (FieldIndex == 209) {
+            else if constexpr (FieldIndex == 210) {
                 if (!in) {
                     return decltype(in->sub_byte_range())();
                 }
@@ -3256,13 +3265,13 @@ namespace ebmcodegen {
                 }
                 return in->value();
             }
-            else if constexpr (FieldIndex == 210) {
+            else if constexpr (FieldIndex == 211) {
                 if (!in) {
                     return decltype(in->var_decl())();
                 }
                 return in->var_decl();
             }
-            else if constexpr (FieldIndex == 177) {
+            else if constexpr (FieldIndex == 178) {
                 if (!in) {
                     return decltype(in->write_data())();
                 }
@@ -3271,24 +3280,24 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::String>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 211) {
+            else if constexpr (FieldIndex == 212) {
                 auto& ref = in.length;
                 return ref;
             }
-            else if constexpr (FieldIndex == 212) {
+            else if constexpr (FieldIndex == 213) {
                 auto& ref = in.data;
                 return ref;
             }
         }
         else if constexpr (std::is_same_v<T,ebm::String*> || std::is_same_v<T,const ebm::String*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 211) {
+            else if constexpr (FieldIndex == 212) {
                 if (!in) {
                     return decltype(std::addressof(in->length))();
                 }
                 return std::addressof(in->length);
             }
-            else if constexpr (FieldIndex == 212) {
+            else if constexpr (FieldIndex == 213) {
                 if (!in) {
                     return decltype(std::addressof(in->data))();
                 }
@@ -3331,52 +3340,52 @@ namespace ebmcodegen {
                 auto& ref = in.fields;
                 return ref;
             }
-            else if constexpr (FieldIndex == 213) {
+            else if constexpr (FieldIndex == 214) {
                 return in.is_recursive();
             }
-            else if constexpr (FieldIndex == 214) {
+            else if constexpr (FieldIndex == 215) {
                 return in.is_fixed_size();
             }
-            else if constexpr (FieldIndex == 215) {
+            else if constexpr (FieldIndex == 216) {
                 return in.has_related_variant();
             }
-            else if constexpr (FieldIndex == 216) {
+            else if constexpr (FieldIndex == 217) {
                 return in.has_encode_decode();
             }
-            else if constexpr (FieldIndex == 217) {
+            else if constexpr (FieldIndex == 218) {
                 return in.has_functions();
             }
-            else if constexpr (FieldIndex == 218) {
+            else if constexpr (FieldIndex == 219) {
                 return in.has_properties();
             }
-            else if constexpr (FieldIndex == 219) {
+            else if constexpr (FieldIndex == 220) {
                 return in.has_parent();
             }
-            else if constexpr (FieldIndex == 220) {
+            else if constexpr (FieldIndex == 221) {
                 return in.has_nested_types();
             }
-            else if constexpr (FieldIndex == 221) {
+            else if constexpr (FieldIndex == 222) {
                 return in.related_variant();
             }
-            else if constexpr (FieldIndex == 119) {
+            else if constexpr (FieldIndex == 120) {
                 return in.size();
             }
-            else if constexpr (FieldIndex == 222) {
+            else if constexpr (FieldIndex == 223) {
                 return in.decode_fn();
             }
-            else if constexpr (FieldIndex == 223) {
+            else if constexpr (FieldIndex == 224) {
                 return in.encode_fn();
             }
-            else if constexpr (FieldIndex == 224) {
+            else if constexpr (FieldIndex == 225) {
                 return in.methods();
             }
-            else if constexpr (FieldIndex == 225) {
+            else if constexpr (FieldIndex == 226) {
                 return in.properties();
             }
-            else if constexpr (FieldIndex == 88) {
+            else if constexpr (FieldIndex == 89) {
                 return in.parent_struct();
             }
-            else if constexpr (FieldIndex == 226) {
+            else if constexpr (FieldIndex == 227) {
                 return in.nested_types();
             }
         }
@@ -3394,97 +3403,97 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->fields);
             }
-            else if constexpr (FieldIndex == 213) {
+            else if constexpr (FieldIndex == 214) {
                 if (!in) {
                     return std::optional<decltype(in->is_recursive())>{};
                 }
                 return std::optional<decltype(in->is_recursive())>(in->is_recursive());
             }
-            else if constexpr (FieldIndex == 214) {
+            else if constexpr (FieldIndex == 215) {
                 if (!in) {
                     return std::optional<decltype(in->is_fixed_size())>{};
                 }
                 return std::optional<decltype(in->is_fixed_size())>(in->is_fixed_size());
             }
-            else if constexpr (FieldIndex == 215) {
+            else if constexpr (FieldIndex == 216) {
                 if (!in) {
                     return std::optional<decltype(in->has_related_variant())>{};
                 }
                 return std::optional<decltype(in->has_related_variant())>(in->has_related_variant());
             }
-            else if constexpr (FieldIndex == 216) {
+            else if constexpr (FieldIndex == 217) {
                 if (!in) {
                     return std::optional<decltype(in->has_encode_decode())>{};
                 }
                 return std::optional<decltype(in->has_encode_decode())>(in->has_encode_decode());
             }
-            else if constexpr (FieldIndex == 217) {
+            else if constexpr (FieldIndex == 218) {
                 if (!in) {
                     return std::optional<decltype(in->has_functions())>{};
                 }
                 return std::optional<decltype(in->has_functions())>(in->has_functions());
             }
-            else if constexpr (FieldIndex == 218) {
+            else if constexpr (FieldIndex == 219) {
                 if (!in) {
                     return std::optional<decltype(in->has_properties())>{};
                 }
                 return std::optional<decltype(in->has_properties())>(in->has_properties());
             }
-            else if constexpr (FieldIndex == 219) {
+            else if constexpr (FieldIndex == 220) {
                 if (!in) {
                     return std::optional<decltype(in->has_parent())>{};
                 }
                 return std::optional<decltype(in->has_parent())>(in->has_parent());
             }
-            else if constexpr (FieldIndex == 220) {
+            else if constexpr (FieldIndex == 221) {
                 if (!in) {
                     return std::optional<decltype(in->has_nested_types())>{};
                 }
                 return std::optional<decltype(in->has_nested_types())>(in->has_nested_types());
             }
-            else if constexpr (FieldIndex == 221) {
+            else if constexpr (FieldIndex == 222) {
                 if (!in) {
                     return decltype(in->related_variant())();
                 }
                 return in->related_variant();
             }
-            else if constexpr (FieldIndex == 119) {
+            else if constexpr (FieldIndex == 120) {
                 if (!in) {
                     return decltype(in->size())();
                 }
                 return in->size();
             }
-            else if constexpr (FieldIndex == 222) {
+            else if constexpr (FieldIndex == 223) {
                 if (!in) {
                     return decltype(in->decode_fn())();
                 }
                 return in->decode_fn();
             }
-            else if constexpr (FieldIndex == 223) {
+            else if constexpr (FieldIndex == 224) {
                 if (!in) {
                     return decltype(in->encode_fn())();
                 }
                 return in->encode_fn();
             }
-            else if constexpr (FieldIndex == 224) {
+            else if constexpr (FieldIndex == 225) {
                 if (!in) {
                     return decltype(in->methods())();
                 }
                 return in->methods();
             }
-            else if constexpr (FieldIndex == 225) {
+            else if constexpr (FieldIndex == 226) {
                 if (!in) {
                     return decltype(in->properties())();
                 }
                 return in->properties();
             }
-            else if constexpr (FieldIndex == 88) {
+            else if constexpr (FieldIndex == 89) {
                 if (!in) {
                     return decltype(in->parent_struct())();
                 }
                 return in->parent_struct();
             }
-            else if constexpr (FieldIndex == 226) {
+            else if constexpr (FieldIndex == 227) {
                 if (!in) {
                     return decltype(in->nested_types())();
                 }
@@ -3493,7 +3502,7 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::StructUnionDesc>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 227) {
+            else if constexpr (FieldIndex == 228) {
                 auto& ref = in.variant_desc;
                 return ref;
             }
@@ -3501,14 +3510,14 @@ namespace ebmcodegen {
                 auto& ref = in.related_field;
                 return ref;
             }
-            else if constexpr (FieldIndex == 228) {
+            else if constexpr (FieldIndex == 229) {
                 auto& ref = in.lowered_match_statement;
                 return ref;
             }
         }
         else if constexpr (std::is_same_v<T,ebm::StructUnionDesc*> || std::is_same_v<T,const ebm::StructUnionDesc*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 227) {
+            else if constexpr (FieldIndex == 228) {
                 if (!in) {
                     return decltype(std::addressof(in->variant_desc))();
                 }
@@ -3520,7 +3529,7 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->related_field);
             }
-            else if constexpr (FieldIndex == 228) {
+            else if constexpr (FieldIndex == 229) {
                 if (!in) {
                     return decltype(std::addressof(in->lowered_match_statement))();
                 }
@@ -3529,81 +3538,81 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::SubByteRange>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 62) {
+            else if constexpr (FieldIndex == 63) {
                 auto& ref = in.stream_type;
                 return ref;
             }
-            else if constexpr (FieldIndex == 229) {
+            else if constexpr (FieldIndex == 230) {
                 auto& ref = in.range_type;
                 return ref;
             }
-            else if constexpr (FieldIndex == 190) {
+            else if constexpr (FieldIndex == 191) {
                 return in.expression();
             }
-            else if constexpr (FieldIndex == 211) {
+            else if constexpr (FieldIndex == 212) {
                 return in.length();
             }
-            else if constexpr (FieldIndex == 120) {
+            else if constexpr (FieldIndex == 121) {
                 return in.offset();
             }
-            else if constexpr (FieldIndex == 48) {
+            else if constexpr (FieldIndex == 49) {
                 auto& ref = in.io_ref;
                 return ref;
             }
-            else if constexpr (FieldIndex == 230) {
+            else if constexpr (FieldIndex == 231) {
                 auto& ref = in.parent_io_ref;
                 return ref;
             }
-            else if constexpr (FieldIndex == 49) {
+            else if constexpr (FieldIndex == 50) {
                 auto& ref = in.io_statement;
                 return ref;
             }
         }
         else if constexpr (std::is_same_v<T,ebm::SubByteRange*> || std::is_same_v<T,const ebm::SubByteRange*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 62) {
+            else if constexpr (FieldIndex == 63) {
                 if (!in) {
                     return decltype(std::addressof(in->stream_type))();
                 }
                 return std::addressof(in->stream_type);
             }
-            else if constexpr (FieldIndex == 229) {
+            else if constexpr (FieldIndex == 230) {
                 if (!in) {
                     return decltype(std::addressof(in->range_type))();
                 }
                 return std::addressof(in->range_type);
             }
-            else if constexpr (FieldIndex == 190) {
+            else if constexpr (FieldIndex == 191) {
                 if (!in) {
                     return decltype(in->expression())();
                 }
                 return in->expression();
             }
-            else if constexpr (FieldIndex == 211) {
+            else if constexpr (FieldIndex == 212) {
                 if (!in) {
                     return decltype(in->length())();
                 }
                 return in->length();
             }
-            else if constexpr (FieldIndex == 120) {
+            else if constexpr (FieldIndex == 121) {
                 if (!in) {
                     return decltype(in->offset())();
                 }
                 return in->offset();
             }
-            else if constexpr (FieldIndex == 48) {
+            else if constexpr (FieldIndex == 49) {
                 if (!in) {
                     return decltype(std::addressof(in->io_ref))();
                 }
                 return std::addressof(in->io_ref);
             }
-            else if constexpr (FieldIndex == 230) {
+            else if constexpr (FieldIndex == 231) {
                 if (!in) {
                     return decltype(std::addressof(in->parent_io_ref))();
                 }
                 return std::addressof(in->parent_io_ref);
             }
-            else if constexpr (FieldIndex == 49) {
+            else if constexpr (FieldIndex == 50) {
                 if (!in) {
                     return decltype(std::addressof(in->io_statement))();
                 }
@@ -3642,43 +3651,43 @@ namespace ebmcodegen {
                 auto& ref = in.kind;
                 return ref;
             }
-            else if constexpr (FieldIndex == 231) {
+            else if constexpr (FieldIndex == 232) {
                 return in.array_annotation();
             }
             else if constexpr (FieldIndex == 23) {
                 return in.base_type();
             }
-            else if constexpr (FieldIndex == 232) {
+            else if constexpr (FieldIndex == 233) {
                 return in.element_type();
             }
-            else if constexpr (FieldIndex == 233) {
+            else if constexpr (FieldIndex == 234) {
                 return in.func_desc();
             }
             else if constexpr (FieldIndex == 31) {
                 return in.id();
             }
-            else if constexpr (FieldIndex == 234) {
+            else if constexpr (FieldIndex == 235) {
                 return in.inner_type();
             }
-            else if constexpr (FieldIndex == 235) {
+            else if constexpr (FieldIndex == 236) {
                 return in.io_input_desc();
             }
-            else if constexpr (FieldIndex == 211) {
+            else if constexpr (FieldIndex == 212) {
                 return in.length();
             }
-            else if constexpr (FieldIndex == 236) {
+            else if constexpr (FieldIndex == 237) {
                 return in.length_expr();
             }
-            else if constexpr (FieldIndex == 237) {
+            else if constexpr (FieldIndex == 238) {
                 return in.pointee_type();
             }
-            else if constexpr (FieldIndex == 119) {
+            else if constexpr (FieldIndex == 120) {
                 return in.size();
             }
-            else if constexpr (FieldIndex == 238) {
+            else if constexpr (FieldIndex == 239) {
                 return in.struct_union_desc();
             }
-            else if constexpr (FieldIndex == 227) {
+            else if constexpr (FieldIndex == 228) {
                 return in.variant_desc();
             }
         }
@@ -3690,7 +3699,7 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->kind);
             }
-            else if constexpr (FieldIndex == 231) {
+            else if constexpr (FieldIndex == 232) {
                 if (!in) {
                     return decltype(in->array_annotation())();
                 }
@@ -3702,13 +3711,13 @@ namespace ebmcodegen {
                 }
                 return in->base_type();
             }
-            else if constexpr (FieldIndex == 232) {
+            else if constexpr (FieldIndex == 233) {
                 if (!in) {
                     return decltype(in->element_type())();
                 }
                 return in->element_type();
             }
-            else if constexpr (FieldIndex == 233) {
+            else if constexpr (FieldIndex == 234) {
                 if (!in) {
                     return decltype(in->func_desc())();
                 }
@@ -3720,49 +3729,49 @@ namespace ebmcodegen {
                 }
                 return in->id();
             }
-            else if constexpr (FieldIndex == 234) {
+            else if constexpr (FieldIndex == 235) {
                 if (!in) {
                     return decltype(in->inner_type())();
                 }
                 return in->inner_type();
             }
-            else if constexpr (FieldIndex == 235) {
+            else if constexpr (FieldIndex == 236) {
                 if (!in) {
                     return decltype(in->io_input_desc())();
                 }
                 return in->io_input_desc();
             }
-            else if constexpr (FieldIndex == 211) {
+            else if constexpr (FieldIndex == 212) {
                 if (!in) {
                     return decltype(in->length())();
                 }
                 return in->length();
             }
-            else if constexpr (FieldIndex == 236) {
+            else if constexpr (FieldIndex == 237) {
                 if (!in) {
                     return decltype(in->length_expr())();
                 }
                 return in->length_expr();
             }
-            else if constexpr (FieldIndex == 237) {
+            else if constexpr (FieldIndex == 238) {
                 if (!in) {
                     return decltype(in->pointee_type())();
                 }
                 return in->pointee_type();
             }
-            else if constexpr (FieldIndex == 119) {
+            else if constexpr (FieldIndex == 120) {
                 if (!in) {
                     return decltype(in->size())();
                 }
                 return in->size();
             }
-            else if constexpr (FieldIndex == 238) {
+            else if constexpr (FieldIndex == 239) {
                 if (!in) {
                     return decltype(in->struct_union_desc())();
                 }
                 return in->struct_union_desc();
             }
-            else if constexpr (FieldIndex == 227) {
+            else if constexpr (FieldIndex == 228) {
                 if (!in) {
                     return decltype(in->variant_desc())();
                 }
@@ -3771,43 +3780,43 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::TypeCastDesc>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 239) {
+            else if constexpr (FieldIndex == 240) {
                 auto& ref = in.source_expr;
                 return ref;
             }
-            else if constexpr (FieldIndex == 240) {
+            else if constexpr (FieldIndex == 241) {
                 auto& ref = in.from_type;
                 return ref;
             }
-            else if constexpr (FieldIndex == 241) {
+            else if constexpr (FieldIndex == 242) {
                 auto& ref = in.cast_kind;
                 return ref;
             }
-            else if constexpr (FieldIndex == 242) {
+            else if constexpr (FieldIndex == 243) {
                 return in.cast_call();
             }
         }
         else if constexpr (std::is_same_v<T,ebm::TypeCastDesc*> || std::is_same_v<T,const ebm::TypeCastDesc*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 239) {
+            else if constexpr (FieldIndex == 240) {
                 if (!in) {
                     return decltype(std::addressof(in->source_expr))();
                 }
                 return std::addressof(in->source_expr);
             }
-            else if constexpr (FieldIndex == 240) {
+            else if constexpr (FieldIndex == 241) {
                 if (!in) {
                     return decltype(std::addressof(in->from_type))();
                 }
                 return std::addressof(in->from_type);
             }
-            else if constexpr (FieldIndex == 241) {
+            else if constexpr (FieldIndex == 242) {
                 if (!in) {
                     return decltype(std::addressof(in->cast_kind))();
                 }
                 return std::addressof(in->cast_kind);
             }
-            else if constexpr (FieldIndex == 242) {
+            else if constexpr (FieldIndex == 243) {
                 if (!in) {
                     return decltype(in->cast_call())();
                 }
@@ -3846,21 +3855,21 @@ namespace ebmcodegen {
                 auto& ref = in.name;
                 return ref;
             }
-            else if constexpr (FieldIndex == 243) {
+            else if constexpr (FieldIndex == 244) {
                 auto& ref = in.var_type;
                 return ref;
             }
-            else if constexpr (FieldIndex == 244) {
+            else if constexpr (FieldIndex == 245) {
                 auto& ref = in.initial_value;
                 return ref;
             }
-            else if constexpr (FieldIndex == 245) {
+            else if constexpr (FieldIndex == 246) {
                 return in.decl_kind();
             }
-            else if constexpr (FieldIndex == 246) {
+            else if constexpr (FieldIndex == 247) {
                 return in.is_reference();
             }
-            else if constexpr (FieldIndex == 165) {
+            else if constexpr (FieldIndex == 166) {
                 return in.is_mutated();
             }
             else if constexpr (FieldIndex == 2) {
@@ -3875,31 +3884,31 @@ namespace ebmcodegen {
                 }
                 return std::addressof(in->name);
             }
-            else if constexpr (FieldIndex == 243) {
+            else if constexpr (FieldIndex == 244) {
                 if (!in) {
                     return decltype(std::addressof(in->var_type))();
                 }
                 return std::addressof(in->var_type);
             }
-            else if constexpr (FieldIndex == 244) {
+            else if constexpr (FieldIndex == 245) {
                 if (!in) {
                     return decltype(std::addressof(in->initial_value))();
                 }
                 return std::addressof(in->initial_value);
             }
-            else if constexpr (FieldIndex == 245) {
+            else if constexpr (FieldIndex == 246) {
                 if (!in) {
                     return std::optional<decltype(in->decl_kind())>{};
                 }
                 return std::optional<decltype(in->decl_kind())>(in->decl_kind());
             }
-            else if constexpr (FieldIndex == 246) {
+            else if constexpr (FieldIndex == 247) {
                 if (!in) {
                     return std::optional<decltype(in->is_reference())>{};
                 }
                 return std::optional<decltype(in->is_reference())>(in->is_reference());
             }
-            else if constexpr (FieldIndex == 165) {
+            else if constexpr (FieldIndex == 166) {
                 if (!in) {
                     return std::optional<decltype(in->is_mutated())>{};
                 }
@@ -3914,7 +3923,7 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T, ebm::VariantDesc>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 247) {
+            else if constexpr (FieldIndex == 248) {
                 auto& ref = in.common_type;
                 return ref;
             }
@@ -3925,7 +3934,7 @@ namespace ebmcodegen {
         }
         else if constexpr (std::is_same_v<T,ebm::VariantDesc*> || std::is_same_v<T,const ebm::VariantDesc*>) {
             if constexpr (false) {}
-            else if constexpr (FieldIndex == 247) {
+            else if constexpr (FieldIndex == 248) {
                 if (!in) {
                     return decltype(std::addressof(in->common_type))();
                 }
@@ -4247,41 +4256,44 @@ namespace ebmcodegen {
         if (field_name == "kind") {
             return 12;
         }
-        if (field_name == "array_expr") {
+        if (field_name == "alternative_type") {
             return 34;
         }
-        if (field_name == "as_arg") {
+        if (field_name == "array_expr") {
             return 35;
         }
-        if (field_name == "base") {
+        if (field_name == "as_arg") {
             return 36;
         }
-        if (field_name == "bool_value") {
+        if (field_name == "base") {
             return 37;
         }
-        if (field_name == "bop") {
+        if (field_name == "bool_value") {
             return 38;
         }
-        if (field_name == "call_desc") {
+        if (field_name == "bop") {
             return 39;
         }
-        if (field_name == "char_value") {
+        if (field_name == "call_desc") {
             return 40;
+        }
+        if (field_name == "char_value") {
+            return 41;
         }
         if (field_name == "condition") {
             return 4;
         }
         if (field_name == "conditional_stmt") {
-            return 41;
-        }
-        if (field_name == "else_") {
             return 42;
         }
-        if (field_name == "end") {
+        if (field_name == "else_") {
             return 43;
         }
-        if (field_name == "endian_expr") {
+        if (field_name == "end") {
             return 44;
+        }
+        if (field_name == "endian_expr") {
+            return 45;
         }
         if (field_name == "enum_decl") {
             return 25;
@@ -4290,85 +4302,85 @@ namespace ebmcodegen {
             return 31;
         }
         if (field_name == "index") {
-            return 45;
-        }
-        if (field_name == "int64_value") {
             return 46;
         }
-        if (field_name == "int_value") {
+        if (field_name == "int64_value") {
             return 47;
         }
-        if (field_name == "io_ref") {
+        if (field_name == "int_value") {
             return 48;
         }
-        if (field_name == "io_statement") {
+        if (field_name == "io_ref") {
             return 49;
         }
-        if (field_name == "is_inclusive") {
+        if (field_name == "io_statement") {
             return 50;
         }
-        if (field_name == "left") {
+        if (field_name == "is_inclusive") {
             return 51;
         }
-        if (field_name == "lowered_expr") {
+        if (field_name == "left") {
             return 52;
         }
-        if (field_name == "member") {
+        if (field_name == "lowered_expr") {
             return 53;
         }
-        if (field_name == "num_bytes") {
+        if (field_name == "member") {
             return 54;
         }
-        if (field_name == "operand") {
+        if (field_name == "num_bytes") {
             return 55;
         }
-        if (field_name == "or_cond") {
+        if (field_name == "operand") {
             return 56;
         }
-        if (field_name == "range_expr") {
+        if (field_name == "or_cond") {
             return 57;
         }
-        if (field_name == "right") {
+        if (field_name == "range_expr") {
             return 58;
         }
-        if (field_name == "setter_status") {
+        if (field_name == "right") {
             return 59;
         }
-        if (field_name == "sizeof_desc") {
+        if (field_name == "setter_status") {
             return 60;
         }
-        if (field_name == "start") {
+        if (field_name == "sizeof_desc") {
             return 61;
         }
-        if (field_name == "stream_type") {
+        if (field_name == "start") {
             return 62;
         }
-        if (field_name == "string_value") {
+        if (field_name == "stream_type") {
             return 63;
         }
-        if (field_name == "sub_range") {
+        if (field_name == "string_value") {
             return 64;
+        }
+        if (field_name == "sub_range") {
+            return 65;
         }
         if (field_name == "target_expr") {
             return 0;
         }
         if (field_name == "target_stmt") {
-            return 65;
-        }
-        if (field_name == "then") {
             return 66;
         }
-        if (field_name == "type_cast_desc") {
+        if (field_name == "then") {
             return 67;
         }
-        if (field_name == "type_ref") {
+        if (field_name == "type_cast_desc") {
             return 68;
         }
-        if (field_name == "unit") {
+        if (field_name == "type_ref") {
             return 69;
         }
-        if (field_name == "uop") {
+        if (field_name == "unit") {
             return 70;
+        }
+        if (field_name == "uop") {
+            return 71;
         }
         if (field_name == "value") {
             return 26;
@@ -4404,49 +4416,49 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<15>(std::string_view field_name) {
         if (field_name == "version") {
-            return 71;
-        }
-        if (field_name == "max_id") {
             return 72;
         }
-        if (field_name == "identifiers_len") {
+        if (field_name == "max_id") {
             return 73;
         }
-        if (field_name == "identifiers") {
+        if (field_name == "identifiers_len") {
             return 74;
         }
-        if (field_name == "strings_len") {
+        if (field_name == "identifiers") {
             return 75;
         }
-        if (field_name == "strings") {
+        if (field_name == "strings_len") {
             return 76;
         }
-        if (field_name == "types_len") {
+        if (field_name == "strings") {
             return 77;
         }
-        if (field_name == "types") {
+        if (field_name == "types_len") {
             return 78;
         }
-        if (field_name == "statements_len") {
+        if (field_name == "types") {
             return 79;
         }
-        if (field_name == "statements") {
+        if (field_name == "statements_len") {
             return 80;
         }
-        if (field_name == "expressions_len") {
+        if (field_name == "statements") {
             return 81;
         }
-        if (field_name == "expressions") {
+        if (field_name == "expressions_len") {
             return 82;
         }
-        if (field_name == "aliases_len") {
+        if (field_name == "expressions") {
             return 83;
         }
-        if (field_name == "aliases") {
+        if (field_name == "aliases_len") {
             return 84;
         }
-        if (field_name == "debug_info") {
+        if (field_name == "aliases") {
             return 85;
+        }
+        if (field_name == "debug_info") {
+            return 86;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -4464,7 +4476,7 @@ namespace ebmcodegen {
             return 19;
         }
         if (field_name == "call") {
-            return 86;
+            return 87;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -4482,40 +4494,40 @@ namespace ebmcodegen {
             return 22;
         }
         if (field_name == "field_type") {
-            return 87;
-        }
-        if (field_name == "parent_struct") {
             return 88;
         }
-        if (field_name == "is_state_variable") {
+        if (field_name == "parent_struct") {
             return 89;
         }
-        if (field_name == "inner_composite") {
+        if (field_name == "is_state_variable") {
             return 90;
         }
-        if (field_name == "has_metadata") {
+        if (field_name == "inner_composite") {
             return 91;
         }
-        if (field_name == "has_range") {
+        if (field_name == "has_metadata") {
             return 92;
+        }
+        if (field_name == "has_range") {
+            return 93;
         }
         if (field_name == "reserved") {
             return 2;
         }
         if (field_name == "composite_field") {
-            return 93;
-        }
-        if (field_name == "composite_getter") {
             return 94;
         }
-        if (field_name == "composite_setter") {
+        if (field_name == "composite_getter") {
             return 95;
         }
-        if (field_name == "metadata") {
+        if (field_name == "composite_setter") {
             return 96;
         }
-        if (field_name == "range_statement") {
+        if (field_name == "metadata") {
             return 97;
+        }
+        if (field_name == "range_statement") {
+            return 98;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -4530,7 +4542,7 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<18>(std::string_view field_name) {
         if (field_name == "field") {
-            return 98;
+            return 99;
         }
         if (field_name == "target") {
             return 19;
@@ -4554,13 +4566,13 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<19>(std::string_view field_name) {
         if (field_name == "return_type") {
-            return 99;
-        }
-        if (field_name == "params") {
             return 100;
         }
-        if (field_name == "annotation") {
+        if (field_name == "params") {
             return 101;
+        }
+        if (field_name == "annotation") {
+            return 102;
         }
         if (field_name == "reserved") {
             return 2;
@@ -4578,22 +4590,22 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<20>(std::string_view field_name) {
         if (field_name == "is_user_defined") {
-            return 102;
-        }
-        if (field_name == "has_wrapper") {
             return 103;
         }
-        if (field_name == "is_mutable") {
+        if (field_name == "has_wrapper") {
             return 104;
         }
-        if (field_name == "is_wrapper") {
+        if (field_name == "is_mutable") {
             return 105;
         }
-        if (field_name == "is_very_slow") {
+        if (field_name == "is_wrapper") {
             return 106;
         }
-        if (field_name == "can_fail") {
+        if (field_name == "is_very_slow") {
             return 107;
+        }
+        if (field_name == "can_fail") {
+            return 108;
         }
         if (field_name == "reserved") {
             return 2;
@@ -4614,28 +4626,28 @@ namespace ebmcodegen {
             return 22;
         }
         if (field_name == "return_type") {
-            return 99;
-        }
-        if (field_name == "params") {
             return 100;
         }
+        if (field_name == "params") {
+            return 101;
+        }
         if (field_name == "parent_format") {
-            return 108;
+            return 109;
         }
         if (field_name == "kind") {
             return 12;
         }
         if (field_name == "property") {
-            return 109;
-        }
-        if (field_name == "attribute") {
             return 110;
         }
-        if (field_name == "wrapper_function") {
+        if (field_name == "attribute") {
             return 111;
         }
-        if (field_name == "fail_reason") {
+        if (field_name == "wrapper_function") {
             return 112;
+        }
+        if (field_name == "fail_reason") {
+            return 113;
         }
         if (field_name == "body") {
             return 32;
@@ -4656,22 +4668,22 @@ namespace ebmcodegen {
             return 18;
         }
         if (field_name == "sign") {
-            return 113;
-        }
-        if (field_name == "is_peek") {
             return 114;
         }
-        if (field_name == "has_lowered_statement") {
+        if (field_name == "is_peek") {
             return 115;
         }
-        if (field_name == "has_offset") {
+        if (field_name == "has_lowered_statement") {
             return 116;
+        }
+        if (field_name == "has_offset") {
+            return 117;
         }
         if (field_name == "reserved") {
             return 2;
         }
         if (field_name == "dynamic_ref") {
-            return 117;
+            return 118;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -4686,28 +4698,28 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<23>(std::string_view field_name) {
         if (field_name == "io_ref") {
-            return 48;
+            return 49;
         }
         if (field_name == "field") {
-            return 98;
+            return 99;
         }
         if (field_name == "target") {
             return 19;
         }
         if (field_name == "data_type") {
-            return 118;
+            return 119;
         }
         if (field_name == "attribute") {
-            return 110;
+            return 111;
         }
         if (field_name == "size") {
-            return 119;
+            return 120;
         }
         if (field_name == "lowered_statement") {
             return 5;
         }
         if (field_name == "offset") {
-            return 120;
+            return 121;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -4722,13 +4734,13 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<24>(std::string_view field_name) {
         if (field_name == "is_seekable") {
-            return 121;
-        }
-        if (field_name == "has_absolute_offset") {
             return 122;
         }
-        if (field_name == "has_bit_offset") {
+        if (field_name == "has_absolute_offset") {
             return 123;
+        }
+        if (field_name == "has_bit_offset") {
+            return 124;
         }
         if (field_name == "reserved") {
             return 2;
@@ -4767,10 +4779,10 @@ namespace ebmcodegen {
             return 4;
         }
         if (field_name == "then_block") {
-            return 124;
+            return 125;
         }
         if (field_name == "else_block") {
-            return 125;
+            return 126;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -4788,10 +4800,10 @@ namespace ebmcodegen {
             return 22;
         }
         if (field_name == "path") {
-            return 126;
+            return 127;
         }
         if (field_name == "program") {
-            return 127;
+            return 128;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -4806,16 +4818,16 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<28>(std::string_view field_name) {
         if (field_name == "init_check_type") {
-            return 128;
-        }
-        if (field_name == "target_field") {
             return 129;
         }
-        if (field_name == "expect_value") {
+        if (field_name == "target_field") {
             return 130;
         }
-        if (field_name == "related_function") {
+        if (field_name == "expect_value") {
             return 131;
+        }
+        if (field_name == "related_function") {
+            return 132;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -4830,46 +4842,46 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<29>(std::string_view field_name) {
         if (field_name == "op") {
-            return 132;
-        }
-        if (field_name == "arg_num") {
             return 133;
         }
-        if (field_name == "cast_type") {
+        if (field_name == "arg_num") {
             return 134;
         }
-        if (field_name == "func_id") {
+        if (field_name == "cast_type") {
             return 135;
         }
-        if (field_name == "imm") {
+        if (field_name == "func_id") {
             return 136;
         }
-        if (field_name == "index") {
-            return 45;
-        }
-        if (field_name == "member_id") {
+        if (field_name == "imm") {
             return 137;
         }
-        if (field_name == "msg_id") {
+        if (field_name == "index") {
+            return 46;
+        }
+        if (field_name == "member_id") {
             return 138;
         }
-        if (field_name == "offset") {
-            return 120;
-        }
-        if (field_name == "reg") {
+        if (field_name == "msg_id") {
             return 139;
         }
-        if (field_name == "ret_value") {
+        if (field_name == "offset") {
+            return 121;
+        }
+        if (field_name == "reg") {
             return 140;
         }
-        if (field_name == "set_endian") {
+        if (field_name == "ret_value") {
             return 141;
         }
-        if (field_name == "str_id") {
+        if (field_name == "set_endian") {
             return 142;
         }
-        if (field_name == "struct_id") {
+        if (field_name == "str_id") {
             return 143;
+        }
+        if (field_name == "struct_id") {
+            return 144;
         }
         if (field_name == "target") {
             return 19;
@@ -4890,13 +4902,13 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<30>(std::string_view field_name) {
         if (field_name == "backward") {
-            return 144;
+            return 145;
         }
         if (field_name == "reserved") {
             return 2;
         }
         if (field_name == "offset") {
-            return 120;
+            return 121;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -4914,19 +4926,19 @@ namespace ebmcodegen {
             return 19;
         }
         if (field_name == "expected_length") {
-            return 145;
+            return 146;
         }
         if (field_name == "related_field") {
             return 30;
         }
         if (field_name == "related_function") {
-            return 131;
+            return 132;
         }
         if (field_name == "lowered_statement") {
             return 5;
         }
         if (field_name == "length_check_type") {
-            return 146;
+            return 147;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -4941,22 +4953,22 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<32>(std::string_view field_name) {
         if (field_name == "ident") {
-            return 147;
-        }
-        if (field_name == "file_id") {
             return 148;
         }
-        if (field_name == "line") {
+        if (field_name == "file_id") {
             return 149;
         }
-        if (field_name == "column") {
+        if (field_name == "line") {
             return 150;
         }
+        if (field_name == "column") {
+            return 151;
+        }
         if (field_name == "start") {
-            return 61;
+            return 62;
         }
         if (field_name == "end") {
-            return 43;
+            return 44;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -4971,7 +4983,7 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<33>(std::string_view field_name) {
         if (field_name == "related_statement") {
-            return 151;
+            return 152;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -4986,22 +4998,22 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<34>(std::string_view field_name) {
         if (field_name == "loop_type") {
-            return 152;
+            return 153;
         }
         if (field_name == "collection") {
-            return 153;
+            return 154;
         }
         if (field_name == "condition") {
             return 4;
         }
         if (field_name == "increment") {
-            return 154;
-        }
-        if (field_name == "init") {
             return 155;
         }
-        if (field_name == "item_var") {
+        if (field_name == "init") {
             return 156;
+        }
+        if (field_name == "item_var") {
+            return 157;
         }
         if (field_name == "body") {
             return 32;
@@ -5010,7 +5022,7 @@ namespace ebmcodegen {
             return 5;
         }
         if (field_name == "next_lowered_loop") {
-            return 157;
+            return 158;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5040,10 +5052,10 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<36>(std::string_view field_name) {
         if (field_name == "lowering_type") {
-            return 158;
+            return 159;
         }
         if (field_name == "io_statement") {
-            return 49;
+            return 50;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5112,16 +5124,16 @@ namespace ebmcodegen {
             return 19;
         }
         if (field_name == "is_exhaustive") {
-            return 159;
+            return 160;
         }
         if (field_name == "reserved") {
             return 2;
         }
         if (field_name == "branches") {
-            return 160;
+            return 161;
         }
         if (field_name == "lowered_if_statement") {
-            return 161;
+            return 162;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5139,7 +5151,7 @@ namespace ebmcodegen {
             return 22;
         }
         if (field_name == "values") {
-            return 162;
+            return 163;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5154,13 +5166,13 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<42>(std::string_view field_name) {
         if (field_name == "is_immediate") {
-            return 163;
+            return 164;
         }
         if (field_name == "reserved") {
             return 2;
         }
         if (field_name == "size") {
-            return 119;
+            return 120;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5178,22 +5190,22 @@ namespace ebmcodegen {
             return 22;
         }
         if (field_name == "param_type") {
-            return 164;
-        }
-        if (field_name == "is_state_variable") {
-            return 89;
-        }
-        if (field_name == "is_mutated") {
             return 165;
         }
-        if (field_name == "is_runtime_state") {
+        if (field_name == "is_state_variable") {
+            return 90;
+        }
+        if (field_name == "is_mutated") {
             return 166;
+        }
+        if (field_name == "is_runtime_state") {
+            return 167;
         }
         if (field_name == "reserved") {
             return 2;
         }
         if (field_name == "related_function") {
-            return 131;
+            return 132;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5211,34 +5223,34 @@ namespace ebmcodegen {
             return 22;
         }
         if (field_name == "parent_format") {
-            return 108;
+            return 109;
         }
         if (field_name == "parent_struct") {
-            return 88;
+            return 89;
         }
         if (field_name == "property_type") {
-            return 167;
-        }
-        if (field_name == "merge_mode") {
             return 168;
         }
-        if (field_name == "setter_condition") {
+        if (field_name == "merge_mode") {
             return 169;
         }
-        if (field_name == "getter_condition") {
+        if (field_name == "setter_condition") {
             return 170;
+        }
+        if (field_name == "getter_condition") {
+            return 171;
         }
         if (field_name == "members") {
             return 24;
         }
         if (field_name == "setter_function") {
-            return 171;
-        }
-        if (field_name == "getter_function") {
             return 172;
         }
-        if (field_name == "derived_from") {
+        if (field_name == "getter_function") {
             return 173;
+        }
+        if (field_name == "derived_from") {
+            return 174;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5253,13 +5265,13 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<45>(std::string_view field_name) {
         if (field_name == "setter_condition") {
-            return 169;
-        }
-        if (field_name == "getter_condition") {
             return 170;
         }
+        if (field_name == "getter_condition") {
+            return 171;
+        }
         if (field_name == "field") {
-            return 98;
+            return 99;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5274,13 +5286,13 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<46>(std::string_view field_name) {
         if (field_name == "hint") {
-            return 174;
-        }
-        if (field_name == "from") {
             return 175;
         }
-        if (field_name == "to") {
+        if (field_name == "from") {
             return 176;
+        }
+        if (field_name == "to") {
+            return 177;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5295,7 +5307,7 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<47>(std::string_view field_name) {
         if (field_name == "index") {
-            return 45;
+            return 46;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5310,10 +5322,10 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<48>(std::string_view field_name) {
         if (field_name == "write_data") {
-            return 177;
+            return 178;
         }
         if (field_name == "size") {
-            return 119;
+            return 120;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5328,7 +5340,7 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<49>(std::string_view field_name) {
         if (field_name == "has_value") {
-            return 178;
+            return 179;
         }
         if (field_name == "reserved") {
             return 2;
@@ -5364,13 +5376,13 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<51>(std::string_view field_name) {
         if (field_name == "unit") {
-            return 69;
+            return 70;
         }
         if (field_name == "ref") {
-            return 179;
+            return 180;
         }
         if (field_name == "size") {
-            return 119;
+            return 120;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5388,10 +5400,10 @@ namespace ebmcodegen {
             return 0;
         }
         if (field_name == "target_type") {
-            return 180;
+            return 181;
         }
         if (field_name == "size") {
-            return 119;
+            return 120;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5427,103 +5439,103 @@ namespace ebmcodegen {
             return 12;
         }
         if (field_name == "assert_desc") {
-            return 181;
-        }
-        if (field_name == "block") {
             return 182;
         }
-        if (field_name == "break_") {
+        if (field_name == "block") {
             return 183;
         }
-        if (field_name == "composite_field_decl") {
+        if (field_name == "break_") {
             return 184;
         }
-        if (field_name == "continue_") {
+        if (field_name == "composite_field_decl") {
             return 185;
         }
-        if (field_name == "endian_convert") {
+        if (field_name == "continue_") {
             return 186;
         }
-        if (field_name == "endian_variable") {
+        if (field_name == "endian_convert") {
             return 187;
+        }
+        if (field_name == "endian_variable") {
+            return 188;
         }
         if (field_name == "enum_decl") {
             return 25;
         }
         if (field_name == "enum_member_decl") {
-            return 188;
-        }
-        if (field_name == "error_report") {
             return 189;
         }
-        if (field_name == "expression") {
+        if (field_name == "error_report") {
             return 190;
         }
-        if (field_name == "fallible_call") {
+        if (field_name == "expression") {
             return 191;
         }
-        if (field_name == "field_decl") {
+        if (field_name == "fallible_call") {
             return 192;
         }
-        if (field_name == "field_store") {
+        if (field_name == "field_decl") {
             return 193;
         }
-        if (field_name == "func_decl") {
+        if (field_name == "field_store") {
             return 194;
         }
-        if (field_name == "if_statement") {
+        if (field_name == "func_decl") {
             return 195;
         }
-        if (field_name == "import_decl") {
+        if (field_name == "if_statement") {
             return 196;
         }
-        if (field_name == "init_check") {
+        if (field_name == "import_decl") {
             return 197;
         }
-        if (field_name == "length_check") {
+        if (field_name == "init_check") {
             return 198;
         }
-        if (field_name == "loop") {
+        if (field_name == "length_check") {
             return 199;
         }
-        if (field_name == "lowered_io_statements") {
+        if (field_name == "loop") {
             return 200;
         }
-        if (field_name == "match_branch") {
+        if (field_name == "lowered_io_statements") {
             return 201;
         }
-        if (field_name == "match_statement") {
+        if (field_name == "match_branch") {
             return 202;
         }
-        if (field_name == "metadata") {
-            return 96;
-        }
-        if (field_name == "param_decl") {
+        if (field_name == "match_statement") {
             return 203;
         }
-        if (field_name == "property_decl") {
+        if (field_name == "metadata") {
+            return 97;
+        }
+        if (field_name == "param_decl") {
             return 204;
         }
-        if (field_name == "property_member_decl") {
+        if (field_name == "property_decl") {
             return 205;
         }
-        if (field_name == "read_data") {
+        if (field_name == "property_member_decl") {
             return 206;
+        }
+        if (field_name == "read_data") {
+            return 207;
         }
         if (field_name == "related_field") {
             return 30;
         }
         if (field_name == "related_function") {
-            return 131;
+            return 132;
         }
         if (field_name == "reserve_data") {
-            return 207;
-        }
-        if (field_name == "struct_decl") {
             return 208;
         }
-        if (field_name == "sub_byte_range") {
+        if (field_name == "struct_decl") {
             return 209;
+        }
+        if (field_name == "sub_byte_range") {
+            return 210;
         }
         if (field_name == "target") {
             return 19;
@@ -5532,10 +5544,10 @@ namespace ebmcodegen {
             return 26;
         }
         if (field_name == "var_decl") {
-            return 210;
+            return 211;
         }
         if (field_name == "write_data") {
-            return 177;
+            return 178;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5550,10 +5562,10 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<55>(std::string_view field_name) {
         if (field_name == "length") {
-            return 211;
+            return 212;
         }
         if (field_name == "data") {
-            return 212;
+            return 213;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5592,52 +5604,52 @@ namespace ebmcodegen {
             return 10;
         }
         if (field_name == "is_recursive") {
-            return 213;
-        }
-        if (field_name == "is_fixed_size") {
             return 214;
         }
-        if (field_name == "has_related_variant") {
+        if (field_name == "is_fixed_size") {
             return 215;
         }
-        if (field_name == "has_encode_decode") {
+        if (field_name == "has_related_variant") {
             return 216;
         }
-        if (field_name == "has_functions") {
+        if (field_name == "has_encode_decode") {
             return 217;
         }
-        if (field_name == "has_properties") {
+        if (field_name == "has_functions") {
             return 218;
         }
-        if (field_name == "has_parent") {
+        if (field_name == "has_properties") {
             return 219;
         }
-        if (field_name == "has_nested_types") {
+        if (field_name == "has_parent") {
             return 220;
         }
-        if (field_name == "related_variant") {
+        if (field_name == "has_nested_types") {
             return 221;
         }
-        if (field_name == "size") {
-            return 119;
-        }
-        if (field_name == "decode_fn") {
+        if (field_name == "related_variant") {
             return 222;
         }
-        if (field_name == "encode_fn") {
+        if (field_name == "size") {
+            return 120;
+        }
+        if (field_name == "decode_fn") {
             return 223;
         }
-        if (field_name == "methods") {
+        if (field_name == "encode_fn") {
             return 224;
         }
-        if (field_name == "properties") {
+        if (field_name == "methods") {
             return 225;
         }
+        if (field_name == "properties") {
+            return 226;
+        }
         if (field_name == "parent_struct") {
-            return 88;
+            return 89;
         }
         if (field_name == "nested_types") {
-            return 226;
+            return 227;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5652,13 +5664,13 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<58>(std::string_view field_name) {
         if (field_name == "variant_desc") {
-            return 227;
+            return 228;
         }
         if (field_name == "related_field") {
             return 30;
         }
         if (field_name == "lowered_match_statement") {
-            return 228;
+            return 229;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5673,28 +5685,28 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<59>(std::string_view field_name) {
         if (field_name == "stream_type") {
-            return 62;
+            return 63;
         }
         if (field_name == "range_type") {
-            return 229;
-        }
-        if (field_name == "expression") {
-            return 190;
-        }
-        if (field_name == "length") {
-            return 211;
-        }
-        if (field_name == "offset") {
-            return 120;
-        }
-        if (field_name == "io_ref") {
-            return 48;
-        }
-        if (field_name == "parent_io_ref") {
             return 230;
         }
-        if (field_name == "io_statement") {
+        if (field_name == "expression") {
+            return 191;
+        }
+        if (field_name == "length") {
+            return 212;
+        }
+        if (field_name == "offset") {
+            return 121;
+        }
+        if (field_name == "io_ref") {
             return 49;
+        }
+        if (field_name == "parent_io_ref") {
+            return 231;
+        }
+        if (field_name == "io_statement") {
+            return 50;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5730,43 +5742,43 @@ namespace ebmcodegen {
             return 12;
         }
         if (field_name == "array_annotation") {
-            return 231;
+            return 232;
         }
         if (field_name == "base_type") {
             return 23;
         }
         if (field_name == "element_type") {
-            return 232;
+            return 233;
         }
         if (field_name == "func_desc") {
-            return 233;
+            return 234;
         }
         if (field_name == "id") {
             return 31;
         }
         if (field_name == "inner_type") {
-            return 234;
-        }
-        if (field_name == "io_input_desc") {
             return 235;
         }
-        if (field_name == "length") {
-            return 211;
-        }
-        if (field_name == "length_expr") {
+        if (field_name == "io_input_desc") {
             return 236;
         }
-        if (field_name == "pointee_type") {
+        if (field_name == "length") {
+            return 212;
+        }
+        if (field_name == "length_expr") {
             return 237;
         }
-        if (field_name == "size") {
-            return 119;
-        }
-        if (field_name == "struct_union_desc") {
+        if (field_name == "pointee_type") {
             return 238;
         }
+        if (field_name == "size") {
+            return 120;
+        }
+        if (field_name == "struct_union_desc") {
+            return 239;
+        }
         if (field_name == "variant_desc") {
-            return 227;
+            return 228;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5781,16 +5793,16 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<62>(std::string_view field_name) {
         if (field_name == "source_expr") {
-            return 239;
-        }
-        if (field_name == "from_type") {
             return 240;
         }
-        if (field_name == "cast_kind") {
+        if (field_name == "from_type") {
             return 241;
         }
-        if (field_name == "cast_call") {
+        if (field_name == "cast_kind") {
             return 242;
+        }
+        if (field_name == "cast_call") {
+            return 243;
         }
         if (std::is_constant_evaluated()) {
             throw "No such field";
@@ -5826,19 +5838,19 @@ namespace ebmcodegen {
             return 22;
         }
         if (field_name == "var_type") {
-            return 243;
-        }
-        if (field_name == "initial_value") {
             return 244;
         }
-        if (field_name == "decl_kind") {
+        if (field_name == "initial_value") {
             return 245;
         }
-        if (field_name == "is_reference") {
+        if (field_name == "decl_kind") {
             return 246;
         }
+        if (field_name == "is_reference") {
+            return 247;
+        }
         if (field_name == "is_mutated") {
-            return 165;
+            return 166;
         }
         if (field_name == "reserved") {
             return 2;
@@ -5856,7 +5868,7 @@ namespace ebmcodegen {
     template<>
     constexpr size_t get_field_index<65>(std::string_view field_name) {
         if (field_name == "common_type") {
-            return 247;
+            return 248;
         }
         if (field_name == "members") {
             return 24;
@@ -8087,109 +8099,112 @@ namespace ebmcodegen {
     }
     constexpr size_t get_field_index(std::string_view name) {
         if (name == "aliases") {
-            return 84;
+            return 85;
         }
         if (name == "aliases_len") {
-            return 83;
+            return 84;
+        }
+        if (name == "alternative_type") {
+            return 34;
         }
         if (name == "annotation") {
-            return 101;
+            return 102;
         }
         if (name == "arg_num") {
-            return 133;
+            return 134;
         }
         if (name == "arguments") {
             return 9;
         }
         if (name == "array_annotation") {
-            return 231;
+            return 232;
         }
         if (name == "array_expr") {
-            return 34;
-        }
-        if (name == "as_arg") {
             return 35;
         }
+        if (name == "as_arg") {
+            return 36;
+        }
         if (name == "assert_desc") {
-            return 181;
+            return 182;
         }
         if (name == "attribute") {
-            return 110;
+            return 111;
         }
         if (name == "backward") {
-            return 144;
+            return 145;
         }
         if (name == "base") {
-            return 36;
+            return 37;
         }
         if (name == "base_type") {
             return 23;
         }
         if (name == "block") {
-            return 182;
+            return 183;
         }
         if (name == "body") {
             return 32;
         }
         if (name == "bool_value") {
-            return 37;
-        }
-        if (name == "bop") {
             return 38;
         }
+        if (name == "bop") {
+            return 39;
+        }
         if (name == "branches") {
-            return 160;
+            return 161;
         }
         if (name == "break_") {
-            return 183;
+            return 184;
         }
         if (name == "call") {
-            return 86;
+            return 87;
         }
         if (name == "call_desc") {
-            return 39;
+            return 40;
         }
         if (name == "callee") {
             return 8;
         }
         if (name == "can_fail") {
-            return 107;
+            return 108;
         }
         if (name == "cast_call") {
-            return 242;
+            return 243;
         }
         if (name == "cast_kind") {
-            return 241;
+            return 242;
         }
         if (name == "cast_type") {
-            return 134;
+            return 135;
         }
         if (name == "char_value") {
-            return 40;
+            return 41;
         }
         if (name == "check_text") {
             return 29;
         }
         if (name == "collection") {
-            return 153;
+            return 154;
         }
         if (name == "column") {
-            return 150;
+            return 151;
         }
         if (name == "common_type") {
-            return 247;
+            return 248;
         }
         if (name == "composite_field") {
-            return 93;
-        }
-        if (name == "composite_field_decl") {
-            return 184;
-        }
-        if (name == "composite_getter") {
             return 94;
         }
-        if (name == "composite_setter") {
+        if (name == "composite_field_decl") {
+            return 185;
+        }
+        if (name == "composite_getter") {
             return 95;
+        }
+        if (name == "composite_setter") {
+            return 96;
         }
         if (name == "composite_type") {
             return 11;
@@ -8201,298 +8216,298 @@ namespace ebmcodegen {
             return 4;
         }
         if (name == "conditional_stmt") {
-            return 41;
+            return 42;
         }
         if (name == "container") {
             return 7;
         }
         if (name == "continue_") {
-            return 185;
+            return 186;
         }
         if (name == "data") {
-            return 212;
+            return 213;
         }
         if (name == "data_type") {
-            return 118;
+            return 119;
         }
         if (name == "debug_info") {
-            return 85;
+            return 86;
         }
         if (name == "decl_kind") {
-            return 245;
+            return 246;
         }
         if (name == "decode_fn") {
-            return 222;
+            return 223;
         }
         if (name == "derived_from") {
-            return 173;
+            return 174;
         }
         if (name == "dynamic_expr") {
             return 21;
         }
         if (name == "dynamic_ref") {
-            return 117;
+            return 118;
         }
         if (name == "element_type") {
-            return 232;
+            return 233;
         }
         if (name == "else_") {
-            return 42;
+            return 43;
         }
         if (name == "else_block") {
-            return 125;
+            return 126;
         }
         if (name == "encode_fn") {
-            return 223;
+            return 224;
         }
         if (name == "end") {
-            return 43;
+            return 44;
         }
         if (name == "endian") {
             return 18;
         }
         if (name == "endian_convert") {
-            return 186;
+            return 187;
         }
         if (name == "endian_expr") {
-            return 44;
+            return 45;
         }
         if (name == "endian_variable") {
-            return 187;
+            return 188;
         }
         if (name == "enum_decl") {
             return 25;
         }
         if (name == "enum_member_decl") {
-            return 188;
-        }
-        if (name == "error_report") {
             return 189;
         }
-        if (name == "expect_value") {
-            return 130;
-        }
-        if (name == "expected_length") {
-            return 145;
-        }
-        if (name == "expression") {
+        if (name == "error_report") {
             return 190;
         }
-        if (name == "expressions") {
-            return 82;
+        if (name == "expect_value") {
+            return 131;
         }
-        if (name == "expressions_len") {
-            return 81;
+        if (name == "expected_length") {
+            return 146;
         }
-        if (name == "fail_reason") {
-            return 112;
-        }
-        if (name == "fallible_call") {
+        if (name == "expression") {
             return 191;
         }
-        if (name == "field") {
-            return 98;
+        if (name == "expressions") {
+            return 83;
         }
-        if (name == "field_decl") {
+        if (name == "expressions_len") {
+            return 82;
+        }
+        if (name == "fail_reason") {
+            return 113;
+        }
+        if (name == "fallible_call") {
             return 192;
         }
-        if (name == "field_store") {
+        if (name == "field") {
+            return 99;
+        }
+        if (name == "field_decl") {
             return 193;
         }
+        if (name == "field_store") {
+            return 194;
+        }
         if (name == "field_type") {
-            return 87;
+            return 88;
         }
         if (name == "fields") {
             return 10;
         }
         if (name == "file_id") {
-            return 148;
+            return 149;
         }
         if (name == "files") {
             return 15;
         }
         if (name == "from") {
-            return 175;
+            return 176;
         }
         if (name == "from_type") {
-            return 240;
+            return 241;
         }
         if (name == "func_decl") {
-            return 194;
+            return 195;
         }
         if (name == "func_desc") {
-            return 233;
+            return 234;
         }
         if (name == "func_id") {
-            return 135;
+            return 136;
         }
         if (name == "getter_condition") {
-            return 170;
+            return 171;
         }
         if (name == "getter_function") {
-            return 172;
+            return 173;
         }
         if (name == "has_absolute_offset") {
-            return 122;
-        }
-        if (name == "has_bit_offset") {
             return 123;
         }
-        if (name == "has_encode_decode") {
-            return 216;
+        if (name == "has_bit_offset") {
+            return 124;
         }
-        if (name == "has_functions") {
+        if (name == "has_encode_decode") {
             return 217;
         }
-        if (name == "has_lowered_statement") {
-            return 115;
-        }
-        if (name == "has_metadata") {
-            return 91;
-        }
-        if (name == "has_nested_types") {
-            return 220;
-        }
-        if (name == "has_offset") {
-            return 116;
-        }
-        if (name == "has_parent") {
-            return 219;
-        }
-        if (name == "has_properties") {
+        if (name == "has_functions") {
             return 218;
         }
-        if (name == "has_range") {
+        if (name == "has_lowered_statement") {
+            return 116;
+        }
+        if (name == "has_metadata") {
             return 92;
         }
+        if (name == "has_nested_types") {
+            return 221;
+        }
+        if (name == "has_offset") {
+            return 117;
+        }
+        if (name == "has_parent") {
+            return 220;
+        }
+        if (name == "has_properties") {
+            return 219;
+        }
+        if (name == "has_range") {
+            return 93;
+        }
         if (name == "has_related_variant") {
-            return 215;
+            return 216;
         }
         if (name == "has_value") {
-            return 178;
+            return 179;
         }
         if (name == "has_wrapper") {
-            return 103;
+            return 104;
         }
         if (name == "hint") {
-            return 174;
+            return 175;
         }
         if (name == "id") {
             return 31;
         }
         if (name == "ident") {
-            return 147;
+            return 148;
         }
         if (name == "identifiers") {
-            return 74;
+            return 75;
         }
         if (name == "identifiers_len") {
-            return 73;
+            return 74;
         }
         if (name == "if_statement") {
-            return 195;
-        }
-        if (name == "imm") {
-            return 136;
-        }
-        if (name == "import_decl") {
             return 196;
         }
-        if (name == "increment") {
-            return 154;
+        if (name == "imm") {
+            return 137;
         }
-        if (name == "index") {
-            return 45;
-        }
-        if (name == "init") {
-            return 155;
-        }
-        if (name == "init_check") {
+        if (name == "import_decl") {
             return 197;
         }
-        if (name == "init_check_type") {
-            return 128;
+        if (name == "increment") {
+            return 155;
         }
-        if (name == "initial_value") {
-            return 244;
-        }
-        if (name == "inner_composite") {
-            return 90;
-        }
-        if (name == "inner_type") {
-            return 234;
-        }
-        if (name == "int64_value") {
+        if (name == "index") {
             return 46;
         }
-        if (name == "int_value") {
-            return 47;
+        if (name == "init") {
+            return 156;
         }
-        if (name == "io_input_desc") {
+        if (name == "init_check") {
+            return 198;
+        }
+        if (name == "init_check_type") {
+            return 129;
+        }
+        if (name == "initial_value") {
+            return 245;
+        }
+        if (name == "inner_composite") {
+            return 91;
+        }
+        if (name == "inner_type") {
             return 235;
         }
-        if (name == "io_ref") {
+        if (name == "int64_value") {
+            return 47;
+        }
+        if (name == "int_value") {
             return 48;
         }
-        if (name == "io_statement") {
+        if (name == "io_input_desc") {
+            return 236;
+        }
+        if (name == "io_ref") {
             return 49;
         }
+        if (name == "io_statement") {
+            return 50;
+        }
         if (name == "is_exhaustive") {
-            return 159;
+            return 160;
         }
         if (name == "is_fixed_size") {
-            return 214;
+            return 215;
         }
         if (name == "is_immediate") {
-            return 163;
+            return 164;
         }
         if (name == "is_inclusive") {
-            return 50;
+            return 51;
         }
         if (name == "is_inout") {
             return 1;
         }
         if (name == "is_mutable") {
-            return 104;
-        }
-        if (name == "is_mutated") {
-            return 165;
-        }
-        if (name == "is_peek") {
-            return 114;
-        }
-        if (name == "is_recursive") {
-            return 213;
-        }
-        if (name == "is_reference") {
-            return 246;
-        }
-        if (name == "is_runtime_state") {
-            return 166;
-        }
-        if (name == "is_seekable") {
-            return 121;
-        }
-        if (name == "is_state_variable") {
-            return 89;
-        }
-        if (name == "is_user_defined") {
-            return 102;
-        }
-        if (name == "is_very_slow") {
-            return 106;
-        }
-        if (name == "is_wrapper") {
             return 105;
         }
+        if (name == "is_mutated") {
+            return 166;
+        }
+        if (name == "is_peek") {
+            return 115;
+        }
+        if (name == "is_recursive") {
+            return 214;
+        }
+        if (name == "is_reference") {
+            return 247;
+        }
+        if (name == "is_runtime_state") {
+            return 167;
+        }
+        if (name == "is_seekable") {
+            return 122;
+        }
+        if (name == "is_state_variable") {
+            return 90;
+        }
+        if (name == "is_user_defined") {
+            return 103;
+        }
+        if (name == "is_very_slow") {
+            return 107;
+        }
+        if (name == "is_wrapper") {
+            return 106;
+        }
         if (name == "item_var") {
-            return 156;
+            return 157;
         }
         if (name == "kind") {
             return 12;
         }
         if (name == "left") {
-            return 51;
+            return 52;
         }
         if (name == "len") {
             return 6;
@@ -8504,262 +8519,262 @@ namespace ebmcodegen {
             return 16;
         }
         if (name == "length") {
-            return 211;
+            return 212;
         }
         if (name == "length_check") {
-            return 198;
+            return 199;
         }
         if (name == "length_check_type") {
-            return 146;
+            return 147;
         }
         if (name == "length_expr") {
-            return 236;
+            return 237;
         }
         if (name == "line") {
-            return 149;
+            return 150;
         }
         if (name == "locs") {
             return 17;
         }
         if (name == "loop") {
-            return 199;
-        }
-        if (name == "loop_type") {
-            return 152;
-        }
-        if (name == "lowered_expr") {
-            return 52;
-        }
-        if (name == "lowered_if_statement") {
-            return 161;
-        }
-        if (name == "lowered_io_statements") {
             return 200;
         }
+        if (name == "loop_type") {
+            return 153;
+        }
+        if (name == "lowered_expr") {
+            return 53;
+        }
+        if (name == "lowered_if_statement") {
+            return 162;
+        }
+        if (name == "lowered_io_statements") {
+            return 201;
+        }
         if (name == "lowered_match_statement") {
-            return 228;
+            return 229;
         }
         if (name == "lowered_statement") {
             return 5;
         }
         if (name == "lowering_type") {
-            return 158;
+            return 159;
         }
         if (name == "match_branch") {
-            return 201;
-        }
-        if (name == "match_statement") {
             return 202;
         }
+        if (name == "match_statement") {
+            return 203;
+        }
         if (name == "max_id") {
-            return 72;
+            return 73;
         }
         if (name == "member") {
-            return 53;
+            return 54;
         }
         if (name == "member_id") {
-            return 137;
+            return 138;
         }
         if (name == "members") {
             return 24;
         }
         if (name == "merge_mode") {
-            return 168;
+            return 169;
         }
         if (name == "message") {
             return 28;
         }
         if (name == "metadata") {
-            return 96;
+            return 97;
         }
         if (name == "methods") {
-            return 224;
+            return 225;
         }
         if (name == "msg_id") {
-            return 138;
+            return 139;
         }
         if (name == "name") {
             return 22;
         }
         if (name == "nested_types") {
-            return 226;
+            return 227;
         }
         if (name == "next_lowered_loop") {
-            return 157;
+            return 158;
         }
         if (name == "num_bytes") {
-            return 54;
-        }
-        if (name == "offset") {
-            return 120;
-        }
-        if (name == "op") {
-            return 132;
-        }
-        if (name == "operand") {
             return 55;
         }
-        if (name == "or_cond") {
+        if (name == "offset") {
+            return 121;
+        }
+        if (name == "op") {
+            return 133;
+        }
+        if (name == "operand") {
             return 56;
+        }
+        if (name == "or_cond") {
+            return 57;
         }
         if (name == "param") {
             return 3;
         }
         if (name == "param_decl") {
-            return 203;
-        }
-        if (name == "param_type") {
-            return 164;
-        }
-        if (name == "params") {
-            return 100;
-        }
-        if (name == "parent_format") {
-            return 108;
-        }
-        if (name == "parent_io_ref") {
-            return 230;
-        }
-        if (name == "parent_struct") {
-            return 88;
-        }
-        if (name == "path") {
-            return 126;
-        }
-        if (name == "pointee_type") {
-            return 237;
-        }
-        if (name == "program") {
-            return 127;
-        }
-        if (name == "properties") {
-            return 225;
-        }
-        if (name == "property") {
-            return 109;
-        }
-        if (name == "property_decl") {
             return 204;
         }
-        if (name == "property_member_decl") {
+        if (name == "param_type") {
+            return 165;
+        }
+        if (name == "params") {
+            return 101;
+        }
+        if (name == "parent_format") {
+            return 109;
+        }
+        if (name == "parent_io_ref") {
+            return 231;
+        }
+        if (name == "parent_struct") {
+            return 89;
+        }
+        if (name == "path") {
+            return 127;
+        }
+        if (name == "pointee_type") {
+            return 238;
+        }
+        if (name == "program") {
+            return 128;
+        }
+        if (name == "properties") {
+            return 226;
+        }
+        if (name == "property") {
+            return 110;
+        }
+        if (name == "property_decl") {
             return 205;
         }
-        if (name == "property_type") {
-            return 167;
-        }
-        if (name == "range_expr") {
-            return 57;
-        }
-        if (name == "range_statement") {
-            return 97;
-        }
-        if (name == "range_type") {
-            return 229;
-        }
-        if (name == "read_data") {
+        if (name == "property_member_decl") {
             return 206;
         }
+        if (name == "property_type") {
+            return 168;
+        }
+        if (name == "range_expr") {
+            return 58;
+        }
+        if (name == "range_statement") {
+            return 98;
+        }
+        if (name == "range_type") {
+            return 230;
+        }
+        if (name == "read_data") {
+            return 207;
+        }
         if (name == "ref") {
-            return 179;
+            return 180;
         }
         if (name == "reg") {
-            return 139;
+            return 140;
         }
         if (name == "related_field") {
             return 30;
         }
         if (name == "related_function") {
-            return 131;
+            return 132;
         }
         if (name == "related_statement") {
-            return 151;
+            return 152;
         }
         if (name == "related_variant") {
-            return 221;
+            return 222;
         }
         if (name == "reserve_data") {
-            return 207;
+            return 208;
         }
         if (name == "reserved") {
             return 2;
         }
         if (name == "ret_value") {
-            return 140;
-        }
-        if (name == "return_type") {
-            return 99;
-        }
-        if (name == "right") {
-            return 58;
-        }
-        if (name == "set_endian") {
             return 141;
         }
-        if (name == "setter_condition") {
-            return 169;
+        if (name == "return_type") {
+            return 100;
         }
-        if (name == "setter_function") {
-            return 171;
-        }
-        if (name == "setter_status") {
+        if (name == "right") {
             return 59;
         }
+        if (name == "set_endian") {
+            return 142;
+        }
+        if (name == "setter_condition") {
+            return 170;
+        }
+        if (name == "setter_function") {
+            return 172;
+        }
+        if (name == "setter_status") {
+            return 60;
+        }
         if (name == "sign") {
-            return 113;
+            return 114;
         }
         if (name == "size") {
-            return 119;
+            return 120;
         }
         if (name == "sizeof_desc") {
-            return 60;
+            return 61;
         }
         if (name == "source") {
             return 20;
         }
         if (name == "source_expr") {
-            return 239;
+            return 240;
         }
         if (name == "start") {
-            return 61;
+            return 62;
         }
         if (name == "statements") {
-            return 80;
+            return 81;
         }
         if (name == "statements_len") {
-            return 79;
+            return 80;
         }
         if (name == "str_id") {
-            return 142;
+            return 143;
         }
         if (name == "stream_type") {
-            return 62;
+            return 63;
         }
         if (name == "string_repr") {
             return 27;
         }
         if (name == "string_value") {
-            return 63;
+            return 64;
         }
         if (name == "strings") {
-            return 76;
+            return 77;
         }
         if (name == "strings_len") {
-            return 75;
+            return 76;
         }
         if (name == "struct_decl") {
-            return 208;
-        }
-        if (name == "struct_id") {
-            return 143;
-        }
-        if (name == "struct_union_desc") {
-            return 238;
-        }
-        if (name == "sub_byte_range") {
             return 209;
         }
+        if (name == "struct_id") {
+            return 144;
+        }
+        if (name == "struct_union_desc") {
+            return 239;
+        }
+        if (name == "sub_byte_range") {
+            return 210;
+        }
         if (name == "sub_range") {
-            return 64;
+            return 65;
         }
         if (name == "target") {
             return 19;
@@ -8768,321 +8783,322 @@ namespace ebmcodegen {
             return 0;
         }
         if (name == "target_field") {
-            return 129;
+            return 130;
         }
         if (name == "target_stmt") {
-            return 65;
-        }
-        if (name == "target_type") {
-            return 180;
-        }
-        if (name == "then") {
             return 66;
         }
+        if (name == "target_type") {
+            return 181;
+        }
+        if (name == "then") {
+            return 67;
+        }
         if (name == "then_block") {
-            return 124;
+            return 125;
         }
         if (name == "to") {
-            return 176;
+            return 177;
         }
         if (name == "type") {
             return 33;
         }
         if (name == "type_cast_desc") {
-            return 67;
-        }
-        if (name == "type_ref") {
             return 68;
         }
-        if (name == "types") {
-            return 78;
-        }
-        if (name == "types_len") {
-            return 77;
-        }
-        if (name == "unit") {
+        if (name == "type_ref") {
             return 69;
         }
-        if (name == "uop") {
+        if (name == "types") {
+            return 79;
+        }
+        if (name == "types_len") {
+            return 78;
+        }
+        if (name == "unit") {
             return 70;
+        }
+        if (name == "uop") {
+            return 71;
         }
         if (name == "value") {
             return 26;
         }
         if (name == "values") {
-            return 162;
+            return 163;
         }
         if (name == "var_decl") {
-            return 210;
+            return 211;
         }
         if (name == "var_type") {
-            return 243;
+            return 244;
         }
         if (name == "variant_desc") {
-            return 227;
+            return 228;
         }
         if (name == "version") {
-            return 71;
+            return 72;
         }
         if (name == "wrapper_function") {
-            return 111;
+            return 112;
         }
         if (name == "write_data") {
-            return 177;
+            return 178;
         }
         return -1;
     }
     
     constexpr std::string_view field_name_from_index(size_t index) {
         switch (index) {
-        case 84: return "aliases";
-        case 83: return "aliases_len";
-        case 101: return "annotation";
-        case 133: return "arg_num";
+        case 85: return "aliases";
+        case 84: return "aliases_len";
+        case 34: return "alternative_type";
+        case 102: return "annotation";
+        case 134: return "arg_num";
         case 9: return "arguments";
-        case 231: return "array_annotation";
-        case 34: return "array_expr";
-        case 35: return "as_arg";
-        case 181: return "assert_desc";
-        case 110: return "attribute";
-        case 144: return "backward";
-        case 36: return "base";
+        case 232: return "array_annotation";
+        case 35: return "array_expr";
+        case 36: return "as_arg";
+        case 182: return "assert_desc";
+        case 111: return "attribute";
+        case 145: return "backward";
+        case 37: return "base";
         case 23: return "base_type";
-        case 182: return "block";
+        case 183: return "block";
         case 32: return "body";
-        case 37: return "bool_value";
-        case 38: return "bop";
-        case 160: return "branches";
-        case 183: return "break_";
-        case 86: return "call";
-        case 39: return "call_desc";
+        case 38: return "bool_value";
+        case 39: return "bop";
+        case 161: return "branches";
+        case 184: return "break_";
+        case 87: return "call";
+        case 40: return "call_desc";
         case 8: return "callee";
-        case 107: return "can_fail";
-        case 242: return "cast_call";
-        case 241: return "cast_kind";
-        case 134: return "cast_type";
-        case 40: return "char_value";
+        case 108: return "can_fail";
+        case 243: return "cast_call";
+        case 242: return "cast_kind";
+        case 135: return "cast_type";
+        case 41: return "char_value";
         case 29: return "check_text";
-        case 153: return "collection";
-        case 150: return "column";
-        case 247: return "common_type";
-        case 93: return "composite_field";
-        case 184: return "composite_field_decl";
-        case 94: return "composite_getter";
-        case 95: return "composite_setter";
+        case 154: return "collection";
+        case 151: return "column";
+        case 248: return "common_type";
+        case 94: return "composite_field";
+        case 185: return "composite_field_decl";
+        case 95: return "composite_getter";
+        case 96: return "composite_setter";
         case 11: return "composite_type";
         case 13: return "cond";
         case 4: return "condition";
-        case 41: return "conditional_stmt";
+        case 42: return "conditional_stmt";
         case 7: return "container";
-        case 185: return "continue_";
-        case 212: return "data";
-        case 118: return "data_type";
-        case 85: return "debug_info";
-        case 245: return "decl_kind";
-        case 222: return "decode_fn";
-        case 173: return "derived_from";
+        case 186: return "continue_";
+        case 213: return "data";
+        case 119: return "data_type";
+        case 86: return "debug_info";
+        case 246: return "decl_kind";
+        case 223: return "decode_fn";
+        case 174: return "derived_from";
         case 21: return "dynamic_expr";
-        case 117: return "dynamic_ref";
-        case 232: return "element_type";
-        case 42: return "else_";
-        case 125: return "else_block";
-        case 223: return "encode_fn";
-        case 43: return "end";
+        case 118: return "dynamic_ref";
+        case 233: return "element_type";
+        case 43: return "else_";
+        case 126: return "else_block";
+        case 224: return "encode_fn";
+        case 44: return "end";
         case 18: return "endian";
-        case 186: return "endian_convert";
-        case 44: return "endian_expr";
-        case 187: return "endian_variable";
+        case 187: return "endian_convert";
+        case 45: return "endian_expr";
+        case 188: return "endian_variable";
         case 25: return "enum_decl";
-        case 188: return "enum_member_decl";
-        case 189: return "error_report";
-        case 130: return "expect_value";
-        case 145: return "expected_length";
-        case 190: return "expression";
-        case 82: return "expressions";
-        case 81: return "expressions_len";
-        case 112: return "fail_reason";
-        case 191: return "fallible_call";
-        case 98: return "field";
-        case 192: return "field_decl";
-        case 193: return "field_store";
-        case 87: return "field_type";
+        case 189: return "enum_member_decl";
+        case 190: return "error_report";
+        case 131: return "expect_value";
+        case 146: return "expected_length";
+        case 191: return "expression";
+        case 83: return "expressions";
+        case 82: return "expressions_len";
+        case 113: return "fail_reason";
+        case 192: return "fallible_call";
+        case 99: return "field";
+        case 193: return "field_decl";
+        case 194: return "field_store";
+        case 88: return "field_type";
         case 10: return "fields";
-        case 148: return "file_id";
+        case 149: return "file_id";
         case 15: return "files";
-        case 175: return "from";
-        case 240: return "from_type";
-        case 194: return "func_decl";
-        case 233: return "func_desc";
-        case 135: return "func_id";
-        case 170: return "getter_condition";
-        case 172: return "getter_function";
-        case 122: return "has_absolute_offset";
-        case 123: return "has_bit_offset";
-        case 216: return "has_encode_decode";
-        case 217: return "has_functions";
-        case 115: return "has_lowered_statement";
-        case 91: return "has_metadata";
-        case 220: return "has_nested_types";
-        case 116: return "has_offset";
-        case 219: return "has_parent";
-        case 218: return "has_properties";
-        case 92: return "has_range";
-        case 215: return "has_related_variant";
-        case 178: return "has_value";
-        case 103: return "has_wrapper";
-        case 174: return "hint";
+        case 176: return "from";
+        case 241: return "from_type";
+        case 195: return "func_decl";
+        case 234: return "func_desc";
+        case 136: return "func_id";
+        case 171: return "getter_condition";
+        case 173: return "getter_function";
+        case 123: return "has_absolute_offset";
+        case 124: return "has_bit_offset";
+        case 217: return "has_encode_decode";
+        case 218: return "has_functions";
+        case 116: return "has_lowered_statement";
+        case 92: return "has_metadata";
+        case 221: return "has_nested_types";
+        case 117: return "has_offset";
+        case 220: return "has_parent";
+        case 219: return "has_properties";
+        case 93: return "has_range";
+        case 216: return "has_related_variant";
+        case 179: return "has_value";
+        case 104: return "has_wrapper";
+        case 175: return "hint";
         case 31: return "id";
-        case 147: return "ident";
-        case 74: return "identifiers";
-        case 73: return "identifiers_len";
-        case 195: return "if_statement";
-        case 136: return "imm";
-        case 196: return "import_decl";
-        case 154: return "increment";
-        case 45: return "index";
-        case 155: return "init";
-        case 197: return "init_check";
-        case 128: return "init_check_type";
-        case 244: return "initial_value";
-        case 90: return "inner_composite";
-        case 234: return "inner_type";
-        case 46: return "int64_value";
-        case 47: return "int_value";
-        case 235: return "io_input_desc";
-        case 48: return "io_ref";
-        case 49: return "io_statement";
-        case 159: return "is_exhaustive";
-        case 214: return "is_fixed_size";
-        case 163: return "is_immediate";
-        case 50: return "is_inclusive";
+        case 148: return "ident";
+        case 75: return "identifiers";
+        case 74: return "identifiers_len";
+        case 196: return "if_statement";
+        case 137: return "imm";
+        case 197: return "import_decl";
+        case 155: return "increment";
+        case 46: return "index";
+        case 156: return "init";
+        case 198: return "init_check";
+        case 129: return "init_check_type";
+        case 245: return "initial_value";
+        case 91: return "inner_composite";
+        case 235: return "inner_type";
+        case 47: return "int64_value";
+        case 48: return "int_value";
+        case 236: return "io_input_desc";
+        case 49: return "io_ref";
+        case 50: return "io_statement";
+        case 160: return "is_exhaustive";
+        case 215: return "is_fixed_size";
+        case 164: return "is_immediate";
+        case 51: return "is_inclusive";
         case 1: return "is_inout";
-        case 104: return "is_mutable";
-        case 165: return "is_mutated";
-        case 114: return "is_peek";
-        case 213: return "is_recursive";
-        case 246: return "is_reference";
-        case 166: return "is_runtime_state";
-        case 121: return "is_seekable";
-        case 89: return "is_state_variable";
-        case 102: return "is_user_defined";
-        case 106: return "is_very_slow";
-        case 105: return "is_wrapper";
-        case 156: return "item_var";
+        case 105: return "is_mutable";
+        case 166: return "is_mutated";
+        case 115: return "is_peek";
+        case 214: return "is_recursive";
+        case 247: return "is_reference";
+        case 167: return "is_runtime_state";
+        case 122: return "is_seekable";
+        case 90: return "is_state_variable";
+        case 103: return "is_user_defined";
+        case 107: return "is_very_slow";
+        case 106: return "is_wrapper";
+        case 157: return "item_var";
         case 12: return "kind";
-        case 51: return "left";
+        case 52: return "left";
         case 6: return "len";
         case 14: return "len_files";
         case 16: return "len_locs";
-        case 211: return "length";
-        case 198: return "length_check";
-        case 146: return "length_check_type";
-        case 236: return "length_expr";
-        case 149: return "line";
+        case 212: return "length";
+        case 199: return "length_check";
+        case 147: return "length_check_type";
+        case 237: return "length_expr";
+        case 150: return "line";
         case 17: return "locs";
-        case 199: return "loop";
-        case 152: return "loop_type";
-        case 52: return "lowered_expr";
-        case 161: return "lowered_if_statement";
-        case 200: return "lowered_io_statements";
-        case 228: return "lowered_match_statement";
+        case 200: return "loop";
+        case 153: return "loop_type";
+        case 53: return "lowered_expr";
+        case 162: return "lowered_if_statement";
+        case 201: return "lowered_io_statements";
+        case 229: return "lowered_match_statement";
         case 5: return "lowered_statement";
-        case 158: return "lowering_type";
-        case 201: return "match_branch";
-        case 202: return "match_statement";
-        case 72: return "max_id";
-        case 53: return "member";
-        case 137: return "member_id";
+        case 159: return "lowering_type";
+        case 202: return "match_branch";
+        case 203: return "match_statement";
+        case 73: return "max_id";
+        case 54: return "member";
+        case 138: return "member_id";
         case 24: return "members";
-        case 168: return "merge_mode";
+        case 169: return "merge_mode";
         case 28: return "message";
-        case 96: return "metadata";
-        case 224: return "methods";
-        case 138: return "msg_id";
+        case 97: return "metadata";
+        case 225: return "methods";
+        case 139: return "msg_id";
         case 22: return "name";
-        case 226: return "nested_types";
-        case 157: return "next_lowered_loop";
-        case 54: return "num_bytes";
-        case 120: return "offset";
-        case 132: return "op";
-        case 55: return "operand";
-        case 56: return "or_cond";
+        case 227: return "nested_types";
+        case 158: return "next_lowered_loop";
+        case 55: return "num_bytes";
+        case 121: return "offset";
+        case 133: return "op";
+        case 56: return "operand";
+        case 57: return "or_cond";
         case 3: return "param";
-        case 203: return "param_decl";
-        case 164: return "param_type";
-        case 100: return "params";
-        case 108: return "parent_format";
-        case 230: return "parent_io_ref";
-        case 88: return "parent_struct";
-        case 126: return "path";
-        case 237: return "pointee_type";
-        case 127: return "program";
-        case 225: return "properties";
-        case 109: return "property";
-        case 204: return "property_decl";
-        case 205: return "property_member_decl";
-        case 167: return "property_type";
-        case 57: return "range_expr";
-        case 97: return "range_statement";
-        case 229: return "range_type";
-        case 206: return "read_data";
-        case 179: return "ref";
-        case 139: return "reg";
+        case 204: return "param_decl";
+        case 165: return "param_type";
+        case 101: return "params";
+        case 109: return "parent_format";
+        case 231: return "parent_io_ref";
+        case 89: return "parent_struct";
+        case 127: return "path";
+        case 238: return "pointee_type";
+        case 128: return "program";
+        case 226: return "properties";
+        case 110: return "property";
+        case 205: return "property_decl";
+        case 206: return "property_member_decl";
+        case 168: return "property_type";
+        case 58: return "range_expr";
+        case 98: return "range_statement";
+        case 230: return "range_type";
+        case 207: return "read_data";
+        case 180: return "ref";
+        case 140: return "reg";
         case 30: return "related_field";
-        case 131: return "related_function";
-        case 151: return "related_statement";
-        case 221: return "related_variant";
-        case 207: return "reserve_data";
+        case 132: return "related_function";
+        case 152: return "related_statement";
+        case 222: return "related_variant";
+        case 208: return "reserve_data";
         case 2: return "reserved";
-        case 140: return "ret_value";
-        case 99: return "return_type";
-        case 58: return "right";
-        case 141: return "set_endian";
-        case 169: return "setter_condition";
-        case 171: return "setter_function";
-        case 59: return "setter_status";
-        case 113: return "sign";
-        case 119: return "size";
-        case 60: return "sizeof_desc";
+        case 141: return "ret_value";
+        case 100: return "return_type";
+        case 59: return "right";
+        case 142: return "set_endian";
+        case 170: return "setter_condition";
+        case 172: return "setter_function";
+        case 60: return "setter_status";
+        case 114: return "sign";
+        case 120: return "size";
+        case 61: return "sizeof_desc";
         case 20: return "source";
-        case 239: return "source_expr";
-        case 61: return "start";
-        case 80: return "statements";
-        case 79: return "statements_len";
-        case 142: return "str_id";
-        case 62: return "stream_type";
+        case 240: return "source_expr";
+        case 62: return "start";
+        case 81: return "statements";
+        case 80: return "statements_len";
+        case 143: return "str_id";
+        case 63: return "stream_type";
         case 27: return "string_repr";
-        case 63: return "string_value";
-        case 76: return "strings";
-        case 75: return "strings_len";
-        case 208: return "struct_decl";
-        case 143: return "struct_id";
-        case 238: return "struct_union_desc";
-        case 209: return "sub_byte_range";
-        case 64: return "sub_range";
+        case 64: return "string_value";
+        case 77: return "strings";
+        case 76: return "strings_len";
+        case 209: return "struct_decl";
+        case 144: return "struct_id";
+        case 239: return "struct_union_desc";
+        case 210: return "sub_byte_range";
+        case 65: return "sub_range";
         case 19: return "target";
         case 0: return "target_expr";
-        case 129: return "target_field";
-        case 65: return "target_stmt";
-        case 180: return "target_type";
-        case 66: return "then";
-        case 124: return "then_block";
-        case 176: return "to";
+        case 130: return "target_field";
+        case 66: return "target_stmt";
+        case 181: return "target_type";
+        case 67: return "then";
+        case 125: return "then_block";
+        case 177: return "to";
         case 33: return "type";
-        case 67: return "type_cast_desc";
-        case 68: return "type_ref";
-        case 78: return "types";
-        case 77: return "types_len";
-        case 69: return "unit";
-        case 70: return "uop";
+        case 68: return "type_cast_desc";
+        case 69: return "type_ref";
+        case 79: return "types";
+        case 78: return "types_len";
+        case 70: return "unit";
+        case 71: return "uop";
         case 26: return "value";
-        case 162: return "values";
-        case 210: return "var_decl";
-        case 243: return "var_type";
-        case 227: return "variant_desc";
-        case 71: return "version";
-        case 111: return "wrapper_function";
-        case 177: return "write_data";
+        case 163: return "values";
+        case 211: return "var_decl";
+        case 244: return "var_type";
+        case 228: return "variant_desc";
+        case 72: return "version";
+        case 112: return "wrapper_function";
+        case 178: return "write_data";
         default: return "";
         }
     }
@@ -9770,6 +9786,9 @@ namespace ebmcodegen {
             }
             if (field_index == get_field_index<13>("kind")) {
                 return {.index = 83, .is_array = false, .is_ptr = false};
+            }
+            if (field_index == get_field_index<13>("alternative_type")) {
+                return {.index = 68, .is_array = false, .is_ptr = true};
             }
             if (field_index == get_field_index<13>("array_expr")) {
                 return {.index = 69, .is_array = false, .is_ptr = true};

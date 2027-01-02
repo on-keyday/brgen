@@ -191,3 +191,11 @@ auto copied = bgnCopy(m);   // m.body_ と copied.body_ は別の memory
 - `value.decode(reader)` と `value.encode(writer)` (`ref BgnReader` / `ref BgnWriter` を取る物) は `private` になり、別の module から呼べない。
   今ある値へ読むのは `value.decodeInto(data, pos)` (次の位置を返す)、書くのは `encode()` か `encodeTo(buf)`。
 - `.bgn` の名前 `decodeInto` は、他の生成した名前と同じく `decodeInto_` になる。
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`v.value(state)` は `v.value()`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。

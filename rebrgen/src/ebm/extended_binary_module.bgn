@@ -169,6 +169,7 @@ enum ExpressionKind:
     AS_ARG # argument passing marker
     RANGE_EQUAL # x == (a..=b) range membership; lowered_expr holds the expanded a<=x && x<=b
     IS_PRESENT # whether the getter of a property gives a value: the condition that selects it holds and the value is stored. See ADR 0072
+    HOLDS_ALTERNATIVE # whether a union holds the alternative: the test of INIT_CHECK union_get as a bool. See ADR 0089
 
 enum SetterStatus:
     :u8
@@ -308,6 +309,9 @@ format ExpressionBody:
         ExpressionKind.IS_PRESENT:
             target_expr :ExpressionRef # MEMBER_ACCESS of the property; evaluated only through its getter, never as a value
             lowered_expr :LoweredExpressionRef # the condition on the fields that select the property; for a language that holds every branch by value
+        ExpressionKind.HOLDS_ALTERNATIVE:
+            target_expr :ExpressionRef # the union field, as target_field of INIT_CHECK
+            alternative_type :TypeRef # the STRUCT of the alternative, as the type of expect_value of INIT_CHECK
 
 enum LoopType:
     :u8

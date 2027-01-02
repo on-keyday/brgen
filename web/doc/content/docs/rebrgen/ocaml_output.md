@@ -156,3 +156,11 @@ let feed (r : t) (data : string) : (Frame.Message.t list, string) result =
 - decode の途中の状態は取り出せない。失敗した時、それまでに読めた field は返らない。
 - 入力は `string` 1 つ。`in_channel` から少しずつ読む口は無い (上の `feed` の形にする)。
 - `.mli` は出さない。公開の module が型を再び書く形が interface の役をする。
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`format__value v state` は `format__value v`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。

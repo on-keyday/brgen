@@ -201,3 +201,11 @@ copied = Frame.bgncopy(m)   # m.body と copied.body は別の memory
 
 - 今ある値へ読むのに `r = bgnreader(data, pos); decode(value, r)` と書いていたら、`next = decode!(value, data, pos)` にする
   (`pos` と `next` は Julia の添字。`bgnreader` の位置は 0 始まりだった)。`BgnReader` と `BgnWriter` を取る method は、今は呼べるが中の物になった。
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`value(v, state)` は `value(v)`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。

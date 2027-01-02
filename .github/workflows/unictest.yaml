@@ -165,6 +165,7 @@ jobs:
               two_formats/run.py
               setter_bounds/run.py
               setter_arm_range/run.py
+              holds_alternative/run.py
               subrange_length/run.py
               encode_range/run.py
               union_tag/run.py

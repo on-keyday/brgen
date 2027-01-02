@@ -425,6 +425,15 @@ namespace ebm {
         else {
             return false;
         }
+        if (auto got = j.at("alternative_type")) {
+            TypeRef tmp;
+            if(!futils::json::convert_from_json(*got, tmp)) {
+                return false;
+            }
+            if(!obj.alternative_type(std::move(tmp))) {
+                return false;
+            }
+        }
         if (auto got = j.at("array_expr")) {
             ExpressionRef tmp;
             if(!futils::json::convert_from_json(*got, tmp)) {
@@ -4092,6 +4101,10 @@ namespace ebm {
             }
             if (s == "IS_PRESENT") {
                 obj = ExpressionKind::IS_PRESENT;
+                return true;
+            }
+            if (s == "HOLDS_ALTERNATIVE") {
+                obj = ExpressionKind::HOLDS_ALTERNATIVE;
                 return true;
             }
             return false;

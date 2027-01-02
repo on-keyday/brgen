@@ -64,3 +64,11 @@ end
 - 文は変わりうる。program は `kind` と class で分ける。
 - stream (利用者の reader) が投げた例外は、そのまま出てくる。
 - Python の property に値を代入して投げられる `ValueError` は、これとは別の物で、変わらない。
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。Python の `v.value(state)` は、property の `v.value`。Ruby の `v.value(state)` は `v.value`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。

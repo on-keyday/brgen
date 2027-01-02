@@ -1170,6 +1170,16 @@ DEFINE_VISITOR(entry_before) {
                 return "";
             }
             if (ctx.config().no_heap_mode.back()) {
+                // the case of a union that a getter asks for (Statement_FIELD_DECL_before, ADR 0089)
+                auto field = ctx.get_field<"member.body.id">(ictx.init_check.target_field);
+                const bool writes = ictx.init_check.init_check_type == ebm::InitCheckType::union_init_decode ||
+                                    ictx.init_check.init_check_type == ebm::InitCheckType::union_set;
+                if (writes && field && ebmcodegen::util::unions_asked_which_case(ctx).contains(get_id(*field))) {
+                    MAYBE(target_expr, ictx.get(ictx.init_check.target_field));
+                    MAYBE(index, get_struct_union_index(ictx, target_expr.body.type, type));
+                    MAYBE(field_txt, ictx.visit(ictx.init_check.target_field));
+                    return CODELINE(field_txt.to_writer(), ".caseOf = ", std::to_string(index + 1));
+                }
                 return "";
             }
             MAYBE(field_txt, ictx.visit(ictx.init_check.target_field));
@@ -1219,6 +1229,22 @@ DEFINE_VISITOR(entry_before) {
             return w;
         }
         return "";
+    };
+    // ADR 0089: whether the union holds the alternative, as union_get above asks it
+    ctx.config().holds_alternative_visitor = [&](Context_Expression_HOLDS_ALTERNATIVE& hctx) -> expected<Result> {
+        if (get_composite_field(ctx, ctx.get_field<"member">(hctx.target_expr))) {
+            return unexpect_error("ebm2go: a union in the bits of an integer does not tell which case it holds, which the getter of a field whose case a state chooses needs (ADR 0089)");
+        }
+        if (ctx.config().no_heap_mode.back()) {
+            // the struct of all the cases keeps which case it holds (Statement_FIELD_DECL_before)
+            MAYBE(target_expr, hctx.get(hctx.target_expr));
+            MAYBE(index, get_struct_union_index(hctx, target_expr.body.type, hctx.alternative_type));
+            MAYBE(field_txt, hctx.visit(hctx.target_expr));
+            return CODE("(", field_txt.to_writer(), ".caseOf == ", std::to_string(index + 1), ")");
+        }
+        MAYBE(field_txt, hctx.visit(hctx.target_expr));
+        MAYBE(type_txt, hctx.visit(hctx.alternative_type));
+        return CODE("func() bool { _, ok := ", field_txt.to_writer(), ".(*", type_txt.to_writer(), "); return ok }()");
     };
     ctx.config().variant_type_custom = [&](Context_Type_VARIANT& vctx) -> expected<Result> {
         if (is_nil(vctx.variant_desc.common_type)) {

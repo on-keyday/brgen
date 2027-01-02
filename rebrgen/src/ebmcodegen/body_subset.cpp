@@ -66,6 +66,7 @@ namespace ebmcodegen {
         for(size_t i = 0;to_string(ebm::ExpressionKind(i))[0];i++) {
             ebm::ExpressionBody body;
             body.kind = ebm::ExpressionKind(i);
+            body.alternative_type({});
             body.array_expr({});
             body.as_arg({});
             body.base({});

@@ -90,3 +90,11 @@ inline ::futils::error::Error<> half(std::uint8_t n, std::uint8_t& bgn_result);
 
 **定義するなら program 全体で定義する** (`-DBRGEN_ERROR_DETAIL`)。生成した関数は inline なので、定義した `.cpp` と
 していない `.cpp` を混ぜると one definition rule の違反になり、これも link では見つからない。
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`v.value(state)` は `v.value()`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。

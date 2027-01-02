@@ -85,3 +85,13 @@ try {
 
 `bgnMissing()`、`bgnPlacedIn()`、`bgnInRange()`、`bgnInWholeInput()`、`bgnInBytes()`、`bgnOverRange()`、
 `bgnInEncode()` と、`_` で始まる field は、生成した code のための物で、別の file の生成した code から呼べるように public にしてある。
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`Format_get_value(v, state)` は `Format_get_value(v)`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。
+- state で枝が決まる union を持つ struct には `case_of_<union>?: number` が足される。decode とセッターが書き (k 番目の枝は k)、ゲッターが見る。
+  利用者は書かない。union の値はセッターで入れる。
