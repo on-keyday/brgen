@@ -472,6 +472,47 @@ RUN set -eux; \
     rm -rf .git /tmp/cargo /tmp/target; \
     chmod -R a+rX /opt/wirespec
 
+# --- z3 の Python module ---
+# gnatprove に入れたものと同じ wheel。`z3` コマンドも /opt/python/bin に入る。
+RUN set -eux; \
+    cd /tmp; \
+    whl=z3_solver-5.4.1.0-py3-none-manylinux_2_27_x86_64.whl; \
+    curl -fsSL -o "$whl" "https://files.pythonhosted.org/packages/04/bd/0f7c575074092d7606751245a1e3577cf5ab922c2a59389f39c4f037c749/$whl"; \
+    echo "e680ce083683abca5d07c3e55c2f620ff9a29cb91c548eeeea27ae29e8060522  $whl" | sha256sum -c -; \
+    /opt/python/bin/python3 -m pip install -q --no-index --no-deps --no-cache-dir --root-user-action=ignore "./$whl"; \
+    rm "$whl"; \
+    find /opt/python ! -type l ! -perm -a+r -exec chmod a+rX {} +
+
+# --- P4 (p4c の BMv2 backend / p4test / p4testgen と、BMv2 の simple_switch) ---
+# p4lang が配布している Debian 12 用の package。依存に挙がっている -dev 一式は動かすのには
+# 要らないので、package としては入れず、使うものだけを取り出す (全部入れると約 700MB)。
+# p4c は標準の .p4 を、実行ファイルから見た ../p4include で探す。
+# 配布元は新しい版が出ると古い版を消す。取得できなくなったら、版と sha256 を更新する。
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        libgc1 libz3-4 libgmp10 libxxhash0 libpcap0.8 libjsoncpp25 libnanomsg5 libprotobuf32 \
+        libthrift-0.17.0 libboost-program-options1.74.0; \
+    rm -rf /var/lib/apt/lists/*; \
+    cd /tmp; \
+    base=https://download.opensuse.org/repositories/home:/p4lang/Debian_12/amd64; \
+    curl -fsSL -o p4c.deb "$base/p4lang-p4c_1.2.5.20-1_amd64.deb"; \
+    echo "030a06d640c634734ae2051aa47e954987583e789fe18d1cc1a03ef1655a8914  p4c.deb" | sha256sum -c -; \
+    curl -fsSL -o bmv2.deb "$base/p4lang-bmv2_1.15.9-2_amd64.deb"; \
+    echo "9098c5c965d613a8736badf9ddd2141be721e11a2bd44ba483ffc211d5c1a4cd  bmv2.deb" | sha256sum -c -; \
+    mkdir /opt/p4; \
+    dpkg-deb --fsys-tarfile p4c.deb | tar -x -C /opt/p4 --strip-components=2 --no-same-owner \
+        ./usr/bin/p4c-bm2-ss ./usr/bin/p4test ./usr/bin/p4testgen ./usr/share/p4c/p4include ./usr/share/doc; \
+    dpkg-deb --fsys-tarfile bmv2.deb | tar -x -C /opt/p4 --strip-components=2 --no-same-owner \
+        ./usr/bin/simple_switch ./usr/share/doc; \
+    rm p4c.deb bmv2.deb; \
+    mv /opt/p4/share/p4c/p4include /opt/p4/; \
+    chmod -R a+rX /opt/p4; \
+    for t in p4c-bm2-ss p4test p4testgen simple_switch; do \
+        if ldd "/opt/p4/bin/$t" | grep -F 'not found'; then exit 1; fi; \
+        ln -s "/opt/p4/bin/$t" /usr/local/bin/; \
+    done
+
 # ここから先は実行時と同じオフライン設定。
 ENV CMAKE_TOOLCHAIN_FILE=/opt/googletest/offline.cmake \
     GOPROXY=off \
