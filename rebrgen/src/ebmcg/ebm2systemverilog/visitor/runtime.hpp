@@ -22,6 +22,12 @@ function automatic string bgn_plural(longint n);
     return "s";
 endfunction
 
+// An index as it is: Verilator 5.054 fails inside (Internal: Unexpected Call) on a cast in the
+// index of a queue in a loop (`q[(a - b) - longint'(c)]`), but not on a call
+function automatic longint bgn_index(longint i);
+    return i;
+endfunction
+
 // The base of the classes of the formats: a union field holds one of them
 virtual class BgnAny;
 endclass

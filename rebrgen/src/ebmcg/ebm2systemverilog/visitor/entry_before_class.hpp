@@ -180,6 +180,27 @@ DEFINE_VISITOR(entry_before) {
         return pass;
     };
 
+    // -(2^63) is the least signed 64 bit value (64'd9223372036854775808 is unsigned)
+    config.unary_op_wrapper = [](Context_Expression_UNARY_OP& ctx, Result& operand) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (ctx.uop == ebm::UnaryOp::minus_sign && operand.to_string() == "64'd9223372036854775808") {
+            return Result("(-64'sd9223372036854775807 - 64'sd1)");
+        }
+        return pass;
+    };
+
+    // an index with a cast is given through bgn_index (see the runtime)
+    config.index_access_custom = [](Context_Expression_INDEX_ACCESS& ctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(base, ctx.visit(ctx.base));
+        MAYBE(index, ctx.visit(ctx.index));
+        auto index_text = index.to_string();
+        if (index_text.find("'(") != std::string::npos) {
+            return CODE(base.to_writer(), "[bgn_index(", index.to_writer(), ")]");
+        }
+        return CODE(base.to_writer(), "[", index.to_writer(), "]");
+    };
+
     // a queue and a string literal (an array) are compared as two queues: SystemVerilog compares
     // only values of one type
     config.binary_op_wrapper = [](Context_Expression_BINARY_OP& ctx, Result& left, Result& right) -> expected<Result> {
@@ -269,9 +290,12 @@ DEFINE_VISITOR(entry_before) {
         }
         CodeWriter& w = ctx.config().enum_section;
         w.writeln("typedef enum ", base, " {");
+        std::vector<std::string> aliases;
         {
             auto scope = w.indent_scope();
             auto& members = ctx.enum_decl.members.container;
+            std::set<std::string> values;
+            std::vector<std::string> entries;
             for (size_t i = 0; i < members.size(); i++) {
                 MAYBE(m, ctx.get(members[i]));
                 MAYBE(md, m.body.enum_member_decl());
@@ -284,10 +308,21 @@ DEFINE_VISITOR(entry_before) {
                         value_text = name + "_" + std::string(ctx.identifier(from_weak(*id)));
                     }
                 }
-                w.writeln(name, "_", ctx.identifier(members[i]), " = ", base, "'(", value_text, ")", i + 1 < members.size() ? "," : "");
+                // SystemVerilog refuses two members of one value: the second is a localparam
+                if (!values.insert(value_text).second || value_text.starts_with(name + "_")) {
+                    aliases.push_back(std::format("localparam {0} {0}_{1} = {0}'({2});", name, ctx.identifier(members[i]), value_text));
+                    continue;
+                }
+                entries.push_back(std::format("{}_{} = {}'({})", name, ctx.identifier(members[i]), base, value_text));
+            }
+            for (size_t i = 0; i < entries.size(); i++) {
+                w.writeln(entries[i], i + 1 < entries.size() ? "," : "");
             }
         }
         w.writeln("} ", name, ";");
+        for (auto& a : aliases) {
+            w.writeln(a);
+        }
         w.writeln();
         return Result{};
     };

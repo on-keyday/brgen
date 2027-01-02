@@ -16,7 +16,7 @@ import unictest_report
 # The warnings that the generated code has by the rules of SystemVerilog: a value is extended or cut
 # to the width of where it goes (the checks of the generated code come first), and `x < 0` of an
 # unsigned value is false
-VERILATOR_FLAGS = ["-Wno-WIDTH", "-Wno-UNSIGNED", "-Wno-CMPCONST"]
+VERILATOR_FLAGS = ["-Wno-WIDTH", "-Wno-UNSIGNED", "-Wno-CMPCONST", "-Wno-SHORTREAL"]
 # the threads of the C++ compile of one build
 BUILD_JOBS = os.environ.get("UNICTEST_VERILATOR_JOBS", "2")
 

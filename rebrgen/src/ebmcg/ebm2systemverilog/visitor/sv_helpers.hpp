@@ -119,6 +119,10 @@ namespace CODEGEN_NAMESPACE {
         if (v <= 0x7fffffff) {
             return std::format("{}", v);
         }
+        // signed while it can be: `-64'd2147483648` would make a comparison with it unsigned
+        if (v <= 0x7fffffffffffffff) {
+            return std::format("64'sd{}", v);
+        }
         return std::format("64'd{}", v);
     }
 
@@ -178,7 +182,12 @@ namespace CODEGEN_NAMESPACE {
             *boxed = false;
         }
         if (type.body.kind == ebm::TypeKind::STRUCT || type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT) {
-            return name.to_string();
+            // bgn_as_<Format> and bgn_new_<Format>
+            auto arm = name.to_string();
+            if (ctx.config().union_arm_names.insert(arm).second) {
+                ctx.config().union_arms.push_back(arm);
+            }
+            return arm;
         }
         if (sv_is_any_union(type)) {
             return ebmgen::unexpect_error("ebm2systemverilog: a union in a union is not supported");
