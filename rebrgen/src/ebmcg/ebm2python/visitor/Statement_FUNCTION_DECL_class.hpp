@@ -116,7 +116,8 @@ DEFINE_VISITOR(Statement_FUNCTION_DECL) {
             }
         }
         else {
-            if (auto prop = ctx.func_decl.property()) {
+            // only the getter says how a read is written: a setter can take a state its getter does not (ADR 0089)
+            if (auto prop = ctx.func_decl.property(); prop && ctx.func_decl.kind == ebm::FunctionKind::PROPERTY_GETTER) {
                 ctx.config().multi_arg_property[get_id(*prop)] = multi_arg;
             }
             if (ctx.func_decl.kind == ebm::FunctionKind::PROPERTY_SETTER) {
