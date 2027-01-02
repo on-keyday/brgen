@@ -369,7 +369,6 @@
             "ebm2llvm",
             "ebm2scala",
             "ebm2swift",
-            "ebm2ts",
             "ebm2zig"
         ],
         "message": "can fail (assert at failing_function_language.bgn:3); a function that can fail is not supported for this language yet"

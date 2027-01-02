@@ -1406,6 +1406,7 @@ DEFINE_VISITOR(entry_before) {
         w.writeln("throw ", err.to_writer(), ";");
         return w;
     };
+    config.failure_is_exception = true;
     config.error_report_visitor = [](Context_Statement_ERROR_REPORT& rctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         // <path>: <what>, which BgnError puts together
