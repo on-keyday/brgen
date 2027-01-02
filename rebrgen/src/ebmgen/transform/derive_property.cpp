@@ -9,6 +9,8 @@
 
 namespace ebmgen {
     using StateSet = std::unordered_set<const brgen::ast::Field*>;
+    // whether an expression reads a state
+    using ReadsState = std::function<expected<bool>(ebm::ExpressionRef)>;
 
     // Structs from `current_struct` outward to `parent_format` (exclusive), innermost
     // first. Each of them is an alternative of a variant and needs an INIT_CHECK
@@ -216,8 +218,9 @@ namespace ebmgen {
             std::vector<std::pair<ebm::StatementRef, ebm::ExpressionRef>> properties;  // that are read, and where
         };
 
-        // What the code of a function refers to. A declaration that it refers to is not a part of the code.
-        expected<CodeRefs> collect_refs(ConverterContext& ctx, ebm::StatementRef code) {
+        // What the code of a function (or an expression) refers to. A declaration that it refers to is not a
+        // part of the code.
+        expected<CodeRefs> collect_refs(ConverterContext& ctx, ebm::StatementRef code, ebm::ExpressionRef expr = {}) {
             CodeRefs refs;
             std::unordered_set<std::uint64_t> seen;
             expected<void> result = {};
@@ -280,6 +283,7 @@ namespace ebmgen {
                 walk_refs(expr->body);
             };
             walk_stmt(code);
+            walk_expr(expr);
             MAYBE_VOID(walked, result);
             return refs;
         }
@@ -313,9 +317,11 @@ namespace ebmgen {
             return {};
         }
 
-        // The accessors of a property take the states that decide whether the field is there: those
-        // that its conditions read, and those of the getters that its conditions call.
-        expected<void> add_state_params_of_accessors(TransformContext& tctx) {
+        // The setters of a property take the states that decide whether the field is there: those
+        // that its conditions read, and those of the getters that its conditions call. The getter of
+        // such a property is built again (rebuild_getter): it looks at the branch the union holds
+        // instead of the states, and takes none (ADR 0089).
+        expected<void> add_state_params_of_accessors(TransformContext& tctx, const std::function<expected<void>(ebm::StatementRef, const ReadsState&)>& rebuild_getter) {
             auto& ctx = tctx.context();
             struct Accessors {
                 ebm::StatementRef getter, setter;
@@ -323,7 +329,6 @@ namespace ebmgen {
                 StateSet getter_states;
             };
             std::map<std::uint64_t, Accessors> props;
-            std::vector<ebm::StatementRef> functions;  // of the user; they have no state
             for (auto& stmt : tctx.statement_repository().get_all()) {
                 if (auto prop = stmt.body.property_decl()) {
                     auto& a = props[get_id(stmt.id)];
@@ -336,10 +341,6 @@ namespace ebmgen {
                     a.getter_refs = std::move(getter_refs);
                     a.setter_refs = std::move(setter_refs);
                     MAYBE_VOID(direct, add_states(ctx, getter.parent_format, a.getter_refs.declarations, a.getter_states));
-                }
-                else if (auto func = stmt.body.func_decl();
-                         func && (func->kind == ebm::FunctionKind::METHOD || func->kind == ebm::FunctionKind::NORMAL)) {
-                    functions.push_back(stmt.id);
                 }
             }
             auto add_from_getters = [&](const CodeRefs& refs, StateSet& states) {
@@ -359,43 +360,26 @@ namespace ebmgen {
                 }
             }
             for (auto& [_, a] : props) {
-                MAYBE_VOID(getter_params, append_state_params(ctx, a.getter, a.getter_states, true));
                 MAYBE(setter, access_field<"func_decl">(ctx.repository(), a.setter));
                 StateSet setter_states;
                 MAYBE_VOID(direct, add_states(ctx, setter.parent_format, a.setter_refs.declarations, setter_states));
                 add_from_getters(a.setter_refs, setter_states);
                 MAYBE_VOID(setter_params, append_state_params(ctx, a.setter, setter_states, false));
             }
-            for (auto& func_ref : functions) {
-                MAYBE(func, access_field<"func_decl">(ctx.repository(), func_ref));
-                MAYBE(refs, collect_refs(ctx, func.body));
-                for (auto& [prop, access] : refs.properties) {
-                    auto found = props.find(get_id(prop));
-                    if (found == props.end() || found->second.getter_states.empty()) {
-                        continue;
-                    }
-                    std::string at;
-                    for (auto& loc : tctx.debug_locations()) {
-                        if (get_id(loc.ident) == get_id(access)) {
-                            at = std::format("{}:{}: ", ctx.state().get_source_file(loc.file_id.value()), loc.line.value());
-                            break;
-                        }
-                    }
-                    MAYBE(decl, access_field<"property_decl">(ctx.repository(), prop));
-                    std::string name = "a field";
-                    if (auto ident = tctx.identifier_repository().get(decl.name)) {
-                        name = ident->body.data;
-                    }
-                    std::string_view state;
-                    MAYBE(encdec, ctx.state().get_format_encode_decode(from_weak(decl.parent_format)));
-                    for (auto& v : encdec.state_variables) {
-                        if (found->second.getter_states.contains(v.ast_field.get())) {
-                            state = v.ast_field->ident->ident;
-                            break;
-                        }
-                    }
-                    return unexpect_error("{}{}", at, state_decides_field_message(name, state));
+            for (auto& [prop_id, a] : props) {
+                if (a.getter_states.empty()) {
+                    continue;
                 }
+                MAYBE(getter, access_field<"func_decl">(ctx.repository(), a.getter));
+                const auto format = getter.parent_format;
+                // only a state that the expression reads itself: a getter that it calls takes no state any more
+                ReadsState reads_state = [&, format](ebm::ExpressionRef expr) -> expected<bool> {
+                    MAYBE(refs, collect_refs(ctx, {}, expr));
+                    StateSet states;
+                    MAYBE_VOID(direct, add_states(ctx, format, refs.declarations, states));
+                    return !states.empty();
+                };
+                MAYBE_VOID(rebuilt, rebuild_getter(ebm::StatementRef{prop_id}, reads_state));
             }
             return {};
         }
@@ -444,7 +428,10 @@ namespace ebmgen {
                 }
             }
         }
-        for (size_t i = 0; i < current_index; i++) {
+        // hold: builds the getter again, of a property whose getter reads a state (ADR 0089): a
+        // part of a condition that reads a state is whether the union holds the branch, and the
+        // getter takes no state. The setter is as it was.
+        auto process = [&](size_t i, const ReadsState* hold) -> expected<void> {
             auto& s = all_stmts[i];
             if (auto prop = s.body.property_decl()) {
                 auto copy = *prop;  // avoid effect of memory relocation of adding object
@@ -457,8 +444,17 @@ namespace ebmgen {
                     path.insert(path.begin(), found->second);
                 }
                 ebm::FunctionDecl getter, setter;
-                MAYBE(getter_id, ctx.repository().new_statement_id());
-                MAYBE(setter_id, ctx.repository().new_statement_id());
+                ebm::StatementRef getter_id, setter_id;
+                if (hold) {
+                    getter_id = prop->getter_function.id;
+                    setter_id = prop->setter_function.id;
+                }
+                else {
+                    MAYBE(new_getter_id, ctx.repository().new_statement_id());
+                    MAYBE(new_setter_id, ctx.repository().new_statement_id());
+                    getter_id = new_getter_id;
+                    setter_id = new_setter_id;
+                }
                 getter.kind = ebm::FunctionKind::PROPERTY_GETTER;
                 setter.kind = ebm::FunctionKind::PROPERTY_SETTER;
                 setter.attribute.is_mutable(true);
@@ -520,6 +516,111 @@ namespace ebmgen {
                 //
                 // path: the properties from the outermost one in to this one (see enclosing_property);
                 // at depth < path.size() - 1, only the branch to path[depth + 1] is built.
+                // ADR 0089: whether the union holds the branch of a member; false for a member without the field
+                auto holds_of = [&](const ebm::PropertyMemberDecl& member) -> expected<ebm::ExpressionRef> {
+                    if (is_nil(member.field)) {
+                        EBM_BOOL_LITERAL(no_field, false);
+                        return no_field;
+                    }
+                    // a field of the member, through the properties of the unions in its branch: the
+                    // branch is the alternative as many levels out from that field as there are such unions
+                    ebm::StatementRef leaf = member.field;
+                    size_t inner_levels = 0;
+                    for (;;) {
+                        MAYBE(leaf_stmt, ctx.repository().get_statement(leaf));
+                        auto nested_prop = leaf_stmt.body.property_decl();
+                        if (!nested_prop) {
+                            break;
+                        }
+                        ebm::StatementRef next;
+                        for (auto& b : nested_prop->members.container) {
+                            MAYBE(inner_stmt, ctx.repository().get_statement(b));
+                            MAYBE(inner_member, inner_stmt.body.property_member_decl());
+                            if (!is_nil(inner_member.field)) {
+                                next = inner_member.field;
+                                break;
+                            }
+                        }
+                        if (is_nil(next)) {
+                            EBM_BOOL_LITERAL(no_field, false);
+                            return no_field;
+                        }
+                        leaf = next;
+                        inner_levels++;
+                    }
+                    MAYBE(leaf_stmt, ctx.repository().get_statement(leaf));
+                    MAYBE(leaf_decl, leaf_stmt.body.field_decl());
+                    MAYBE(chain, variant_chain(ctx, leaf_decl.parent_struct, prop->parent_format));
+                    if (chain.size() <= inner_levels) {
+                        return unexpect_error("property {}: a member is not in a branch of a union", prop_name);
+                    }
+                    const auto alt = chain[inner_levels];
+                    auto variant_ref = ctx.state().get_struct_variant_for_id(from_weak(alt));
+                    if (!variant_ref) {
+                        return unexpect_error("property {}: a member is not in a branch of a union", prop_name);
+                    }
+                    MAYBE(variant_type, ctx.repository().get_type(*variant_ref));
+                    MAYBE(desc, variant_type.body.struct_union_desc());
+                    const auto related_field = desc.related_field;  // copy: adding objects may relocate the repository
+                    MAYBE(union_field, ctx.state().get_self_ref_for_id(from_weak(related_field)));
+                    ebm::TypeBody alt_body{.kind = ebm::TypeKind::STRUCT};
+                    alt_body.id(alt);
+                    EBMA_ADD_TYPE(alt_type, std::move(alt_body));
+                    EBMU_BOOL_TYPE(bool_type);
+                    ebm::ExpressionBody holds{.type = bool_type, .kind = ebm::ExpressionKind::HOLDS_ALTERNATIVE};
+                    holds.target_expr(union_field);
+                    holds.alternative_type(alt_type);
+                    EBMA_ADD_EXPR(holds_ref, std::move(holds));
+                    return holds_ref;
+                };
+                // a part of `cond` joined by && and || that reads a state becomes `replacement`
+                std::function<expected<ebm::ExpressionRef>(ebm::ExpressionRef, ebm::ExpressionRef)> replace_state_reads;
+                replace_state_reads = [&](ebm::ExpressionRef cond, ebm::ExpressionRef replacement) -> expected<ebm::ExpressionRef> {
+                    MAYBE(cond_expr, ctx.repository().get_expression(cond));
+                    const auto body = cond_expr.body;  // copy: adding objects may relocate the repository
+                    if (body.kind == ebm::ExpressionKind::BINARY_OP && (*body.bop() == ebm::BinaryOp::logical_and || *body.bop() == ebm::BinaryOp::logical_or)) {
+                        MAYBE(left, replace_state_reads(*body.left(), replacement));
+                        MAYBE(right, replace_state_reads(*body.right(), replacement));
+                        if (get_id(left) == get_id(*body.left()) && get_id(right) == get_id(*body.right())) {
+                            return cond;
+                        }
+                        EBM_BINARY_OP(joined, *body.bop(), body.type, left, right);
+                        return joined;
+                    }
+                    MAYBE(reads, (*hold)(cond));
+                    return reads ? replacement : cond;
+                };
+                // The conditions of the getter with the parts that read a state replaced (ADR 0089). A target
+                // that reads a state makes the whole `target == value` such a part: the match loses its target.
+                // The parts on the fields and the order of the branches stay, and `..` stays the else.
+                auto hold_conditions = [&](const std::vector<ebm::PropertyMemberDecl>& members, ebm::ExpressionRef& target, std::vector<ebm::ExpressionRef>& member_conditions) -> expected<void> {
+                    bool target_reads = false;
+                    if (!is_nil(target)) {
+                        MAYBE(reads, (*hold)(target));
+                        target_reads = reads;
+                    }
+                    for (size_t i = 0; i < members.size(); i++) {
+                        MAYBE(cond_expr, ctx.repository().get_expression(member_conditions[i]));
+                        if (cond_expr.body.kind == ebm::ExpressionKind::RANGE && is_nil(*cond_expr.body.start()) && is_nil(*cond_expr.body.end())) {
+                            continue;  // the else
+                        }
+                        if (!is_nil(target)) {
+                            if (target_reads) {
+                                MAYBE(holds, holds_of(members[i]));
+                                member_conditions[i] = holds;
+                            }
+                            continue;
+                        }
+                        MAYBE(joined, ctx.get_expression_converter().convert_condition_without_target(member_conditions[i]));
+                        MAYBE(holds, holds_of(members[i]));
+                        MAYBE(replaced, replace_state_reads(joined, holds));
+                        member_conditions[i] = replaced;
+                    }
+                    if (target_reads) {
+                        target = {};
+                    }
+                    return {};
+                };
                 std::function<expected<ebm::StatementRef>(const ebm::PropertyDecl&, bool, size_t)> build_accessor;
                 build_accessor = [&](const ebm::PropertyDecl& p, bool is_getter, size_t depth) -> expected<ebm::StatementRef> {
                     const auto func_id = is_getter ? getter_id : setter_id;
@@ -538,6 +639,13 @@ namespace ebmgen {
                         }
                         conditions.push_back(is_getter ? member.getter_condition : member.setter_condition);
                     }
+                    ebm::ExpressionRef target = conditions.front();
+                    std::vector<ebm::ExpressionRef> member_conditions(conditions.begin() + 1, conditions.end());
+                    if (is_getter && hold) {
+                        MAYBE_VOID(held, hold_conditions(members, target, member_conditions));
+                        conditions = {target};
+                        conditions.insert(conditions.end(), member_conditions.begin(), member_conditions.end());
+                    }
                     MAYBE(hoisted, structs_read_by_conditions(ctx, conditions, p.parent_format, prop_name));
                     auto is_hoisted = [&](ebm::WeakStatementRef level) {
                         return std::find_if(hoisted.begin(), hoisted.end(), [&](auto& h) { return get_id(h) == get_id(level); }) != hoisted.end();
@@ -554,10 +662,11 @@ namespace ebmgen {
                         default_return = ret_;
                     }
                     ebm::MatchStatement m;
-                    m.target = is_getter ? p.getter_condition : p.setter_condition;
-                    for (auto& member : members) {
+                    m.target = target;
+                    for (size_t member_index = 0; member_index < members.size(); member_index++) {
+                        auto& member = members[member_index];
                         ebm::MatchBranch br;
-                        br.condition = make_condition(is_getter ? member.getter_condition : member.setter_condition);
+                        br.condition = make_condition(member_conditions[member_index]);
                         if (is_nil(member.field)) {
                             br.body = default_return;
                         }
@@ -655,6 +764,14 @@ namespace ebmgen {
                 MAYBE(outermost_stmt, ctx.repository().get_statement(path.front()));
                 MAYBE(outermost_decl, outermost_stmt.body.property_decl());
                 const auto outermost = outermost_decl;  // copy: adding objects may relocate the repository
+                if (hold) {
+                    MAYBE(existing_getter, access_field<"func_decl">(ctx.repository(), getter_id));
+                    getter.return_type = existing_getter.return_type;
+                    MAYBE(held_block, build_accessor(outermost, true, 0));
+                    MAYBE(refreshed_getter, access_field<"func_decl">(ctx.repository(), getter_id));
+                    refreshed_getter.body = held_block;
+                    return {};
+                }
                 MAYBE(gblock, build_accessor(outermost, true, 0));
                 getter.body = gblock;
                 MAYBE(sblock, build_accessor(outermost, false, 0));
@@ -668,8 +785,22 @@ namespace ebmgen {
                 prop->getter_function = ebm::LoweredStatementRef{getter_ref};
                 prop->setter_function = ebm::LoweredStatementRef{setter_ref};
             }
+            return {};
+        };
+        std::unordered_map<std::uint64_t, size_t> index_of;  // property -> index in all_stmts
+        for (size_t i = 0; i < current_index; i++) {
+            if (all_stmts[i].body.property_decl()) {
+                index_of[get_id(all_stmts[i].id)] = i;
+            }
+            MAYBE_VOID(built, process(i, nullptr));
         }
-        MAYBE_VOID(params, add_state_params_of_accessors(tctx));
+        MAYBE_VOID(params, add_state_params_of_accessors(tctx, [&](ebm::StatementRef prop, const ReadsState& reads_state) -> expected<void> {
+            auto found = index_of.find(get_id(prop));
+            if (found == index_of.end()) {
+                return unexpect_error("property {} is not found", get_id(prop));
+            }
+            return process(found->second, &reads_state);
+        }));
         return {};
     }
 }  // namespace ebmgen

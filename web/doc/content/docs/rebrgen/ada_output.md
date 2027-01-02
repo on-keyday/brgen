@@ -210,3 +210,11 @@ memory は、1 つの証明でふつう 1 GB より少ないが、一番大き�
 - byte に揃わない bit の並び。`unsupported write of 4 bit(s) that is not part of a byte aligned group` のような error で、生成の時に断る。
 - stream からの decode。入力は全部 memory に置く。
 - `Vector` の大きい入れ子では、要素を足す時に中身が段の数だけ複製される。件数には比例するが、深い入れ子では遅い。
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`Get_Value (Self, State)` は `Get_Value (Self)`、`Has_Value (Self, State)` は `Has_Value (Self)`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。

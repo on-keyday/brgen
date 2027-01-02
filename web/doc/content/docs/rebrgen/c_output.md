@@ -432,3 +432,12 @@ static size_t write_frame(ConnWriter* w, const uint8_t* payload, size_t len, uin
 | `Mask = 1` の前に `Frame_set_MaskingKey` | `false` | `Frame.MaskingKey: the condition chooses the case Frame_CASE_Mask_1, but case_of_MaskingKey names another case` |
 | `PayloadLength` と `Payload.size` が違う | - | `Frame.Payload: the number of elements does not match its length`(`value` は `Payload.size`) |
 | 70000 に 126 を選んだ | `false`(16 bit に入らない) | 1 行目と同じ(setter が何も書かないので) |
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`StateGetterItem_get_value(self, state)` は `StateGetterItem_get_value(self)`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。
+- `--omit-union-tag` (`config.c.omit_union_tag`) でも、state で枝が決まる union の `case_of_*` は残る。ゲッターはそれを見る。

@@ -9,6 +9,7 @@
 
 /*here to write the hook*/
 #include <format>
+#include <ebmcodegen/stub/state_flow.hpp>
 #include <string>
 #include "ebm/extended_binary_module.hpp"
 
@@ -209,6 +210,42 @@ func ebmFloat64FromBits(v uint64) float64 {
 
     inline std::string err_name(auto&& ctx) {
         return std::format("ebmErr{}", ebm::get_id(ctx.item_id));
+    }
+
+    // Whether the union of the field keeps caseOf, the case (k for the k-th, 0 for none) that
+    // decode or a setter wrote, in the struct of all its cases: the arms of a union do not overlap
+    // in hike, and without it encode would write an arm that the condition chooses but nobody
+    // wrote. Every union with a field in one of its cases has it; with --omit-union-tag only
+    // those whose case a state chooses (their getter asks for the case, ADR 0089).
+    inline bool union_has_case_byte(auto&& ctx, ebm::StatementRef field) {
+        auto& state_chosen = ctx.config().unions_with_case;
+        if (!state_chosen) {
+            state_chosen = ebmcodegen::util::union_fields_whose_case_reads_state(get_visitor(ctx).module_);
+        }
+        if (state_chosen->contains(ebm::get_id(field))) {
+            return true;
+        }
+        if (ctx.flags().omit_union_tag) {
+            return false;
+        }
+        auto decl = ctx.template get_field<"field_decl">(field);
+        if (!decl || decl->is_state_variable()) {
+            return false;
+        }
+        auto type = ctx.get(decl->field_type);
+        auto desc = type ? type->body.struct_union_desc() : nullptr;
+        if (!type || type->body.kind != ebm::TypeKind::STRUCT_UNION || !desc) {
+            return false;
+        }
+        for (auto& c : desc->variant_desc.members.container) {
+            auto case_type = ctx.get(c);
+            auto id = case_type ? case_type->body.id() : nullptr;
+            auto case_decl = id ? ctx.template get_field<"struct_decl">(ebm::from_weak(*id)) : nullptr;
+            if (case_decl && !case_decl->fields.container.empty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
 }  // namespace ebm2hike

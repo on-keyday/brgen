@@ -715,7 +715,54 @@ DEFINE_VISITOR(entry_before) {
     // A struct field holds its arms by value, so a union needs no activation
     // and a plain nested struct is already zero-initialized. Only a recursive
     // field, which is a pointer, has anything to check.
+    // HOLDS_ALTERNATIVE: whether the union holds the case, for a getter of a field whose case a state
+    // chooses (ADR 0089): the struct of all the cases keeps it (Statement_FIELD_DECL_before)
+    config.holds_alternative_visitor = [&](Context_Expression_HOLDS_ALTERNATIVE& hctx) -> expected<Result> {
+        MAYBE(target_expr, hctx.get(hctx.target_expr));
+        MAYBE(index, get_struct_union_index(hctx, target_expr.body.type, hctx.alternative_type));
+        MAYBE(field_txt, hctx.visit(hctx.target_expr));
+        return CODE("(", field_txt.to_writer(), ".caseOf == ", std::to_string(index + 1), ")");
+    };
     config.init_check_visitor = [&](Context_Statement_INIT_CHECK& ictx) -> expected<Result> {
+        const auto check_type = ictx.init_check.init_check_type;
+        if (check_type == ebm::InitCheckType::union_init_decode || check_type == ebm::InitCheckType::union_set ||
+            check_type == ebm::InitCheckType::union_get || check_type == ebm::InitCheckType::union_init_encode) {
+            // caseOf of the union (union_has_case_byte, Statement_FIELD_DECL_before)
+            auto field = ictx.get_field<"member.body.id">(ictx.init_check.target_field);
+            if (!field || !union_has_case_byte(ictx, from_weak(*field))) {
+                return CodeWriter{};
+            }
+            MAYBE(target_expr, ictx.get(ictx.init_check.target_field));
+            MAYBE(expect_type, ictx.get_field<"type">(ictx.init_check.expect_value));
+            MAYBE(index, get_struct_union_index(ictx, target_expr.body.type, expect_type));
+            MAYBE(field_txt, ictx.visit(ictx.init_check.target_field));
+            const auto number = std::to_string(index + 1);
+            if (check_type == ebm::InitCheckType::union_init_decode || check_type == ebm::InitCheckType::union_set) {
+                return CODELINE(field_txt.to_writer(), ".caseOf = ", number);
+            }
+            CodeWriter w;
+            w.writeln("if ", field_txt.to_writer(), ".caseOf != ", number, " {");
+            {
+                auto scope = w.indent_scope();
+                if (check_type == ebm::InitCheckType::union_get) {
+                    // the return after the cases, which gives no value
+                    MAYBE(body, ictx.get_field<"func_decl.body">(ictx.init_check.related_function));
+                    MAYBE(block, ictx.get_field<"block">(body));
+                    if (block.container.empty()) {
+                        return unexpect_error("hike: the getter of a union has an empty body");
+                    }
+                    MAYBE(none, ictx.visit(block.container.back()));
+                    w.write(none.to_writer());
+                }
+                else {
+                    MAYBE(path, ebmcodegen::util::union_error_path(ictx, ictx.init_check));
+                    auto text = futils::escape::escape_str<std::string>(std::format("{}: {}", path, ebmcodegen::util::union_error_text));
+                    w.writeln("return ", ictx.config().failing_result, "-1 // ", text);
+                }
+            }
+            w.writeln("}");
+            return w;
+        }
         auto needs_pointer = [&]() -> expected<bool> {
             MAYBE(type, ictx.get_field<"body.type.instance">(ictx.init_check.target_field));
             return type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT ||

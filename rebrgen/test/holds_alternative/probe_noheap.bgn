@@ -1,0 +1,14 @@
+# probe.bgn with the union of Go as a struct of all the branches (config.go.union = "noheap"), which keeps
+# caseOf for this union (ADR 0089)
+state HoldsState:
+    x :u8
+
+holds_state :HoldsState
+
+format H:
+    config.go.union = "noheap"
+    kind :u8
+    if holds_state.x == 1 && kind == 1:
+        a :u8
+    elif holds_state.x == 1:
+        a :u16

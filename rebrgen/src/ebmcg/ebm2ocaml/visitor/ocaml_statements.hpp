@@ -697,6 +697,17 @@ namespace CODEGEN_NAMESPACE {
             return CODELINE("Bgn.throw ", needed, kind_of_error(ctx.error_report.kind), " ", ocaml_string_literal(path), " ", ocaml_string_literal(what), ";");
         };
 
+        // HOLDS_ALTERNATIVE: whether the union holds the case, for a getter of a field whose case a state chooses (ADR 0089)
+        config.holds_alternative_visitor = [](Context_Expression_HOLDS_ALTERNATIVE& hctx) -> expected<Result> {
+            using namespace CODEGEN_NAMESPACE;
+            MAYBE(target_expr, hctx.get(hctx.target_expr));
+            if (!hctx.is(ebm::TypeKind::STRUCT_UNION, target_expr.body.type)) {
+                return unexpect_error("ebm2ocaml: HOLDS_ALTERNATIVE of a field that is not a union of formats");
+            }
+            MAYBE(constructor, union_constructor(hctx, target_expr.body.type, hctx.alternative_type));
+            MAYBE(field, hctx.visit(hctx.target_expr));
+            return CODE("(match ", field.to_writer(), " with ", constructor, " _ -> true | _ -> false)");
+        };
         config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
             using namespace CODEGEN_NAMESPACE;
             if (ctx.init_check.init_check_type == ebm::InitCheckType::field_init_encode ||

@@ -495,16 +495,15 @@ namespace ebm2rmw {
         }
 
         // The place has the bytes of another one: the vectors and the objects that it refers to become
-        // copies as well. parent: the struct that the place is a field of; is_object: the place is the
-        // object of a recursive format, and not the index of it.
-        ebmgen::expected<void> copy_referred(InitialContext& ctx, ObjectRef place, const ObjectRef* parent, bool is_object) {
+        // copies as well. is_object: the place is the object of a recursive format, and not the index of it.
+        ebmgen::expected<void> copy_referred(InitialContext& ctx, ObjectRef place, bool is_object) {
             if (!has_arena_index(ctx, place.type)) {
                 return {};
             }
             LayoutAccess access(ctx);
             const auto copy_elements = [&](futils::view::wvec elements, TypeLayout element) -> ebmgen::expected<void> {
                 for (size_t at = 0; has_arena_index(ctx, element.type) && at + element.size <= elements.size(); at += element.size) {
-                    MAYBE_VOID(copied, copy_referred(ctx, ObjectRef(element.type, elements.substr(at, element.size)), nullptr, false));
+                    MAYBE_VOID(copied, copy_referred(ctx, ObjectRef(element.type, elements.substr(at, element.size)), false));
                 }
                 return {};
             };
@@ -524,7 +523,7 @@ namespace ebm2rmw {
                 const auto copy = futils::view::wvec(bytes_arena.back());
                 MAYBE_VOID(encoded, encode_uint64(place, bytes_arena.size(), pointer_size));
                 if (kind == ebm::TypeKind::RECURSIVE_STRUCT) {
-                    return copy_referred(ctx, ObjectRef(place.type, copy), nullptr, true);
+                    return copy_referred(ctx, ObjectRef(place.type, copy), true);
                 }
                 MAYBE(element, access.get_vector_element_type(place.type));
                 return copy_elements(copy, element);
@@ -536,21 +535,20 @@ namespace ebm2rmw {
             if (auto detail = access.get_struct_layout_detail(place.type)) {
                 for (auto& field : detail->fields) {
                     const auto member = ObjectRef(field.type.type, place.raw_object.substr(field.offset, field.type.size));
-                    MAYBE_VOID(copied, copy_referred(ctx, member, &place, false));
+                    MAYBE_VOID(copied, copy_referred(ctx, member, false));
                 }
                 return {};
             }
             auto layout = access.get_union_layout(place.type);
-            auto selector = access.get_struct_union_selector_fn(place.type);
-            if (!layout || !selector || !parent) {
+            if (!layout || kind != ebm::TypeKind::STRUCT_UNION) {
                 return ebmgen::unexpect_error("a copy of a union whose active member is not known is not supported");
             }
-            MAYBE(active, eval_struct_union_variant(ctx, *selector, *parent));
-            if (active >= layout->variants.size()) {
+            const auto held = union_case(place.raw_object);
+            if (held == 0 || held > layout->variants.size()) {
                 return {};
             }
-            auto& variant = layout->variants[active];
-            return copy_referred(ctx, ObjectRef(variant.type, place.raw_object.substr(0, variant.size)), parent, false);
+            auto& variant = layout->variants[held - 1];
+            return copy_referred(ctx, ObjectRef(variant.type, place.raw_object.substr(0, variant.size)), false);
         }
 
         ebmgen::expected<void> copy_value(InitialContext& ctx, Value& value, ebm::TypeRef type) {
@@ -562,7 +560,7 @@ namespace ebm2rmw {
             bytes_arena.emplace_back(obj->raw_object.begin(), obj->raw_object.end());
             ObjectRef copy(is_nil(obj->type) ? type : obj->type, futils::view::wvec(bytes_arena.back()));
             value = Value{copy};
-            return copy_referred(ctx, copy, nullptr, true);
+            return copy_referred(ctx, copy, true);
         }
 
         static ebmgen::expected<double> floating_of(Value& value, std::uint64_t width) {
@@ -1056,6 +1054,24 @@ namespace ebm2rmw {
                             }
                             MAYBE(object, recursive_object(std::get<ObjectRef>(place.value), instr.scratch & 0xffffffff));
                             stack_push(Value{object});
+                        }
+                        if (instr.scratch & (hold_case_flag | holds_case_flag)) {
+                            if (stack.empty()) [[unlikely]] {
+                                return ebmgen::unexpect_error("stack underflow on the case of a union");
+                            }
+                            auto place = stack_pop();
+                            place.unref();
+                            auto object = std::get_if<ObjectRef>(&place.value);
+                            if (!object || object->raw_object.size() < union_case_size) [[unlikely]] {
+                                return ebmgen::unexpect_error("the place of a union is not a reference: {}", instr.str_repr);
+                            }
+                            const size_t index = instr.scratch & 0xffffffff;
+                            if (instr.scratch & hold_case_flag) {
+                                hold_union_case(object->raw_object, index);
+                            }
+                            else {
+                                stack_push(Value{std::uint64_t(union_case(object->raw_object) == index + 1)});
+                            }
                         }
                         if (instr.scratch & copy_value_flag) {
                             if (stack.empty()) [[unlikely]] {

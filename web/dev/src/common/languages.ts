@@ -4,13 +4,14 @@ import { EBM_LANGUAGES, EBM_LSP_LANGUAGES, setEBMUIConfig } from "../lib/bmgen/e
 import { NAST_LANGUAGES, NAST_LSP_LANGUAGES, setNASTUIConfig } from "../lib/nast/nast_caller.js";
 import { coreOptionDefs, OptionDef } from "./option_defs";
 
+/** The dropdown shows the groups in this order: the generators that are developed now, then the older ones. */
 export const LanguageCategory = {
     ANALYSIS: "Analysis",
-    GENERATOR: "Direct Generator",
-    INTERMEDIATE: "Intermediate",
-    BM: "Binary Module",
     EBM: "Extended Binary Module",
     NAST: "nast (prototype)",
+    INTERMEDIATE: "Intermediate",
+    GENERATOR: "Direct Generator",
+    BM: "Binary Module",
 } as const;
 
 export type LanguageCategory = (typeof LanguageCategory)[keyof typeof LanguageCategory];
@@ -43,6 +44,7 @@ const coreMonacoLang: Record<string, string> = {
     [Language.C]: "c",
     [Language.RUST]: "rust",
     [Language.TYPESCRIPT]: "typescript",
+    [Language.KAITAI_STRUCT]: "yaml",
     [Language.BINARY_MODULE]: "plaintext",
     [Language.EBM]: "plaintext",
 };
@@ -56,6 +58,7 @@ const coreDisplayName: Record<string, string> = {
     [Language.C]: "C",
     [Language.RUST]: "Rust",
     [Language.TYPESCRIPT]: "TypeScript",
+    [Language.KAITAI_STRUCT]: "Kaitai Struct",
     [Language.BINARY_MODULE]: "Binary Module",
     [Language.EBM]: "Extended Binary Module",
 };
@@ -69,6 +72,7 @@ const coreCategory: Record<string, LanguageCategory> = {
     [Language.C]: LanguageCategory.GENERATOR,
     [Language.RUST]: LanguageCategory.GENERATOR,
     [Language.TYPESCRIPT]: LanguageCategory.GENERATOR,
+    [Language.KAITAI_STRUCT]: LanguageCategory.GENERATOR,
     [Language.BINARY_MODULE]: LanguageCategory.INTERMEDIATE,
     [Language.EBM]: LanguageCategory.INTERMEDIATE,
 };

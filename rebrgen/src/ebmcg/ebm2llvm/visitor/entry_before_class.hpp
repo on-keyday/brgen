@@ -2561,6 +2561,36 @@ DEFINE_VISITOR(entry_before) {
 
     // The arms are held by value, so what the fields select is there, except a recursive struct,
     // which is a pointer
+    // HOLDS_ALTERNATIVE: whether the union holds the case, for a getter of a field whose case a state
+    // chooses (ADR 0089): the tag of the union, which such a union keeps also with --omit-union-tag
+    config.holds_alternative_visitor = [](Context_Expression_HOLDS_ALTERNATIVE& ctx) -> expected<Result> {
+        auto union_field = ctx.template get_field<"body.member.body.id">(ctx.target_expr);
+        if (!union_field) {
+            return unexpect_error("llvm: HOLDS_ALTERNATIVE of something that is not the field of a union");
+        }
+        MAYBE(tag_slot, ebm2llvm::union_tag_slot(ctx, from_weak(*union_field)));
+        auto tag = tag_slot.first;
+        if (!tag) {
+            return unexpect_error("llvm: the union {} that a getter asks for the case of has no tag", ctx.identifier(from_weak(*union_field)));
+        }
+        auto found = std::ranges::find(tag->case_types, get_id(ctx.alternative_type));
+        if (found == tag->case_types.end()) {
+            return unexpect_error("llvm: the case of the union {} is not one of its cases", ctx.identifier(from_weak(*union_field)));
+        }
+        const auto number = std::to_string(found - tag->case_types.begin() + 1);
+        MAYBE(base, ctx.get_field<"body.base">(ctx.target_expr));
+        MAYBE(holder_ptr, ebm2llvm::eval_lvalue(ctx, base));
+        MAYBE(w, ctx.get_writer());
+        const auto holder_type = "%struct." + ctx.identifier(ebm::StatementRef{tag->holder});
+        auto tag_ptr = ebm2llvm::next_tmp(ctx);
+        w.get().writeln(tag_ptr, " = getelementptr inbounds ", holder_type, ", ptr ", holder_ptr, ", i32 0, i32 ", std::to_string(tag_slot.second));
+        auto current = ebm2llvm::next_tmp(ctx);
+        w.get().writeln(current, " = load ", tag->type, ", ptr ", tag_ptr);
+        auto holds = ebm2llvm::next_tmp(ctx);
+        w.get().writeln(holds, " = icmp eq ", tag->type, " ", current, ", ", number);
+        return Result(holds);
+    };
+
     config.is_present_visitor = [](Context_Expression_IS_PRESENT& ctx) -> expected<Result> {
         MAYBE(target_kind, ctx.get_field<"body.type.body.kind">(ctx.target_expr));
         if (target_kind != ebm::TypeKind::RECURSIVE_STRUCT) {

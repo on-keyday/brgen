@@ -76,3 +76,5 @@ std::unordered_map<std::uint64_t, bool> pointer_getters;
 std::unordered_map<std::uint64_t, std::string> uniform_variants;
 // the case structs of unions that are only an error (error_case_structs), built on first use
 std::optional<std::unordered_set<std::uint64_t>> error_case_structs;
+// the fields of the unions whose case a state chooses (union_keeps_case, ADR 0089); found on the first question
+std::optional<std::unordered_set<std::uint64_t>> unions_with_case;

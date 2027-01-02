@@ -65,3 +65,11 @@ try {
 次の物は `BgnError` ではなく、今まで通りの例外である。他の言語の panic や IndexError に当たる:
 添字の外れ (`\OutOfRangeException`)、writer の byte 数に入らない値 (`\RangeException`)、
 `decode()` に渡した offset が文字列の外 (`\InvalidArgumentException`)、0 での割り算 (`\DivisionByZeroError`)。
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`$v->value($state)` は `$v->value()`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。

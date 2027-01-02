@@ -87,17 +87,17 @@ the fields their values one by one with the setters, and makes the variable-leng
   of one cannot be given to another, so the helper of item 5 is written three times.
 - Fix: generator: an imported .bgn as a package of its own, imported by the others.
 
-### 7. A getter needs the state the decoder had, and is empty with another
+### 7. A getter needed the state the decoder had, and was empty with another (fixed: ADR 0089)
 
 - Happened: a field in a branch chosen by the state (`qstate.encrypted`,
-  `qstate.enable_length`) is read with a state that the caller rebuilds. With the wrong one the
-  getter gives an empty value, not an error: on the long header of RFC 9001 A.2,
-  `DstConnId.Id(&qpacket.QUICState{EnableLength: true})` is empty, and with `QUICState{}` it is
-  `8394c8f03e515708`. The state the decoder used is changed by the decoder itself
-  (`enable_length` is set by `OneRTTPacketHeader`), so it cannot simply be kept.
-- Avoided: each read gives the state of that header by hand (`packet.go`).
-- Fix: generator: the branch taken could be kept in the struct (it is: the union holds one
-  case), and a getter could use it in place of the state.
+  `qstate.enable_length`) was read with a state that the caller rebuilt. With the wrong one the
+  getter gave an empty value, not an error: on the long header of RFC 9001 A.2,
+  `DstConnId.Id(&qpacket.QUICState{EnableLength: true})` was empty, and with `QUICState{}` it
+  was `8394c8f03e515708`. The state the decoder used is changed by the decoder itself
+  (`enable_length` is set by `OneRTTPacketHeader`), so it could not simply be kept.
+- Fixed: generator: a getter takes no state; it looks at the branch the union holds, which
+  decode or a setter chose (`DstConnId.Id()`, `hdr.Initial()`). `packet.go` no longer makes a
+  state for reading. The setters still take the state.
 
 ### 8. A short header is read wrong with the default state
 
@@ -107,6 +107,26 @@ the fields their values one by one with the setters, and makes the variable-leng
 - Avoided: `DecodeSlice_impl` with `QUICState{Length: 8}`.
 - Fix: generator: no `Decode` without the state, for a format that reads a state that no
   default can stand for; or .bgn: a parameter in place of a state.
+- Written down: "state を読む format の decode と encode" in
+  `web/doc/content/docs/rebrgen/go_output.md`: the methods without `_impl` start from the zero
+  state, and the generator does not tell which one is right.
+- What removing them would touch (the 370 of the 400 .bgn of `example/` and `rebrgen/src/test/`
+  that generate Go, 2027-01-02;
+  counted from the Go output, `Read` that calls `Read_impl` with a zero state, without the
+  RuntimeState of ADR 0039):
+  - For every format that takes a state: 177 formats in 37 files. 212 of the 2403 unictest
+    inputs decode such a format through the method without the state, in the harness of each
+    language, so every harness would have to make and pass a state.
+  - Only for a format that reads a state field no decode in its file writes: 18 formats in 10
+    files (ax25, bgp, bmp, ipsec, quic_packet, ssh, tls_record, tor, tpm2, format_config_type).
+    17 unictest inputs (ssh 7, ax25 4, ipsec 4, format_config_type 2) decode them. They pass
+    now because the zero state is what they mean, and they would need a way to give a state
+    in `test/inputs.json`.
+  - This app: none. It calls `DecodeSlice_impl` / `Append_impl` for the packets; the methods
+    without the state that it calls are of formats without a state (frames, transport
+    parameters).
+  - The count is per file: a field that another format of the same file writes is not
+    counted, though decoding one format alone leaves it to the caller as well.
 
 ### 9. `Hdr()` and `SetHdr()` take `any`
 

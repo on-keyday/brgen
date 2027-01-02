@@ -57,6 +57,11 @@ DEFINE_VISITOR(Statement_FIELD_DECL_before) {
                 auto field_name = type_name;  // the field of a case is named after its struct (ADR 0083)
                 w.writeln(field_name, " ", type_name);
             }
+            // the case that decode or a setter wrote (k for the k-th case, 0 for none), which
+            // encode and the getters read (union_has_case_byte)
+            if (union_has_case_byte(ctx, ctx.item_id)) {
+                w.writeln("caseOf ", struct_members.size() > 255 ? "uint16" : "uint8");
+            }
         }
         w.writeln("}");
         ctx.config().decl_toplevel.push_back(std::move(w));

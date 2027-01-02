@@ -305,3 +305,68 @@ state machine Conn {
 }
 SRC
 wirespec verify sm.wspec -o tla
+
+# z3 の Python module。解が 1 つの式を解き、成り立たない式が unsat になることも見る。
+python3 - <<'SRC'
+import z3
+hi, lo = z3.BitVecs("hi lo", 8)
+s = z3.Solver()
+s.add(z3.Concat(hi, lo) == 258)
+assert s.check() == z3.sat
+assert (s.model()[hi].as_long(), s.model()[lo].as_long()) == (1, 2)
+s.add(lo == 3)
+assert s.check() == z3.unsat
+SRC
+
+# P4。header 1 つの program を通し、pcap ファイルの packet を simple_switch に流す。
+# 入力の pcap は、packet を入れない port にも要る (無いと理由を言わずに終了する)。
+# simple_switch は入力を読み終えても終わらないので、出力が揃ったら止める。
+mkdir -p "$work/p4"
+cd "$work/p4"
+cat > pair.p4 <<'SRC'
+#include <core.p4>
+#include <v1model.p4>
+header pair_t { bit<8> hi; bit<8> lo; }
+struct headers { pair_t pair; }
+struct metadata { }
+parser P(packet_in b, out headers h, inout metadata m, inout standard_metadata_t s) {
+    state start { b.extract(h.pair); transition accept; }
+}
+control V(inout headers h, inout metadata m) { apply { } }
+control I(inout headers h, inout metadata m, inout standard_metadata_t s) {
+    apply {
+        bit<8> t = h.pair.hi;
+        h.pair.hi = h.pair.lo;
+        h.pair.lo = t;
+        s.egress_spec = 1;
+    }
+}
+control E(inout headers h, inout metadata m, inout standard_metadata_t s) { apply { } }
+control C(inout headers h, inout metadata m) { apply { } }
+control D(packet_out b, in headers h) { apply { b.emit(h.pair); } }
+V1Switch(P(), V(), I(), E(), C(), D()) main;
+SRC
+p4test pair.p4
+if sed 's/bit<8> t/bit<9> t/' pair.p4 > bad.p4 && p4test bad.p4; then exit 1; fi
+p4c-bm2-ss --arch v1model -o pair.json pair.p4
+python3 - <<'SRC'
+import struct
+packets = {"port0": [bytes([1, 2, 9])], "port1": []}
+for port, sent in packets.items():
+    with open(port + "_in.pcap", "wb") as f:
+        f.write(struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1))
+        for p in sent:
+            f.write(struct.pack("<IIII", 0, 0, len(p), len(p)) + p)
+SRC
+simple_switch --use-files 0 -i 0@port0 -i 1@port1 pair.json > switch.log 2>&1 &
+switch=$!
+for _ in $(seq 100); do
+    if [ "$(stat -c %s port1_out.pcap 2>/dev/null || echo 0)" -ge 43 ]; then break; fi
+    sleep 0.1
+done
+kill "$switch" || true
+wait "$switch" || true
+# pcap の file header 24 byte と packet header 16 byte の後ろが中身
+test "$(tail -c +41 port1_out.pcap | od -An -tx1 | tr -d ' \n')" = 020109 || { cat switch.log; exit 1; }
+p4testgen --target bmv2 --arch v1model --test-backend STF --max-tests 1 --out-dir gen pair.p4
+test -n "$(find gen -name '*.stf' -size +0)"

@@ -1,0 +1,14 @@
+# The getter of a field whose branch a state chooses looks at the branch the union holds (ADR 0089).
+# run.py decodes with x = 1 and kind = 2 (the later branch), changes kind to 1, and reads `a`: the
+# getter gives the value of the later branch, which the object holds, and not the state's answer.
+state HoldsState:
+    x :u8
+
+holds_state :HoldsState
+
+format H:
+    kind :u8
+    if holds_state.x == 1 && kind == 1:
+        a :u8
+    elif holds_state.x == 1:
+        a :u16

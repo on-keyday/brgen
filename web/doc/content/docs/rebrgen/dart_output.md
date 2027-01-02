@@ -93,3 +93,11 @@ Dart の名前は ASCII だけなので、ASCII でない名前を持つ `.bgn` 
 - `BgnException` の `of()`、`missing()`、`placedIn()`、`inRange()`、`inWholeInput()`、`inEncode()` は無くなった。自分で作る時は
   `BgnException('...', kind: BgnErrorKind.invalid, path: 'Message.body', offset: 3)`。`BgnException('...')` は今までと同じ。
 - `--no-runtime` で作った file に 1 つ目の import を手で足していたら、`--runtime-import` に替えられる。
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`v.value(state)` は、引数の無い getter の `v.value`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。

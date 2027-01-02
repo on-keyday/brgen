@@ -1325,6 +1325,14 @@ DEFINE_VISITOR(entry_before) {
     //   alternative without fields is created, as a value built by hand has
     //   no way to set it.
     // For field_init_*: no-op (Zig structs have defaults).
+    // HOLDS_ALTERNATIVE: whether the union holds the case, for a getter of a field whose case a state chooses (ADR 0089)
+    config.holds_alternative_visitor = [](Context_Expression_HOLDS_ALTERNATIVE& hctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(field, hctx.visit(hctx.target_expr));
+        MAYBE(struct_ref, hctx.get_field<"body.id">(hctx.alternative_type));
+        // the union field is named after the struct of its case (see Statement_FIELD_DECL_before_class.hpp)
+        return CODE("(", field.to_writer(), " == .", hctx.identifier(from_weak(struct_ref)), ")");
+    };
     config.init_check_visitor = [&](Context_Statement_INIT_CHECK& ictx) -> expected<Result> {
         if (ictx.init_check.init_check_type == ebm::InitCheckType::field_init_encode ||
             ictx.init_check.init_check_type == ebm::InitCheckType::field_init_decode) {

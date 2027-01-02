@@ -197,3 +197,11 @@ feed :: proc(r: ^Reader, data: []u8, out: ^[dynamic]frame.Message) -> Feed_Error
 - 複数の .bgn を 1 つの package に置く形、失敗の型を共有する形はまだ無い。
 - 入力を写さずに指す形はまだ無い。
 - 入力は byte の列 1 つ。stream から少しずつ読む口は無い (上の `feed` の形にする)。
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`Format_value(&v, &state)` は `Format_value(&v)`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。

@@ -1018,6 +1018,16 @@ DEFINE_VISITOR(entry_before) {
     // IS_PRESENT: a getter gives nil when the property is not there
     config.getter_presence_test = " != nil";
     config.recursive_getter_presence_test = [](const std::string& getter) { return "(" + getter + " != nil)"; };
+    // HOLDS_ALTERNATIVE: whether the union holds the case, for a getter of a field whose case a state chooses (ADR 0089).
+    // A type assertion with ok is a statement in Odin: a procedure of its own, given the union, does it.
+    config.holds_alternative_visitor = [](Context_Expression_HOLDS_ALTERNATIVE& hctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(field, o_place(hctx, hctx.target_expr));
+        MAYBE(target_expr, hctx.get(hctx.target_expr));
+        MAYBE(arm, o_union_arm(hctx, target_expr.body.type, hctx.alternative_type));
+        auto& u = hctx.config().unions[get_id(target_expr.body.type)];
+        return CODE("proc(u: ", u.name, ") -> bool { _, ok := u.(", u.arms[arm], "); return ok }(", field, ")");
+    };
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         const auto type = ctx.init_check.init_check_type;

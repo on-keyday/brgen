@@ -71,3 +71,11 @@ do {
 - `BgnReader`、`BgnWriter`、`Bgn` は無くなった。`decode([UInt8], at:)` と `encode()` を使う。次の位置は結果の `next`、失敗の位置は
   `BgnError.offset`。
 - 前の版と今の版で作った file を同じ module に混ぜると compile できない。全部を作り直す。
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`try v.value(state)` は、property の `v.value`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。

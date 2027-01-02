@@ -95,22 +95,21 @@ func parseDatagram(d []byte) ([]header, error) {
 			if h.version != version1 {
 				return out, errVersion
 			}
-			ids := qpacket.QUICState{} // the connection IDs of a long header have their length
-			h.dcid = hdr.DstConnId.Id(&ids)
-			h.scid = hdr.SrcConnId.Id(&ids)
+			h.dcid = hdr.DstConnId.Id()
+			h.scid = hdr.SrcConnId.Id()
 			var protected *[]uint8
 			switch *p.LongPacketType() {
 			case 0:
 				h.typ = typeInitial
-				ih := hdr.Initial(&st)
+				ih := hdr.Initial()
 				h.token = ih.Token
-				protected = ih.EncryptedPayload(&st)
+				protected = ih.EncryptedPayload()
 			case 1:
 				h.typ = typeZeroRTT
-				protected = hdr.ZeroRtt(&st).EncryptedPayload(&st)
+				protected = hdr.ZeroRtt().EncryptedPayload()
 			case 2:
 				h.typ = typeHandshake
-				protected = hdr.Handshake(&st).EncryptedPayload(&st)
+				protected = hdr.Handshake().EncryptedPayload()
 			case 3:
 				h.typ = typeRetry
 			}
@@ -119,9 +118,8 @@ func parseDatagram(d []byte) ([]header, error) {
 			}
 		case qpacket.OneRTTPacketHeader:
 			h.typ = typeOneRTT
-			ids := qpacket.QUICState{EnableLength: true, Length: cidLength}
-			h.dcid = hdr.DstConnId.Id(&ids)
-			h.pnOffset = len(h.packet) - len(*hdr.EncryptedPayload(&st))
+			h.dcid = hdr.DstConnId.Id()
+			h.pnOffset = len(h.packet) - len(*hdr.EncryptedPayload())
 		default:
 			return out, fmt.Errorf("packet at %d: no header", start)
 		}

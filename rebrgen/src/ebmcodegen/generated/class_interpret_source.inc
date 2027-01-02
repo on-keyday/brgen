@@ -6210,6 +6210,78 @@ static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODE
 template <>
 struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Expression_IS_PRESENT_after>> {}; // Unimplemented
 #endif
+#if __has_include("visitor/Expression_HOLDS_ALTERNATIVE_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Expression_HOLDS_ALTERNATIVE
+#include "visitor/Expression_HOLDS_ALTERNATIVE_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Expression_HOLDS_ALTERNATIVE"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::UserHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Expression_HOLDS_ALTERNATIVE>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE 0
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/Expression_HOLDS_ALTERNATIVE_before_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Expression_HOLDS_ALTERNATIVE_before<Result>
+#include "visitor/Expression_HOLDS_ALTERNATIVE_before_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Expression_HOLDS_ALTERNATIVE_before<Result>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::UserHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE 0
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/Expression_HOLDS_ALTERNATIVE_after_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Expression_HOLDS_ALTERNATIVE_after<Result>
+#include "visitor/Expression_HOLDS_ALTERNATIVE_after_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Expression_HOLDS_ALTERNATIVE_after<Result>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::UserHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER 0
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> {}; // Unimplemented
+#endif
 #if __has_include("visitor/Expression_dispatch_class.hpp")
 #define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserHook<CODEGEN_NAMESPACE::VisitorTag_Expression>>
 #define CODEGEN_CONTEXT(dummy_name) Context_Expression
@@ -16152,6 +16224,99 @@ static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHo
 template <>
 struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_IS_PRESENT_after>> {}; // Unimplemented
 #endif
+#if __has_include("visitor/Expression_HOLDS_ALTERNATIVE.hpp")
+// Inlined hook for Expression_HOLDS_ALTERNATIVE for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Expression_HOLDS_ALTERNATIVE& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_EXPRESSION_HOLDS_ALTERNATIVE(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "visitor/Expression_HOLDS_ALTERNATIVE.hpp"
+        return {};
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE 1
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/Expression_HOLDS_ALTERNATIVE_before.hpp")
+// Inlined hook for Expression_HOLDS_ALTERNATIVE_before for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Expression_HOLDS_ALTERNATIVE_before<Result>& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "visitor/Expression_HOLDS_ALTERNATIVE_before.hpp"
+        return pass;
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE 1
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/Expression_HOLDS_ALTERNATIVE_after.hpp")
+// Inlined hook for Expression_HOLDS_ALTERNATIVE_after for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Expression_HOLDS_ALTERNATIVE_after<Result>& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_EXPRESSION_HOLDS_ALTERNATIVE_AFTER(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "visitor/Expression_HOLDS_ALTERNATIVE_after.hpp"
+        return pass;
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER 1
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> {}; // Unimplemented
+#endif
 #if __has_include("visitor/Expression_dispatch.hpp")
 // Inlined hook for Expression for backward compatibility
 template <>
@@ -24854,6 +25019,78 @@ static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<C
 #else
 template <>
 struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_IS_PRESENT_after>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/dsl/Expression_HOLDS_ALTERNATIVE_dsl_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Expression_HOLDS_ALTERNATIVE
+#include "visitor/dsl/Expression_HOLDS_ALTERNATIVE_dsl_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Expression_HOLDS_ALTERNATIVE"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::UserDSLHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Expression_HOLDS_ALTERNATIVE>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE 2
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/dsl/Expression_HOLDS_ALTERNATIVE_before_dsl_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Expression_HOLDS_ALTERNATIVE_before<Result>
+#include "visitor/dsl/Expression_HOLDS_ALTERNATIVE_before_dsl_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Expression_HOLDS_ALTERNATIVE_before<Result>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::UserDSLHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE 2
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/dsl/Expression_HOLDS_ALTERNATIVE_after_dsl_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Expression_HOLDS_ALTERNATIVE_after<Result>
+#include "visitor/dsl/Expression_HOLDS_ALTERNATIVE_after_dsl_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Expression_HOLDS_ALTERNATIVE_after<Result>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::UserDSLHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER 2
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> {}; // Unimplemented
 #endif
 #if __has_include("visitor/dsl/Expression_dispatch_dsl_class.hpp")
 #define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression>>
@@ -34797,6 +35034,99 @@ static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDS
 template <>
 struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_IS_PRESENT_after>> {}; // Unimplemented
 #endif
+#if __has_include("visitor/dsl/Expression_HOLDS_ALTERNATIVE_dsl.hpp")
+// Inlined hook for Expression_HOLDS_ALTERNATIVE for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Expression_HOLDS_ALTERNATIVE& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_EXPRESSION_HOLDS_ALTERNATIVE(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "visitor/dsl/Expression_HOLDS_ALTERNATIVE_dsl.hpp"
+        return {};
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE 3
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/dsl/Expression_HOLDS_ALTERNATIVE_before_dsl.hpp")
+// Inlined hook for Expression_HOLDS_ALTERNATIVE_before for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Expression_HOLDS_ALTERNATIVE_before<Result>& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "visitor/dsl/Expression_HOLDS_ALTERNATIVE_before_dsl.hpp"
+        return pass;
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE 3
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> {}; // Unimplemented
+#endif
+#if __has_include("visitor/dsl/Expression_HOLDS_ALTERNATIVE_after_dsl.hpp")
+// Inlined hook for Expression_HOLDS_ALTERNATIVE_after for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Expression_HOLDS_ALTERNATIVE_after<Result>& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_EXPRESSION_HOLDS_ALTERNATIVE_AFTER(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "visitor/dsl/Expression_HOLDS_ALTERNATIVE_after_dsl.hpp"
+        return pass;
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER 3
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::UserInlinedDSLHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> {}; // Unimplemented
+#endif
 #if __has_include("visitor/dsl/Expression_dispatch_dsl.hpp")
 // Inlined hook for Expression for backward compatibility
 template <>
@@ -43499,6 +43829,78 @@ static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodege
 #else
 template <>
 struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Expression_IS_PRESENT_after>> {}; // Unimplemented
+#endif
+#if __has_include("ebmcodegen/default_interpret_visitor/visitor/Expression_HOLDS_ALTERNATIVE_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Expression_HOLDS_ALTERNATIVE
+#include "ebmcodegen/default_interpret_visitor/visitor/Expression_HOLDS_ALTERNATIVE_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Expression_HOLDS_ALTERNATIVE"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::DefaultCodegenVisitorHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Expression_HOLDS_ALTERNATIVE>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE 4
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>> {}; // Unimplemented
+#endif
+#if __has_include("ebmcodegen/default_interpret_visitor/visitor/Expression_HOLDS_ALTERNATIVE_before_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Expression_HOLDS_ALTERNATIVE_before<Result>
+#include "ebmcodegen/default_interpret_visitor/visitor/Expression_HOLDS_ALTERNATIVE_before_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Expression_HOLDS_ALTERNATIVE_before<Result>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::DefaultCodegenVisitorHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE 4
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> {}; // Unimplemented
+#endif
+#if __has_include("ebmcodegen/default_interpret_visitor/visitor/Expression_HOLDS_ALTERNATIVE_after_class.hpp")
+#define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>>
+#define CODEGEN_CONTEXT(dummy_name) Context_Expression_HOLDS_ALTERNATIVE_after<Result>
+#include "ebmcodegen/default_interpret_visitor/visitor/Expression_HOLDS_ALTERNATIVE_after_class.hpp"
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view("Context_Expression_HOLDS_ALTERNATIVE_after<Result>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_CONTEXT(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_CONTEXT
+#define TEMPORARY_CHECK_MACRO(x) static_assert(std::string_view(#x) == std::string_view(EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::Visitor<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::DefaultCodegenVisitorHook<" EBMCG_STRINGIFY(CODEGEN_NAMESPACE) "::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>>"))
+#define PASS_TO_CHECK(x) TEMPORARY_CHECK_MACRO(x)
+PASS_TO_CHECK(CODEGEN_VISITOR(dummy_name));
+#undef TEMPORARY_CHECK_MACRO
+#undef PASS_TO_CHECK
+#undef CODEGEN_VISITOR
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER 4
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> {}; // Unimplemented
 #endif
 #if __has_include("ebmcodegen/default_interpret_visitor/visitor/Expression_dispatch_class.hpp")
 #define CODEGEN_VISITOR(dummy_name) CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorHook<CODEGEN_NAMESPACE::VisitorTag_Expression>>
@@ -53442,6 +53844,99 @@ static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodege
 template <>
 struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_IS_PRESENT_after>> {}; // Unimplemented
 #endif
+#if __has_include("ebmcodegen/default_interpret_visitor/visitor/Expression_HOLDS_ALTERNATIVE.hpp")
+// Inlined hook for Expression_HOLDS_ALTERNATIVE for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Expression_HOLDS_ALTERNATIVE& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_EXPRESSION_HOLDS_ALTERNATIVE(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "ebmcodegen/default_interpret_visitor/visitor/Expression_HOLDS_ALTERNATIVE.hpp"
+        return {};
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE 5
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE>> {}; // Unimplemented
+#endif
+#if __has_include("ebmcodegen/default_interpret_visitor/visitor/Expression_HOLDS_ALTERNATIVE_before.hpp")
+// Inlined hook for Expression_HOLDS_ALTERNATIVE_before for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Expression_HOLDS_ALTERNATIVE_before<Result>& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "ebmcodegen/default_interpret_visitor/visitor/Expression_HOLDS_ALTERNATIVE_before.hpp"
+        return pass;
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE 5
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> {}; // Unimplemented
+#endif
+#if __has_include("ebmcodegen/default_interpret_visitor/visitor/Expression_HOLDS_ALTERNATIVE_after.hpp")
+// Inlined hook for Expression_HOLDS_ALTERNATIVE_after for backward compatibility
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> {
+    // for backward compatibility
+    CODEGEN_NAMESPACE::MergedVisitor* __legacy_compat_ptr = nullptr;
+    expected<Result> visit(Context_Expression_HOLDS_ALTERNATIVE_after<Result>& ctx) {
+        CODEGEN_NAMESPACE_DECONSTRUCT_EXPRESSION_HOLDS_ALTERNATIVE_AFTER(ctx);
+        auto& program_name = ctx.visitor.program_name;
+        auto& flags = ctx.visitor.flags;
+        auto& output = ctx.visitor.output;
+        auto& wm = ctx.visitor.wm;
+        auto& module_ = ctx.visitor.module_;
+        __legacy_compat_ptr = ctx.visitor.__legacy_compat_ptr;
+        // for backward compatibility
+        auto& root = wm.root;
+        auto add_writer = [&]{ return wm.add_writer(); };
+        auto get_writer = [&]{ return wm.get_writer(); };
+        using namespace CODEGEN_NAMESPACE;
+        #include "ebmcodegen/default_interpret_visitor/visitor/Expression_HOLDS_ALTERNATIVE_after.hpp"
+        return pass;
+    }
+};
+static_assert(sizeof(CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>>)); // ensure included
+#if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER)
+#define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER 5
+#endif
+#else
+template <>
+struct CODEGEN_NAMESPACE::Visitor<CODEGEN_NAMESPACE::DefaultCodegenVisitorInlinedHook<CODEGEN_NAMESPACE::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> {}; // Unimplemented
+#endif
 #if __has_include("ebmcodegen/default_interpret_visitor/visitor/Expression_dispatch.hpp")
 // Inlined hook for Expression for backward compatibility
 template <>
@@ -60944,6 +61439,77 @@ namespace CODEGEN_NAMESPACE {
         return {};
     }
     template<typename Result,typename Context>
+    expected<Result> dispatch_Expression_HOLDS_ALTERNATIVE(Context&& ctx,const ebm::Expression& in,ebm::ExpressionRef alias_ref){
+        auto& type = in.body.type;
+        auto& kind = in.body.kind;
+        if (!in.body.alternative_type()) {
+            return unexpect_error("Unexpected null pointer for ExpressionBody::alternative_type");
+        }
+        auto& alternative_type = *in.body.alternative_type();
+        if (!in.body.target_expr()) {
+            return unexpect_error("Unexpected null pointer for ExpressionBody::target_expr");
+        }
+        auto& target_expr = *in.body.target_expr();
+        auto main_logic = [&]() -> expected<Result>{
+            Context_Expression_HOLDS_ALTERNATIVE new_ctx{
+                .visitor = get_visitor_arg_from_context(ctx),
+                .item_id = is_nil(alias_ref) ? in.id : alias_ref,
+                .type = type,
+                .kind = kind,
+                .alternative_type = alternative_type,
+                .target_expr = target_expr,
+            };
+            return get_visitor_from_context<Result>(ctx,new_ctx).visit(new_ctx);
+        };
+        Context_Expression_HOLDS_ALTERNATIVE_before<Result> before_ctx{
+            .visitor = get_visitor_arg_from_context(ctx),
+            .item_id = is_nil(alias_ref) ? in.id : alias_ref,
+            .type = type,
+            .kind = kind,
+            .alternative_type = alternative_type,
+            .target_expr = target_expr,
+            .main_logic = main_logic,
+        };
+        expected<Result> before_result = get_visitor_from_context<Result>(ctx,before_ctx).visit(before_ctx);
+        CODEGEN_MAY_HIJACK(before_result);
+        expected<Result> main_result = main_logic();
+        Context_Expression_HOLDS_ALTERNATIVE_after<Result> after_ctx{
+            .visitor = get_visitor_arg_from_context(ctx),
+            .item_id = is_nil(alias_ref) ? in.id : alias_ref,
+            .type = type,
+            .kind = kind,
+            .alternative_type = alternative_type,
+            .target_expr = target_expr,
+            .main_logic = main_logic,
+            .result = main_result,
+        };
+        expected<Result> after_result = get_visitor_from_context<Result>(ctx,after_ctx).visit(after_ctx);
+        CODEGEN_MAY_HIJACK(after_result);
+        return main_result;
+    }
+    template<typename Result, typename UserContext,typename TypeContext>
+    expected<Result> traverse_children_Expression_HOLDS_ALTERNATIVE(UserContext&& ctx,TypeContext&& type_ctx) {
+        if (!is_nil(type_ctx.type)) {
+            auto result_type = visit_Object<Result>(std::forward<UserContext>(ctx),type_ctx.type);
+            if (!result_type) {
+                return unexpect_error(std::move(result_type.error()));
+            }
+        }
+        if (!is_nil(type_ctx.alternative_type)) {
+            auto result_alternative_type = visit_Object<Result>(std::forward<UserContext>(ctx),type_ctx.alternative_type);
+            if (!result_alternative_type) {
+                return unexpect_error(std::move(result_alternative_type.error()));
+            }
+        }
+        if (!is_nil(type_ctx.target_expr)) {
+            auto result_target_expr = visit_Object<Result>(std::forward<UserContext>(ctx),type_ctx.target_expr);
+            if (!result_target_expr) {
+                return unexpect_error(std::move(result_target_expr.error()));
+            }
+        }
+        return {};
+    }
+    template<typename Result,typename Context>
     expected<Result> dispatch_Expression(Context&& ctx,const ebm::Expression& in,ebm::ExpressionRef alias_ref){
         auto main_logic = [&]() -> expected<Result>{
             Context_Expression new_ctx{
@@ -62367,6 +62933,9 @@ namespace CODEGEN_NAMESPACE {
         }
         else if constexpr (std::is_same_v<TypeContextType,Context_Expression_IS_PRESENT> || std::is_same_v<TypeContextType,Context_Expression_IS_PRESENT_before<Result>> || std::is_same_v<TypeContextType,Context_Expression_IS_PRESENT_after<Result>>) {
             return traverse_children_Expression_IS_PRESENT<Result>(std::forward<UserContext>(uctx),std::forward<TypeContext>(type_ctx));
+        }
+        else if constexpr (std::is_same_v<TypeContextType,Context_Expression_HOLDS_ALTERNATIVE> || std::is_same_v<TypeContextType,Context_Expression_HOLDS_ALTERNATIVE_before<Result>> || std::is_same_v<TypeContextType,Context_Expression_HOLDS_ALTERNATIVE_after<Result>>) {
+            return traverse_children_Expression_HOLDS_ALTERNATIVE<Result>(std::forward<UserContext>(uctx),std::forward<TypeContext>(type_ctx));
         }
         else if constexpr (std::is_same_v<TypeContextType,Context_Expression> || std::is_same_v<TypeContextType,Context_Expression_before<Result>> || std::is_same_v<TypeContextType,Context_Expression_after<Result>>) {
             return traverse_children_Expression<Result>(std::forward<UserContext>(uctx),std::forward<TypeContext>(type_ctx));
@@ -65032,6 +65601,36 @@ namespace CODEGEN_NAMESPACE {
     };
     #if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_IS_PRESENT_AFTER)
     #define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_IS_PRESENT_AFTER 6
+    #endif
+    template <>
+    struct Visitor<GeneratorDefaultHook<VisitorTag_Expression_HOLDS_ALTERNATIVE>> {
+        template<typename Context>
+        auto visit(Context&& ctx) {
+            return visit_unimplemented(get_visitor_from_context<void>(ctx,ctx),"Expression_HOLDS_ALTERNATIVE",get_id(ctx.item_id));
+        }
+    };
+    #if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE)
+    #define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE 6
+    #endif
+    template <>
+    struct Visitor<GeneratorDefaultHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> {
+        template<typename Context>
+        auto visit(Context&& ctx) {
+            return pass;
+        }
+    };
+    #if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE)
+    #define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE 6
+    #endif
+    template <>
+    struct Visitor<GeneratorDefaultHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> {
+        template<typename Context>
+        auto visit(Context&& ctx) {
+            return pass;
+        }
+    };
+    #if !defined(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER)
+    #define CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER 6
     #endif
     template <>
     struct Visitor<GeneratorDefaultHook<VisitorTag_Expression>> {
@@ -74358,6 +74957,105 @@ namespace CODEGEN_NAMESPACE {
                 static_assert(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_IS_PRESENT_AFTER>= 0 && CODEGEN_EXPECTED_PRIORITY_EXPRESSION_IS_PRESENT_AFTER < 7, "No suitable visitor hook found for Expression_IS_PRESENT_after");
             }
         }
+        Visitor<UserHook<VisitorTag_Expression_HOLDS_ALTERNATIVE>> visitor_Expression_HOLDS_ALTERNATIVE_UserHook;
+        Visitor<UserInlinedHook<VisitorTag_Expression_HOLDS_ALTERNATIVE>> visitor_Expression_HOLDS_ALTERNATIVE_UserInlinedHook;
+        Visitor<UserDSLHook<VisitorTag_Expression_HOLDS_ALTERNATIVE>> visitor_Expression_HOLDS_ALTERNATIVE_UserDSLHook;
+        Visitor<UserInlinedDSLHook<VisitorTag_Expression_HOLDS_ALTERNATIVE>> visitor_Expression_HOLDS_ALTERNATIVE_UserInlinedDSLHook;
+        Visitor<DefaultCodegenVisitorHook<VisitorTag_Expression_HOLDS_ALTERNATIVE>> visitor_Expression_HOLDS_ALTERNATIVE_DefaultCodegenVisitorHook;
+        Visitor<DefaultCodegenVisitorInlinedHook<VisitorTag_Expression_HOLDS_ALTERNATIVE>> visitor_Expression_HOLDS_ALTERNATIVE_DefaultCodegenVisitorInlinedHook;
+        Visitor<GeneratorDefaultHook<VisitorTag_Expression_HOLDS_ALTERNATIVE>> visitor_Expression_HOLDS_ALTERNATIVE_GeneratorDefaultHook;
+        auto& get_visitor_Expression_HOLDS_ALTERNATIVE(const Context_Expression_HOLDS_ALTERNATIVE&) {
+            if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE == 0) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_UserHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE == 1) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_UserInlinedHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE == 2) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_UserDSLHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE == 3) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_UserInlinedDSLHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE == 4) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_DefaultCodegenVisitorHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE == 5) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_DefaultCodegenVisitorInlinedHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE == 6) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_GeneratorDefaultHook;
+            }
+            else {
+                static_assert(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE>= 0 && CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE < 7, "No suitable visitor hook found for Expression_HOLDS_ALTERNATIVE");
+            }
+        }
+        Visitor<UserHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> visitor_Expression_HOLDS_ALTERNATIVE_before_UserHook;
+        Visitor<UserInlinedHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> visitor_Expression_HOLDS_ALTERNATIVE_before_UserInlinedHook;
+        Visitor<UserDSLHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> visitor_Expression_HOLDS_ALTERNATIVE_before_UserDSLHook;
+        Visitor<UserInlinedDSLHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> visitor_Expression_HOLDS_ALTERNATIVE_before_UserInlinedDSLHook;
+        Visitor<DefaultCodegenVisitorHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> visitor_Expression_HOLDS_ALTERNATIVE_before_DefaultCodegenVisitorHook;
+        Visitor<DefaultCodegenVisitorInlinedHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> visitor_Expression_HOLDS_ALTERNATIVE_before_DefaultCodegenVisitorInlinedHook;
+        Visitor<GeneratorDefaultHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_before>> visitor_Expression_HOLDS_ALTERNATIVE_before_GeneratorDefaultHook;
+        auto& get_visitor_Expression_HOLDS_ALTERNATIVE_before(const Context_Expression_HOLDS_ALTERNATIVE_before<Result>&) {
+            if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE == 0) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_before_UserHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE == 1) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_before_UserInlinedHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE == 2) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_before_UserDSLHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE == 3) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_before_UserInlinedDSLHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE == 4) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_before_DefaultCodegenVisitorHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE == 5) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_before_DefaultCodegenVisitorInlinedHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE == 6) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_before_GeneratorDefaultHook;
+            }
+            else {
+                static_assert(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE>= 0 && CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE < 7, "No suitable visitor hook found for Expression_HOLDS_ALTERNATIVE_before");
+            }
+        }
+        Visitor<UserHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> visitor_Expression_HOLDS_ALTERNATIVE_after_UserHook;
+        Visitor<UserInlinedHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> visitor_Expression_HOLDS_ALTERNATIVE_after_UserInlinedHook;
+        Visitor<UserDSLHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> visitor_Expression_HOLDS_ALTERNATIVE_after_UserDSLHook;
+        Visitor<UserInlinedDSLHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> visitor_Expression_HOLDS_ALTERNATIVE_after_UserInlinedDSLHook;
+        Visitor<DefaultCodegenVisitorHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> visitor_Expression_HOLDS_ALTERNATIVE_after_DefaultCodegenVisitorHook;
+        Visitor<DefaultCodegenVisitorInlinedHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> visitor_Expression_HOLDS_ALTERNATIVE_after_DefaultCodegenVisitorInlinedHook;
+        Visitor<GeneratorDefaultHook<VisitorTag_Expression_HOLDS_ALTERNATIVE_after>> visitor_Expression_HOLDS_ALTERNATIVE_after_GeneratorDefaultHook;
+        auto& get_visitor_Expression_HOLDS_ALTERNATIVE_after(const Context_Expression_HOLDS_ALTERNATIVE_after<Result>&) {
+            if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER == 0) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_after_UserHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER == 1) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_after_UserInlinedHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER == 2) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_after_UserDSLHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER == 3) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_after_UserInlinedDSLHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER == 4) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_after_DefaultCodegenVisitorHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER == 5) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_after_DefaultCodegenVisitorInlinedHook;
+            }
+            else if constexpr (CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER == 6) {
+                return visitor_Expression_HOLDS_ALTERNATIVE_after_GeneratorDefaultHook;
+            }
+            else {
+                static_assert(CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER>= 0 && CODEGEN_EXPECTED_PRIORITY_EXPRESSION_HOLDS_ALTERNATIVE_AFTER < 7, "No suitable visitor hook found for Expression_HOLDS_ALTERNATIVE_after");
+            }
+        }
         Visitor<UserHook<VisitorTag_Expression>> visitor_Expression_UserHook;
         Visitor<UserInlinedHook<VisitorTag_Expression>> visitor_Expression_UserInlinedHook;
         Visitor<UserDSLHook<VisitorTag_Expression>> visitor_Expression_UserDSLHook;
@@ -78066,6 +78764,18 @@ namespace CODEGEN_NAMESPACE {
         }
         expected<Result> visit(Context_Expression_IS_PRESENT_after<Result>& ctx) {
             auto& visitor = impl.get_visitor_Expression_IS_PRESENT_after(ctx);
+            return visitor.visit(ctx);
+        }
+        expected<Result> visit(Context_Expression_HOLDS_ALTERNATIVE& ctx) {
+            auto& visitor = impl.get_visitor_Expression_HOLDS_ALTERNATIVE(ctx);
+            return visitor.visit(ctx);
+        }
+        expected<Result> visit(Context_Expression_HOLDS_ALTERNATIVE_before<Result>& ctx) {
+            auto& visitor = impl.get_visitor_Expression_HOLDS_ALTERNATIVE_before(ctx);
+            return visitor.visit(ctx);
+        }
+        expected<Result> visit(Context_Expression_HOLDS_ALTERNATIVE_after<Result>& ctx) {
+            auto& visitor = impl.get_visitor_Expression_HOLDS_ALTERNATIVE_after(ctx);
             return visitor.visit(ctx);
         }
         expected<Result> visit(Context_Expression& ctx) {

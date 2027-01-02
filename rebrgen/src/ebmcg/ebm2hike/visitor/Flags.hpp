@@ -29,4 +29,5 @@ FILE_EXTENSIONS(".hike");
 WEB_UI_NAME("hike");
 DEFINE_STRING_FLAG(package_name, "", "package", "Package name for generated Hike code", "NAME");
 DEFINE_BOOL_FLAG(no_prelude, false, "no-prelude", "Do not emit the ebmDecoder/ebmEncoder runtime prelude (supply your own)");
+DEFINE_BOOL_FLAG(omit_union_tag, false, "omit-union-tag", "Do not add caseOf, which names the case a union holds: encode and the getters choose the case by its condition, and a value of another case is not noticed. A union whose case a state chooses keeps it");
 CONFIG_MAP("config.hike.package", package_name);

@@ -68,6 +68,7 @@ function buildDefaultConfig(): Record<string, Record<string, ConfigEntry>> {
 
     // Languages with no generator-specific options (common only)
     config["rust"] = { ...common() };
+    config["kaitai struct"] = { ...common() };
 
     // Build config entries from the SSOT option definitions
     for (const [lang, defs] of Object.entries(coreOptionDefs)) {

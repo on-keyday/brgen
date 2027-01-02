@@ -404,6 +404,13 @@ DEFINE_VISITOR(entry_before) {
     };
 
     // Init check: Ruby `is_a?` for union/variant type guards.
+    // HOLDS_ALTERNATIVE: whether the union holds the case, for a getter of a field whose case a state chooses (ADR 0089)
+    config.holds_alternative_visitor = [](Context_Expression_HOLDS_ALTERNATIVE& hctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        MAYBE(field, hctx.visit(hctx.target_expr));
+        MAYBE(type, hctx.visit(hctx.alternative_type));
+        return CODE(field.to_writer(), ".is_a?(", type.to_writer(), ")");
+    };
     config.init_check_visitor = [](Context_Statement_INIT_CHECK& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ctx.init_check.init_check_type == ebm::InitCheckType::field_init_encode ||

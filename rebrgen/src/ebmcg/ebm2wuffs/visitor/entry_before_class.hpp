@@ -248,16 +248,14 @@ namespace ebm2wuffs {
         return std::format("{}case_of_{}", head, name);
     }
 
-    // The member of a union that an INIT_CHECK names: k (1-based) in the
-    // members of the type of the union field.
-    inline std::optional<size_t> union_case_of(auto& c, const ebm::InitCheck& ic) {
-        auto union_type = c.template get_field<"body.type">(ic.target_field);
-        auto expect_type = c.template get_field<"body.type">(ic.expect_value);
-        if (!union_type || !expect_type) {
+    // The member `expect_type` of the union field `target_field`, as a HOLDS_ALTERNATIVE names it (ADR 0089)
+    inline std::optional<size_t> union_case_of(auto& c, ebm::ExpressionRef target_field, ebm::TypeRef expect_type) {
+        auto union_type = c.template get_field<"body.type">(target_field);
+        if (!union_type || is_nil(expect_type)) {
             return std::nullopt;
         }
         auto members = c.template get_field<"body.struct_union_desc.variant_desc.members">(*union_type);
-        auto expect_struct = c.template get_field<"body.id">(*expect_type);
+        auto expect_struct = c.template get_field<"body.id">(expect_type);
         if (!members || !expect_struct) {
             return std::nullopt;
         }
@@ -268,6 +266,16 @@ namespace ebm2wuffs {
             }
         }
         return std::nullopt;
+    }
+
+    // The member of a union that an INIT_CHECK names: k (1-based) in the
+    // members of the type of the union field.
+    inline std::optional<size_t> union_case_of(auto& c, const ebm::InitCheck& ic) {
+        auto expect_type = c.template get_field<"body.type">(ic.expect_value);
+        if (!expect_type) {
+            return std::nullopt;
+        }
+        return union_case_of(c, ic.target_field, *expect_type);
     }
 
     // The status of a kept vector longer than its array (ADR 0062).
@@ -4440,6 +4448,17 @@ DEFINE_VISITOR(entry_before) {
     // Decode records which member of a union it takes (ADR 0063): a getter
     // looks at that instead of the condition of the branch again
     // (if_statement_custom).
+    // HOLDS_ALTERNATIVE: whether the union holds the member, for a getter of a field whose member a state
+    // chooses (ADR 0089): the field that holds which member decode took (ADR 0063)
+    config.holds_alternative_visitor = [&](Context_Expression_HOLDS_ALTERNATIVE& hctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto k = ebm2wuffs::union_case_of(hctx, hctx.target_expr, hctx.alternative_type);
+        if (!k) {
+            return unexpect_error("wuffs: the member of HOLDS_ALTERNATIVE is not a member of the union");
+        }
+        MAYBE(target, hctx.visit(hctx.target_expr));
+        return CODE("(", ebm2wuffs::union_case_name(target.to_string()), " == ", std::to_string(*k), ")");
+    };
     config.init_check_visitor = [&](Context_Statement_INIT_CHECK& ictx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_decode) {

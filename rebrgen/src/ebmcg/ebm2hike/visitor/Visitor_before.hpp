@@ -29,3 +29,5 @@ std::set<std::string> place_names_taken;
 // in a function that can fail (ADR 0057), and what a failure returns before the status
 bool in_failing_function = false;
 std::string failing_result;
+// the fields of the unions whose case a state chooses (ebmcodegen::util::union_fields_whose_case_reads_state), found once
+std::optional<std::unordered_set<std::uint64_t>> unions_with_case;

@@ -63,3 +63,11 @@ end
 前は error は string (`"unexpected EOF: need 5 bytes but got 1"`、`"Tail.body: check failed: ..."`、`"length mismatch"`) だった。
 `tostring(e)` で文を取っていた所はそのまま動く (文は `<path>: <what>` になり、読み込みの失敗は `input ends: 5 bytes needed, 1 left`)。
 `string.find(e, ...)` のように string として扱っていた所は `tostring(e)` を通すか、`e.kind` を見る。
+
+## 利用者が直す事 (ADR 0089 より前の生成物から)
+
+- state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`v:value(state)` は `v:value()`。
+  呼ぶ所から state の引数を消す。
+- ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
+  (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
+- セッター、encode、decode は今までどおり state を取る。

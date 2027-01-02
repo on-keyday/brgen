@@ -313,6 +313,43 @@ type TracedReader = { offset: number; trace?: DecodeTrace; traceState?: DecodeTr
 
     // "export " for the declarations of a named struct. The name of an anonymous one
     // (`attr :format:`) carries an IR id, which is not public API (ADR 0044).
+    // The object of each arm of a union has `$kind: <label>` (ts_case_key, ts_case_value), which decode and the
+    // setters write: an object of TS does not tell which arm it is. encode and the getters look at it,
+    // so an object of another arm than the condition chooses is not read as this one.
+    // With --omit-union-tag only the unions whose case a state chooses have it: their getter, which is
+    // not given the state, asks which case the union holds (HOLDS_ALTERNATIVE, ADR 0089).
+    inline bool ts_union_has_tag(auto& ctx, ebm::StatementRef field) {
+        auto& state_chosen = ctx.config().unions_with_tag;
+        if (!state_chosen) {
+            state_chosen = ebmcodegen::util::union_fields_whose_case_reads_state(get_visitor(ctx).module_);
+        }
+        if (state_chosen->contains(get_id(field))) {
+            return true;
+        }
+        if (ctx.flags().omit_union_tag) {
+            return false;
+        }
+        auto decl = ctx.template get_field<"field_decl">(field);
+        return decl && !decl->is_state_variable() && ctx.is(ebm::TypeKind::STRUCT_UNION, decl->field_type);
+    }
+    // The key and the value that name the arm of a union (ts_union_has_tag); every use goes through
+    // these two. The value is a string from the condition of the arm (ebmcodegen::util::union_case_labels,
+    // the labels of nast2ts): `"1"`, `"A"`, `"2..4"`, `"1, 2"`, `".."`; `"case<k>"` for a condition that
+    // is not a value, which moves when an arm is put before it.
+    constexpr std::string_view ts_case_key = "$kind";
+    inline expected<std::string> ts_case_value(auto& ctx, ebm::TypeRef union_type, std::size_t index) {
+        MAYBE(type, ctx.get(union_type));
+        auto labels = ebmcodegen::util::union_case_labels(get_visitor(ctx).module_, type);
+        if (index >= labels.size()) {
+            return unexpect_error("ebm2ts: the union has no case {}", index + 1);
+        }
+        return ts_string_literal(labels[index]);
+    }
+    // `this.tmp12` -> `this.tmp12.$kind`
+    inline std::string ts_union_tag(std::string_view union_field) {
+        return std::format("{}.{}", union_field, ts_case_key);
+    }
+
     inline std::string_view ts_struct_export(auto& ctx, const auto& struct_ref) {
         auto decl = ctx.template get_field<"struct_decl">(struct_ref);
         return decl && is_nil(decl->name) ? "" : "export ";
@@ -334,7 +371,7 @@ type TracedReader = { offset: number; trace?: DecodeTrace; traceState?: DecodeTr
     // No STRUCT_DECL visit reaches these structs, so the enclosing struct emits them.
     // Not exported: their names carry IR ids, which are not public API (ADR 0044).
     inline expected<void> ts_write_variant_interfaces(auto& ctx, const ebm::StructDecl& decl, CodeWriter& w) {
-        return handle_fields(ctx, decl.fields, true, [&](ebm::StatementRef, const ebm::Statement& field) -> expected<void> {
+        return handle_fields(ctx, decl.fields, true, [&](ebm::StatementRef field_ref, const ebm::Statement& field) -> expected<void> {
             auto field_decl = field.body.field_decl();
             if (!field_decl) {
                 return {};
@@ -344,7 +381,15 @@ type TracedReader = { offset: number; trace?: DecodeTrace; traceState?: DecodeTr
             if (!desc) {
                 return {};
             }
+            const bool tagged = ts_union_has_tag(ctx, field_ref);
+            std::size_t case_index = 0;
             for (auto& member : desc->variant_desc.members.container) {
+                std::string case_value;
+                if (tagged) {
+                    MAYBE(value, ts_case_value(ctx, field_decl->field_type, case_index));
+                    case_value = std::move(value);
+                }
+                case_index++;
                 MAYBE(arm, ctx.template get_field<"body.id.struct_decl">(member));
                 MAYBE_VOID(nested, ts_write_variant_interfaces(ctx, arm, w));
                 MAYBE(name, ctx.visit(member));
@@ -352,6 +397,9 @@ type TracedReader = { offset: number; trace?: DecodeTrace; traceState?: DecodeTr
                 w.writeln("interface ", name.to_writer(), " {");
                 {
                     auto scope = w.indent_scope();
+                    if (tagged) {
+                        w.writeln(ts_case_key, ": ", case_value, ";");
+                    }
                     w.write(fields.to_writer());
                 }
                 w.writeln("}");
@@ -388,10 +436,15 @@ type TracedReader = { offset: number; trace?: DecodeTrace; traceState?: DecodeTr
     // struct at its default value.
     // deep: a field that is a struct gets its fields too, and not `{}`. A decode function written in
     // the .bgn can store to a part of a field; any other one replaces the whole field.
-    inline expected<CodeWriter> ts_struct_init_literal(auto& ctx, const auto& struct_ref, bool deep = false) {
+    // case_value: the value of ts_case_key, for the object of a union arm (ts_union_has_tag); written first
+    inline expected<CodeWriter> ts_struct_init_literal(auto& ctx, const auto& struct_ref, bool deep = false, std::string_view case_value = {}) {
         CodeWriter init;
         init.write("{");
         bool first = true;
+        if (!case_value.empty()) {
+            init.write(ts_case_key, ": ", case_value);
+            first = false;
+        }
         MAYBE(struct_stmt, ctx.get(struct_ref));
         if (auto sd = struct_stmt.body.struct_decl()) {
             MAYBE_VOID(_walk, handle_fields(ctx, sd->fields, true,
@@ -1311,13 +1364,22 @@ DEFINE_VISITOR(entry_before) {
         MAYBE(field_txt, ictx.visit(ictx.init_check.target_field));
         MAYBE(expect_expr, ictx.get(ictx.init_check.expect_value));
         MAYBE(expect_type, ictx.visit(expect_expr.body.type));
+        // `$kind` of the arm (ts_union_has_tag): an object of another arm is not this one
+        std::string case_value;
+        if (auto field = ictx.get_field<"body.member.body.id">(ictx.init_check.target_field); field && ts_union_has_tag(ictx, from_weak(*field))) {
+            MAYBE(target_expr, ictx.get(ictx.init_check.target_field));
+            MAYBE(index, get_struct_union_index(ictx, target_expr.body.type, expect_expr.body.type));
+            MAYBE(value, ts_case_value(ictx, target_expr.body.type, index));
+            case_value = std::move(value);
+        }
+        const auto field_str = field_txt.to_string();
+        const auto not_this_arm = case_value.empty() ? std::format("{} == null", field_str)
+                                                      : std::format("{} == null || {} !== {}", field_str, ts_union_tag(field_str), case_value);
         CodeWriter w;
         // We cannot use `instanceof` because POJO unions are plain objects.
-        // Instead, init the field with the expected default when missing or
-        // structurally different. For union_get, return null on mismatch.
         if (ictx.init_check.init_check_type == ebm::InitCheckType::union_init_encode) {
             // Encoder requires the union to already be the expected variant.
-            w.writeln("if (", field_txt.to_writer(), " == null) {");
+            w.writeln("if (", not_this_arm, ") {");
             MAYBE(path, ebmcodegen::util::union_error_path(ictx, ictx.init_check));
             w.indent_writeln("throw ", ts_new_error(ebm::ErrorKind::VALUE, path, ts_string_literal(ebmcodegen::util::union_error_text)), ";");
             w.writeln("}");
@@ -1325,10 +1387,9 @@ DEFINE_VISITOR(entry_before) {
         else if (ictx.init_check.init_check_type == ebm::InitCheckType::union_get) {
             // Property getter: the variant is absent when nothing has set it
             // (a value built by hand, or an inner variant whose condition was
-            // false when decoding), so the getter returns null instead of
-            // reading a field of undefined. The surrounding condition of the
-            // property does not imply the variant exists.
-            w.writeln("if (", field_txt.to_writer(), " == null) {");
+            // false when decoding), or it is another arm, so the getter returns
+            // null instead of reading a field of undefined.
+            w.writeln("if (", not_this_arm, ") {");
             w.indent_writeln("return null;");
             w.writeln("}");
         }
@@ -1338,8 +1399,8 @@ DEFINE_VISITOR(entry_before) {
             // (`{}` would leave a list undefined, and appending to it throws).
             MAYBE(variant, ictx.get_field<"body.id">(expect_expr.body.type));
             const bool own_decode = ictx.get_field<"func_decl.attribute.is_user_defined">(ictx.init_check.related_function) == true;
-            MAYBE(init, ts_struct_init_literal(ictx, from_weak(variant), own_decode));
-            w.writeln("if (", field_txt.to_writer(), " == null) {");
+            MAYBE(init, ts_struct_init_literal(ictx, from_weak(variant), own_decode, case_value));
+            w.writeln("if (", not_this_arm, ") {");
             if (is_js) {
                 w.indent_writeln(field_txt.to_writer(), " = ", init, ";");
             }
@@ -1349,6 +1410,19 @@ DEFINE_VISITOR(entry_before) {
             w.writeln("}");
         }
         return w;
+    };
+    // HOLDS_ALTERNATIVE: whether the union holds the case, for a getter of a field whose case a state chooses (ADR 0089)
+    config.holds_alternative_visitor = [](Context_Expression_HOLDS_ALTERNATIVE& hctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        auto field = hctx.get_field<"body.member.body.id">(hctx.target_expr);
+        if (!field || !ts_union_has_tag(hctx, from_weak(*field))) {
+            return unexpect_error("ebm2ts: the union that a getter asks for the case of has no tag (ADR 0089)");
+        }
+        MAYBE(target_expr, hctx.get(hctx.target_expr));
+        MAYBE(index, get_struct_union_index(hctx, target_expr.body.type, hctx.alternative_type));
+        MAYBE(target, hctx.visit(hctx.target_expr));
+        MAYBE(value, ts_case_value(hctx, target_expr.body.type, index));
+        return CODE("(", target.to_writer(), "?.", ts_case_key, " === ", value, ")");
     };
 
     // Enum: emit as a frozen object literal in both TS and JS. TS `enum` is

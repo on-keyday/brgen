@@ -110,6 +110,7 @@
   "rebrgen/src/test/own_codec_tail.bgn BeforeArray": "format Own has its own fn decode, and a .ksy cannot run statements",
   "rebrgen/src/test/own_codec_tail.bgn InsideKnownLength": "format Own has its own fn decode, and a .ksy cannot run statements",
   "rebrgen/src/test/parameter_store.bgn ParameterStore": "fn next assigns to a variable, and a value of a .ksy cannot change",
+  "rebrgen/src/test/peek_recursive.bgn PeekNode": "a named argument of this field is not supported by nast2kaitai",
   "rebrgen/src/test/read_into_element.bgn ReadIntoElement": "format ReadIntoElement has its own fn decode, and a .ksy cannot run statements",
   "rebrgen/src/test/recursive_function.bgn ChainSize": "fn size calls itself, and an expression of a .ksy cannot repeat",
   "rebrgen/src/test/recursive_function.bgn LeftRight": "fn size calls itself, and an expression of a .ksy cannot repeat",

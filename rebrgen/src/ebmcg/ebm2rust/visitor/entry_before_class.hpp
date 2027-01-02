@@ -814,6 +814,18 @@ DEFINE_VISITOR(entry_before) {
     // `pass` を返すと default にフォールバックせずエラー扱いになる。
     // よって default の `<target>.push(<value>)` も自分で emit する必要がある。
     // zero_copy のときだけ Cow<'a,[T]>.to_mut() を挟む。
+    // HOLDS_ALTERNATIVE: whether the union holds the case, for a getter of a field whose case a state chooses (ADR 0089)
+    config.holds_alternative_visitor = [](Context_Expression_HOLDS_ALTERNATIVE& hctx) -> expected<Result> {
+        using namespace CODEGEN_NAMESPACE;
+        if (auto member = hctx.get_field<"member">(hctx.target_expr); member && ebm2rust::get_composite_field(hctx, *member)) {
+            return unexpect_error("ebm2rust: a union in the bits of an integer does not tell which case it holds, which the getter of a field whose case a state chooses needs (ADR 0089)");
+        }
+        MAYBE(target_expr, hctx.get(hctx.target_expr));
+        MAYBE(variant_index, get_struct_union_index(hctx, target_expr.body.type, hctx.alternative_type));
+        MAYBE(target, hctx.visit(hctx.target_expr));
+        auto enum_name = hctx.module().variant_name(target_expr.body.type, hctx.config().variant_prefix);
+        return CODE("matches!(", target.to_writer(), ", ", enum_name, "::V", std::to_string(variant_index), "(_))");
+    };
     config.append_visitor = [](Context_Statement_APPEND& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(target_str, ebm2rust::visit_changed_place(ctx, ctx.target));

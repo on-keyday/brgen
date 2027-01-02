@@ -36,7 +36,7 @@ DEFINE_STRING_FLAG(include_header, "", "include-header", "With --output-mode=sou
 DEFINE_STRING_FLAG(specifier, "", "specifier", "Specifier to prefix function declarations", "e.g: static, inline");
 DEFINE_BOOL_FLAG(no_std_header, false, "no-std-header", "Do not include standard headers like <stdint.h>");
 DEFINE_BOOL_FLAG(omit_destructor, false, "omit-destructor", "Do not generate destructor functions for structs");
-DEFINE_BOOL_FLAG(omit_union_tag, false, "omit-union-tag", "Do not add the member case_of_* that names the case a union holds (config.c.omit_union_tag): free, the getters and encode choose the case by its condition");
+DEFINE_BOOL_FLAG(omit_union_tag, false, "omit-union-tag", "Do not add the member case_of_* that names the case a union holds (config.c.omit_union_tag): free, the getters and encode choose the case by its condition. A union whose case a state chooses keeps its tag, which its getter reads");
 DEFINE_STRING_FLAG(uint_form, "", "uint-form", "Form of unsigned integer types", "e.g: uintN_t, uN");
 DEFINE_STRING_FLAG(int_form, "", "int-form", "Form of signed integer types", "e.g: intN_t, iN");
 CONFIG_MAP("config.c.specifier", specifier);

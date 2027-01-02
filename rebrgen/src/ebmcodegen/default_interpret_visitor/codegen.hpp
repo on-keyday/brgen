@@ -733,6 +733,10 @@ namespace ebm2all {
     template<typename Result = Result, typename UserContext,typename TypeContext>
     expected<Result> traverse_children_Expression_IS_PRESENT(UserContext&& ctx,TypeContext&& type_ctx);
     template<typename Result = Result,typename Context>
+    expected<Result> dispatch_Expression_HOLDS_ALTERNATIVE(Context&& ctx,const ebm::Expression& in,ebm::ExpressionRef alias_ref = {});
+    template<typename Result = Result, typename UserContext,typename TypeContext>
+    expected<Result> traverse_children_Expression_HOLDS_ALTERNATIVE(UserContext&& ctx,TypeContext&& type_ctx);
+    template<typename Result = Result,typename Context>
     expected<Result> dispatch_Expression(Context&& ctx,const ebm::Expression& in,ebm::ExpressionRef alias_ref = {});
     template<typename Result = Result, typename Context>
     expected<Result> dispatch_Expression_default(Context&& ctx,const ebm::Expression& in,ebm::ExpressionRef alias_ref = {}) {
@@ -853,6 +857,9 @@ namespace ebm2all {
             }
             case ebm::ExpressionKind::IS_PRESENT: {
                 return dispatch_Expression_IS_PRESENT<Result>(std::forward<Context>(ctx),in,alias_ref);
+            }
+            case ebm::ExpressionKind::HOLDS_ALTERNATIVE: {
+                return dispatch_Expression_HOLDS_ALTERNATIVE<Result>(std::forward<Context>(ctx),in,alias_ref);
             }
             default: {
                 return unexpect_error("Unknown Expression kind: {}", to_string(in.body.kind));
@@ -1298,6 +1305,7 @@ namespace ebm2all {
     struct Context_Expression_AS_ARG;
     struct Context_Expression_RANGE_EQUAL;
     struct Context_Expression_IS_PRESENT;
+    struct Context_Expression_HOLDS_ALTERNATIVE;
     struct Context_Expression;
     struct Context_Expressions;
     struct Context_Type_INT;
@@ -4811,6 +4819,50 @@ namespace ebm2all {
     // Deconstruct context fields
     #define EBM2ALL_DECONSTRUCT_EXPRESSION_IS_PRESENT_AFTER(instance_name) \
     auto& visitor = instance_name.visitor;auto& item_id = instance_name.item_id;auto& type = instance_name.type;auto& kind = instance_name.kind;auto& lowered_expr = instance_name.lowered_expr;auto& target_expr = instance_name.target_expr;auto& main_logic = instance_name.main_logic;auto& result = instance_name.result;
+    struct Context_Expression_HOLDS_ALTERNATIVE : ebmcodegen::util::ContextBase<Context_Expression_HOLDS_ALTERNATIVE> {
+        constexpr static std::string_view context_name = "Expression_HOLDS_ALTERNATIVE";
+        BaseVisitor& visitor;
+        ebm::ExpressionRef item_id;
+        const ebm::TypeRef& type;
+        const ebm::ExpressionKind& kind;
+        const ebm::TypeRef& alternative_type;
+        const ebm::ExpressionRef& target_expr;
+    };
+    struct VisitorTag_Expression_HOLDS_ALTERNATIVE {};
+    // Deconstruct context fields
+    #define EBM2ALL_DECONSTRUCT_EXPRESSION_HOLDS_ALTERNATIVE(instance_name) \
+    auto& visitor = instance_name.visitor;auto& item_id = instance_name.item_id;auto& type = instance_name.type;auto& kind = instance_name.kind;auto& alternative_type = instance_name.alternative_type;auto& target_expr = instance_name.target_expr;
+    template <typename Result>
+    struct Context_Expression_HOLDS_ALTERNATIVE_before : ebmcodegen::util::ContextBase<Context_Expression_HOLDS_ALTERNATIVE_before<Result>> {
+        constexpr static std::string_view context_name = "Expression_HOLDS_ALTERNATIVE_before";
+        BaseVisitor& visitor;
+        ebm::ExpressionRef item_id;
+        const ebm::TypeRef& type;
+        const ebm::ExpressionKind& kind;
+        const ebm::TypeRef& alternative_type;
+        const ebm::ExpressionRef& target_expr;
+        ebmcodegen::util::MainLogicWrapper<Result> main_logic;
+    };
+    struct VisitorTag_Expression_HOLDS_ALTERNATIVE_before {};
+    // Deconstruct context fields
+    #define EBM2ALL_DECONSTRUCT_EXPRESSION_HOLDS_ALTERNATIVE_BEFORE(instance_name) \
+    auto& visitor = instance_name.visitor;auto& item_id = instance_name.item_id;auto& type = instance_name.type;auto& kind = instance_name.kind;auto& alternative_type = instance_name.alternative_type;auto& target_expr = instance_name.target_expr;auto& main_logic = instance_name.main_logic;
+    template <typename Result>
+    struct Context_Expression_HOLDS_ALTERNATIVE_after : ebmcodegen::util::ContextBase<Context_Expression_HOLDS_ALTERNATIVE_after<Result>> {
+        constexpr static std::string_view context_name = "Expression_HOLDS_ALTERNATIVE_after";
+        BaseVisitor& visitor;
+        ebm::ExpressionRef item_id;
+        const ebm::TypeRef& type;
+        const ebm::ExpressionKind& kind;
+        const ebm::TypeRef& alternative_type;
+        const ebm::ExpressionRef& target_expr;
+        ebmcodegen::util::MainLogicWrapper<Result> main_logic;
+        expected<Result>& result;
+    };
+    struct VisitorTag_Expression_HOLDS_ALTERNATIVE_after {};
+    // Deconstruct context fields
+    #define EBM2ALL_DECONSTRUCT_EXPRESSION_HOLDS_ALTERNATIVE_AFTER(instance_name) \
+    auto& visitor = instance_name.visitor;auto& item_id = instance_name.item_id;auto& type = instance_name.type;auto& kind = instance_name.kind;auto& alternative_type = instance_name.alternative_type;auto& target_expr = instance_name.target_expr;auto& main_logic = instance_name.main_logic;auto& result = instance_name.result;
     struct Context_Expression : ebmcodegen::util::ContextBase<Context_Expression> {
         constexpr static std::string_view context_name = "Expression";
         BaseVisitor& visitor;
@@ -6326,6 +6378,12 @@ namespace ebm2all {
     #define EBM2ALL_CODEGEN_CONTEXT_Expression_IS_PRESENT_before ebm2all::Context_Expression_IS_PRESENT_before<Result>
     #define EBM2ALL_CODEGEN_VISITOR_Expression_IS_PRESENT_after ebm2all::Visitor<ebm2all::UserHook<ebm2all::VisitorTag_Expression_IS_PRESENT_after>>
     #define EBM2ALL_CODEGEN_CONTEXT_Expression_IS_PRESENT_after ebm2all::Context_Expression_IS_PRESENT_after<Result>
+    #define EBM2ALL_CODEGEN_VISITOR_Expression_HOLDS_ALTERNATIVE ebm2all::Visitor<ebm2all::UserHook<ebm2all::VisitorTag_Expression_HOLDS_ALTERNATIVE>>
+    #define EBM2ALL_CODEGEN_CONTEXT_Expression_HOLDS_ALTERNATIVE ebm2all::Context_Expression_HOLDS_ALTERNATIVE
+    #define EBM2ALL_CODEGEN_VISITOR_Expression_HOLDS_ALTERNATIVE_before ebm2all::Visitor<ebm2all::UserHook<ebm2all::VisitorTag_Expression_HOLDS_ALTERNATIVE_before>>
+    #define EBM2ALL_CODEGEN_CONTEXT_Expression_HOLDS_ALTERNATIVE_before ebm2all::Context_Expression_HOLDS_ALTERNATIVE_before<Result>
+    #define EBM2ALL_CODEGEN_VISITOR_Expression_HOLDS_ALTERNATIVE_after ebm2all::Visitor<ebm2all::UserHook<ebm2all::VisitorTag_Expression_HOLDS_ALTERNATIVE_after>>
+    #define EBM2ALL_CODEGEN_CONTEXT_Expression_HOLDS_ALTERNATIVE_after ebm2all::Context_Expression_HOLDS_ALTERNATIVE_after<Result>
     #define EBM2ALL_CODEGEN_VISITOR_Expression_dispatch ebm2all::Visitor<ebm2all::UserHook<ebm2all::VisitorTag_Expression>>
     #define EBM2ALL_CODEGEN_CONTEXT_Expression_dispatch ebm2all::Context_Expression
     #define EBM2ALL_CODEGEN_VISITOR_Expression_dispatch_before ebm2all::Visitor<ebm2all::UserHook<ebm2all::VisitorTag_Expression_before>>
