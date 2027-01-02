@@ -35,7 +35,7 @@ export function createMcpServer(service: GeneratorService,logger?: (...args: any
                 ),
                 lang: z.string().describe(
                     "Target language ID. Common values: 'cpp', 'go', 'c', 'rust', 'typescript', " +
-                    "'kaitai struct', 'json ast'. Use list_languages for the full list."
+                    "'nast-kaitai', 'json ast'. Use list_languages for the full list."
                 ),
                 options: z.record(z.string(), z.any()).optional().describe(
                     "Language-specific generation options. " +

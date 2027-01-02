@@ -10,7 +10,6 @@ export const RequestLanguage = {
     C: "c",
     RUST: "rust",
     TYPESCRIPT: "typescript",
-    KAITAI_STRUCT: "kaitai struct",
 
     BINARY_MODULE: "binary module",
     EBM: "ebm",
@@ -29,7 +28,6 @@ export const LanguageList = [
     RequestLanguage.C,
     RequestLanguage.RUST, 
     RequestLanguage.TYPESCRIPT,
-    RequestLanguage.KAITAI_STRUCT,
 
     RequestLanguage.BINARY_MODULE,
     RequestLanguage.EBM,
@@ -44,7 +42,6 @@ export const WorkerType = {
     JSON2C: "json2c",
     JSON2RUST: "json2rust",
     JSON2TS: "json2ts",
-    JSON2KAITAI: "json2kaitai",
 
     BMGEN: "bmgen",
     EBMGEN: "ebmgen",
@@ -61,7 +58,6 @@ export const WorkerList = Object.freeze([
     WorkerType.JSON2C,
     WorkerType.JSON2RUST,
     WorkerType.JSON2TS,
-    WorkerType.JSON2KAITAI,
     WorkerType.BMGEN,
     WorkerType.EBMGEN,
     //WorkerType.BM2CPP,
@@ -143,7 +139,6 @@ export type LanguageToOptionType = {
     [RequestLanguage.C]:COption
     [RequestLanguage.RUST]:RustOption
     [RequestLanguage.TYPESCRIPT]:TSOption
-    [RequestLanguage.KAITAI_STRUCT]:CallOption
 
     [RequestLanguage.BINARY_MODULE]:BMGenOption
     [RequestLanguage.EBM]:EBMGenOption
@@ -160,7 +155,6 @@ export const LanguageToWorkerType = Object.freeze({
     [RequestLanguage.C]: WorkerType.JSON2C,
     [RequestLanguage.RUST]: WorkerType.JSON2RUST,
     [RequestLanguage.TYPESCRIPT]: WorkerType.JSON2TS,
-    [RequestLanguage.KAITAI_STRUCT]: WorkerType.JSON2KAITAI,
 
     [RequestLanguage.BINARY_MODULE]: WorkerType.BMGEN,
     [RequestLanguage.EBM]: WorkerType.EBMGEN,
