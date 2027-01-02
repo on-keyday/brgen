@@ -78,6 +78,35 @@ namespace ebm2go {
     // standard error it wraps with errors.Is (io.ErrUnexpectedEOF, io.ErrShortBuffer,
     // errors.ErrUnsupported).
 
+    // Whether every way through a statement ends with a return (a terminating statement of Go):
+    // a return, a block that ends with one, or an if (or a match, which is written as an if)
+    // with an else whose branches both do.
+    // A statement after it is unreachable, which go vet reports.
+    inline bool always_returns(const ebmgen::MappingTable& module_, ebm::StatementRef ref) {
+        auto stmt = module_.get_statement(ref);
+        if (!stmt) {
+            return false;
+        }
+        switch (stmt->body.kind) {
+            case ebm::StatementKind::RETURN:
+                return true;
+            case ebm::StatementKind::BLOCK: {
+                auto block = stmt->body.block();
+                return block && !block->container.empty() && always_returns(module_, block->container.back());
+            }
+            case ebm::StatementKind::IF_STATEMENT: {
+                auto if_ = stmt->body.if_statement();
+                return if_ && !is_nil(if_->else_block) && always_returns(module_, if_->then_block) && always_returns(module_, if_->else_block);
+            }
+            case ebm::StatementKind::MATCH_STATEMENT: {  // written as its if statement
+                auto match = stmt->body.match_statement();
+                return match && always_returns(module_, match->lowered_if_statement.id);
+            }
+            default:
+                return false;
+        }
+    }
+
     // The name of the error type of this file; empty if the file has no format.
     std::string go_error_type(auto&& ctx) {
         auto& module_ = get_visitor(ctx).module_;

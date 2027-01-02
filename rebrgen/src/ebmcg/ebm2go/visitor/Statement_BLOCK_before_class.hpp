@@ -22,6 +22,7 @@
 
 #include "../codegen.hpp"
 #include "ebm/extended_binary_module.hpp"
+#include <span>
 DEFINE_VISITOR(Statement_BLOCK_before) {
     using namespace CODEGEN_NAMESPACE;
     /*here to write the hook*/
@@ -47,6 +48,12 @@ DEFINE_VISITOR(Statement_BLOCK_before) {
             ctx.config().expression_memoization_config.memoized_items.clear();
         }
     });
+    // the return that ends a getter after an if whose branches both return is unreachable
+    // (go vet), so it is left out
+    const auto& children = ctx.block.container;
+    const bool drop_last = children.size() >= 2 && ctx.get_kind(children.back()) == ebm::StatementKind::RETURN &&
+                           always_returns(get_visitor(ctx).module_, children[children.size() - 2]);
+    const auto written = std::span(children).first(children.size() - (drop_last ? 1 : 0));
     auto& anchors = ctx.config().remaining_length.anchors;
     if (!anchors.empty() && ctx.config().io_strategy.is_std_io()) {
         CodeWriter w;
@@ -54,11 +61,19 @@ DEFINE_VISITOR(Statement_BLOCK_before) {
         auto& known = ctx.config().remaining_length_known;
         const bool outer = known;
         const auto restore = futils::helper::defer([&] { known = outer; });
-        for (auto& child : ctx.block.container) {
+        for (auto& child : written) {
             if (!known && anchors.contains(get_id(child))) {
                 write_known_length(ctx, w, std::string(ctx.identifier(ctx.config().decode_input)));
                 known = true;
             }
+            MAYBE(stmt, ctx.visit(child));
+            w.write(stmt.to_writer());
+        }
+        return w;
+    }
+    if (drop_last) {
+        CodeWriter w;
+        for (auto& child : written) {
             MAYBE(stmt, ctx.visit(child));
             w.write(stmt.to_writer());
         }
