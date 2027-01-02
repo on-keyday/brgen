@@ -545,7 +545,7 @@ DEFINE_VISITOR(entry_before) {
             return Result{};
         }
         if (is_whole_input_field(ctx, ctx.item_id)) {
-            return CODELINE("var ", ctx.identifier(), ": BgnReader = BgnReader(ByteArray(0))");
+            return CODELINE("internal var ", ctx.identifier(), ": BgnReader = BgnReader(ByteArray(0))");
         }
         MAYBE(struct_members, struct_union_members(ctx, ctx.field_decl.field_type));
         for (auto& m : struct_members) {
@@ -660,7 +660,11 @@ DEFINE_VISITOR(entry_before) {
             if (is_setter_func(ctx.func_decl.kind)) {
                 name = "set_" + name;
             }
-            w.writeln("fun ", name, "(", params, ")", ret.empty() ? "" : ": " + ret, " {");
+            // the runtime is internal: a function that takes a BgnReader or a BgnWriter is too, and the
+            // public decode and encode take and give a ByteArray
+            auto params_text = params.to_string();
+            const bool internal = params_text.find("BgnReader") != std::string::npos || params_text.find("BgnWriter") != std::string::npos;
+            w.writeln(internal ? "internal fun " : "fun ", name, "(", params, ")", ret.empty() ? "" : ": " + ret, " {");
         }
         CodeWriter inner;
         {

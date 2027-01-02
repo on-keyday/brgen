@@ -95,7 +95,8 @@ class BgnException internal constructor(kind: Kind, path: String, what: String) 
     }
 }
 
-class BgnReader(val data: ByteArray, var pos: Int = 0) {
+// BgnReader, BgnWriter and Bgn are of the generated code: a program passes and gets a ByteArray
+internal class BgnReader(val data: ByteArray, var pos: Int = 0) {
     // where data[0] is in the input of the outermost decode, or -1, and where the last read starts in data
     private var base = 0
     private var last = pos
@@ -112,9 +113,18 @@ class BgnReader(val data: ByteArray, var pos: Int = 0) {
 
     fun remaining(): Long = (data.size - pos).toLong()
 
-    fun read(n: Long, path: String = ""): ByteArray = take(n, path, "")
+    fun read(n: Long, path: String = ""): ByteArray {
+        skip(n, path, "")
+        return data.copyOfRange(last, pos)
+    }
 
     private fun take(n: Long, path: String, who: String): ByteArray {
+        skip(n, path, who)
+        return data.copyOfRange(last, pos)
+    }
+
+    // checks that n bytes are there, and goes past them: last is where they start
+    private fun skip(n: Long, path: String, who: String) {
         last = pos
         val left = data.size - pos
         if (n < 0) {
@@ -125,7 +135,6 @@ class BgnReader(val data: ByteArray, var pos: Int = 0) {
             throw BgnException(BgnException.Kind.SHORT_INPUT, path, "input ends: " + (if (who.isEmpty()) "$bytes needed, " else "$who$bytes, ") + left + " left").missing(n - left, left.toLong()).inInput(this)
         }
         pos += n.toInt()
-        return data.copyOfRange(last, pos)
     }
 
     // where an error is in the input of the outermost decode, or -1; left: the bytes after it, -1 for the last read
@@ -162,10 +171,11 @@ class BgnReader(val data: ByteArray, var pos: Int = 0) {
 
     // An unsigned integer of n bytes (1 to 8): one of 8 bytes is its bits
     fun uint(n: Int, le: Boolean, path: String = ""): Long {
-        val s = read(n.toLong(), path)
+        skip(n.toLong(), path, "")
+        val s = last
         var v = 0L
         for (i in 0 until n) {
-            v = (v shl 8) or (s[if (le) n - 1 - i else i].toLong() and 0xff)
+            v = (v shl 8) or (data[s + (if (le) n - 1 - i else i)].toLong() and 0xff)
         }
         return v
     }
@@ -181,7 +191,7 @@ class BgnReader(val data: ByteArray, var pos: Int = 0) {
     }
 }
 
-class BgnWriter {
+internal class BgnWriter {
     private var buf = ByteArray(64)
     private var len = 0
 
@@ -189,23 +199,27 @@ class BgnWriter {
 
     fun data(): ByteArray = buf.copyOf(len)
 
-    fun write(b: ByteArray) {
-        if (len + b.size > buf.size) {
-            buf = buf.copyOf(maxOf(buf.size * 2, len + b.size))
+    private fun grow(n: Int) {
+        if (len + n > buf.size) {
+            buf = buf.copyOf(maxOf(buf.size * 2, len + n))
         }
+    }
+
+    fun write(b: ByteArray) {
+        grow(b.size)
         b.copyInto(buf, len)
         len += b.size
     }
 
     // The low n bytes of v: encode has checked that the value of the field fits in them
     fun uint(v: Long, n: Int, le: Boolean) {
-        val s = ByteArray(n)
+        grow(n)
         var x = v
         for (i in 0 until n) {
-            s[if (le) i else n - 1 - i] = x.toByte()
+            buf[len + (if (le) i else n - 1 - i)] = x.toByte()
             x = x ushr 8
         }
-        write(s)
+        len += n
     }
 
     fun float(v: Double, n: Int, le: Boolean) {
@@ -213,7 +227,7 @@ class BgnWriter {
     }
 }
 
-object Bgn {
+internal object Bgn {
     fun index(size: Int, i: Long): Int {
         if (i < 0 || i >= size) {
             throw BgnException("index $i is out of range: the length is $size")
