@@ -129,5 +129,23 @@ Verilator の `bit` では 0 になり、失敗にならない。ebmgen が検�
 unictest の runner `ebm2systemverilog` が、source ごとに 1 回 `verilator --binary` で全部の format を build し、format の名前を `+format=` で渡して動かす。
 `UNICTEST_VERILATOR_JOBS` (既定 2) が `verilator -j` になる。`OBJCACHE=ccache` を置くと、Verilator の runtime の C++ を build の間で使い回す。
 
-<!-- sv_not_generated begin -->
-<!-- sv_not_generated end -->
+## 生成できない .bgn
+
+`rebrgen/src/test/` と `example/` の .bgn 498 個のうち、473 個は生成でき、Verilator の lint (`--lint-only`) を通る (2027-01-02、`rebrgen/save/sv_gen/check.sh` で数えた)。
+残りの 25 個と理由は次のとおり。unictest ではこれらの入力は setup の失敗になり、結果 (PASS / FAIL) に数えない。
+
+生成の誤りで止まる物 (22 個):
+
+| 理由 | .bgn |
+|---|---|
+| byte に揃わない bit の書き込み (bit の組が byte の境で終わらない)。ebmgen の `--very-slow-bit-ops` で bit 単位の読み書きにする形が要り、ebm2systemverilog はまだ持たない (16 個) | src/test: `bit_array_even`、`bit_array_odd`、`bit_int`、`inline_format_bit_flags`、`partial_bit_union`、`routed_bits_open_arm`、`routed_bits_start_in_arms`、`very_slow_bit_ops`。example: `3gpp_mib`、`can`、`dq4`、`ripple`、`bzip2`、`deflate_block`、`sid`、`tlp` |
+| f16 (半精度の浮動小数点)。SystemVerilog に型が無く、bit との写しもまだ書いていない (5 個) | src/test: `f16_values`、`float_cast`。example: `attestation_object`、`cbor`、`core_can_proto` |
+| file の段の変数 (format の外の文)。package には文を書けない (1 個) | example: `feature_test/simple_binary` |
+
+lint で止まる物 (3 個): 3 つとも file の段に文 (`for`、式) がある。package には文を書けないので、生成した code が構文の誤りになる。
+この形の .bgn は format を持たない例 (AST の確かめ用) で、decode と encode の対象ではない。
+
+| .bgn | 内容 |
+|---|---|
+| example: `ast_step/step1`、`ast_step/step2` | file の段の式 |
+| example: `feature_test/for_in` | file の段の `for` |
