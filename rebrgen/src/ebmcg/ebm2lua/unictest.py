@@ -35,15 +35,23 @@ local input = assert(io.open(input_path, "rb"))
 local data = input:read("a")
 input:close()
 
+-- an error of the generated code is a table with its kind (ADR 0074)
+local function say(e)
+    if type(e) == "table" and e.kind then
+        return e.kind .. ": " .. tostring(e)
+    end
+    return tostring(e)
+end
+
 local ok, object = xpcall(format.decode, debug.traceback, data)
 if not ok then
-    io.stderr:write("Decode error: " .. tostring(object) .. "\n")
+    io.stderr:write("Decode error: " .. say(object) .. "\n")
     os.exit(10)
 end
 local encoded
 ok, encoded = xpcall(object.encode, debug.traceback, object)
 if not ok then
-    io.stderr:write("Encode error: " .. tostring(encoded) .. "\n")
+    io.stderr:write("Encode error: " .. say(encoded) .. "\n")
     os.exit(20)
 end
 local output = assert(io.open(output_path, "wb"))

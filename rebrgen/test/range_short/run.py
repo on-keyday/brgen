@@ -120,6 +120,7 @@ KINDS = {
     "ebm2julia": (r"^(Decode error: )?shortInput: ", r"^(Decode error: )?invalid: "),
     "ebm2ada": (r"^(Decode error: )?SHORT_INPUT: ", r"^(Decode error: )?INVALID: "),
     "ebm2cpp": (r"^(Decode failed: )?short_input: ", r"^(Decode failed: )?invalid: "),
+    "ebm2lua": (r"^(Decode error: )?SHORT_INPUT: ", r"^(Decode error: )?INVALID: "),
 }
 NOT_SUPPORTED = {"ebm2wuffs": ("from_bytes.bgn", "at_offset.bgn")}
 RUNNERS = [
@@ -129,7 +130,7 @@ RUNNERS = [
     "ebm2rattle", "ebm2go:std-io", "ebm2go:slice-io", "ebm2go:append-io", "ebm2go:bit-stream",
     "ebm2nim:default", "ebm2nim:danger", "ebm2d:default", "ebm2d:release", "ebm2php", "ebm2dart",
     "ebm2ts:typescript", "ebm2ts:javascript", "ebm2ts:typescript-bigint",
-    "ebm2odin:default", "ebm2odin:speed", "ebm2julia:default", "ebm2julia:release", "ebm2ada", "ebm2cpp",
+    "ebm2odin:default", "ebm2odin:speed", "ebm2julia:default", "ebm2julia:release", "ebm2ada", "ebm2cpp", "ebm2lua",
 ]
 
 
