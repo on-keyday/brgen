@@ -40,6 +40,11 @@ decode の `error.EndOfStream` は「続きがあれば進めるかもしれな�
 入力の値の `+` `-` `*` が型に入らない時と、shift の量が型の bit 数以上の時も、decode と encode は panic せず `error.ValidationFailed` を返す。
 error を返せない関数 (.bgn の `fn`、getter、setter) の中の計算だけは検査しないので、Debug と ReleaseSafe では panic、ReleaseFast では未定義になりうる。
 
+## 失敗しうる関数
+
+.bgn の `fn` で、検査や `error(...)` で失敗しうるもの (ADR 0057) は `anyerror!T` を返し、呼ぶ側は `try` で受ける。
+失敗は呼んだ decode / encode の失敗になり、error は `error.ValidationFailed`。失敗しない `fn` は今までどおり `T` を返す。
+
 ## setter
 
 bit を詰めた field は Zig の `u4` などの型で持つので、入らない値は型で断られる (encode に「bit 数に入らない」は無い)。
