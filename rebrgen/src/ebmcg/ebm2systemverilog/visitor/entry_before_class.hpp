@@ -168,12 +168,15 @@ DEFINE_VISITOR(entry_before) {
     // `T'(x)`: a cast of SystemVerilog to a type of one name
     config.type_cast_custom = [](Context_Expression_TYPE_CAST& ctx) -> expected<Result> {
         using namespace CODEGEN_NAMESPACE;
-        if (auto call = ctx.type_cast_desc.cast_call()) {
-            return pass;
-        }
         MAYBE(to, ctx.get(ctx.type));
-        MAYBE(source, ctx.visit(ctx.type_cast_desc.source_expr));
-        MAYBE(from_expr, ctx.get(ctx.type_cast_desc.source_expr));
+        // a cast by a function (`x.u32()`): its value, of the type when it is not that
+        auto call = ctx.type_cast_desc.cast_call();
+        auto source_ref = call ? call->id : ctx.type_cast_desc.source_expr;
+        MAYBE(source, ctx.visit(source_ref));
+        MAYBE(from_expr, ctx.get(source_ref));
+        if (call && get_id(from_expr.body.type) == get_id(ctx.type)) {
+            return source;
+        }
         MAYBE(from, ctx.get(from_expr.body.type));
         if (to.body.kind == ebm::TypeKind::STRUCT_UNION) {
             // a class is a BgnAny
@@ -351,6 +354,7 @@ DEFINE_VISITOR(entry_before) {
             case ebm::TypeKind::ARRAY:
                 return Result("'{default: 0}");
             case ebm::TypeKind::STRUCT:
+            case ebm::TypeKind::RECURSIVE_STRUCT:
                 // a new one of the class: the default is where a value is assigned
                 return Result("new");
             case ebm::TypeKind::VECTOR:
@@ -358,6 +362,28 @@ DEFINE_VISITOR(entry_before) {
             case ebm::TypeKind::STRUCT_UNION:
                 // a union holds no member until one is chosen
                 return Result("null");
+            case ebm::TypeKind::VARIANT: {
+                // a union of values of one type is that type
+                auto desc = type.body.variant_desc();
+                if (!desc || is_nil(desc->common_type)) {
+                    return unexpect_error("ebm2systemverilog: a union of values without a common type is not supported yet");
+                }
+                return as_DEFAULT_VALUE(ctx, desc->common_type);
+            }
+            case ebm::TypeKind::PTR:
+            case ebm::TypeKind::OPTIONAL: {
+                // a getter gives the value, not a pointer: when the property is not there, the
+                // default of its type (null for a class). IS_PRESENT tests the fields that select it
+                auto inner = type.body.kind == ebm::TypeKind::PTR ? type.body.pointee_type() : type.body.inner_type();
+                if (!inner) {
+                    return unexpect_error("ebm2systemverilog: a pointer or an optional without its type");
+                }
+                MAYBE(inner_type, ctx.get(*inner));
+                if (inner_type.body.kind == ebm::TypeKind::STRUCT || inner_type.body.kind == ebm::TypeKind::RECURSIVE_STRUCT || inner_type.body.kind == ebm::TypeKind::STRUCT_UNION) {
+                    return Result("null");
+                }
+                return as_DEFAULT_VALUE(ctx, *inner);
+            }
             case ebm::TypeKind::ENCODER_RETURN:
             case ebm::TypeKind::DECODER_RETURN:
                 return Result("null");
@@ -693,10 +719,15 @@ DEFINE_VISITOR(entry_before) {
         using namespace CODEGEN_NAMESPACE;
         MAYBE(prop_info, analyze_property_member_access(ctx, ctx.member, false));
         if (prop_info) {
-            if (!prop_info->inner_anon || !prop_info->getter || is_nil(prop_info->getter->parent_format)) {
+            if (!prop_info->getter || is_nil(prop_info->getter->parent_format)) {
                 return pass;
             }
-            return CODE("this.", ctx.identifier(prop_info->getter_ref), "(", prop_info->getter_params.state_args, ")");
+            // a property is its getter; that of a member of a union is in the format of the union
+            if (prop_info->inner_anon) {
+                return CODE("this.", ctx.identifier(prop_info->getter_ref), "(", prop_info->getter_params.state_args, ")");
+            }
+            MAYBE(base, ctx.visit(ctx.base));
+            return CODE(base.to_writer(), ".", ctx.identifier(prop_info->getter_ref), "(", prop_info->getter_params.state_args, ")");
         }
         auto member_stmt = ctx.template get_field<"member.body.id.instance">();
         if (!member_stmt || member_stmt->body.kind != ebm::StatementKind::FIELD_DECL) {
