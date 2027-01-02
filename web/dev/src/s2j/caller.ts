@@ -110,6 +110,10 @@ const argConverter = Object.freeze({
         }
         return args;
     },
+    [RequestLanguage.KAITAI_STRUCT] : (opt :CallOption) => {
+        const args :string[] = [];
+        return args;
+    },
     [RequestLanguage.BINARY_MODULE] : (opt :BMGenOption) => {
         const args :string[] = [];
         if(opt.print_instruction){
@@ -199,6 +203,10 @@ export const getRustCode = (factory :IWorkerFactory,id :TraceID,sourceCode :stri
 
 export const getTSCode = (factory :IWorkerFactory,id :TraceID,sourceCode :string,options :TSOption) => {
     return getLanguage(factory,id,sourceCode,RequestLanguage.TYPESCRIPT,options)
+}
+
+export const getKaitaiStructCode = (factory :IWorkerFactory,id :TraceID,sourceCode :string,options :CallOption) => {
+    return getLanguage(factory,id,sourceCode,RequestLanguage.KAITAI_STRUCT,options)
 }
 
 export const getBinaryModule = (factory :IWorkerFactory,id :TraceID,sourceCode :string,options :BMGenOption) => {

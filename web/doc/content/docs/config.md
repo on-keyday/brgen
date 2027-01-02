@@ -122,6 +122,10 @@ weight: 1
         "-map-word",
         "Udpheader=UDPHeader"
       ]
+    },
+    {
+      "generator": "./tool/json2kaitai",
+      "output_dir": "./ignore/example/kaitai/"
     }
   ]
 }
@@ -258,6 +262,10 @@ This document describes the schema for the configuration file of brgen (Binary E
         "-map-word",
         "Udpheader=UDPHeader"
       ]
+    },
+    {
+      "generator": "./tool/json2kaitai",
+      "output_dir": "./ignore/example/kaitai/"
     }
   ]
 }

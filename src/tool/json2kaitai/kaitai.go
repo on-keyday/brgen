@@ -121,6 +121,9 @@ func (g *Generator) GenerateAttribute(c *Type, s *ast.StructType) error {
 					seq := g.NextSeq()
 					name := fmt.Sprintf("anonymous%d", seq)
 					newTy := &Type{}
+					if c.Types == nil {
+						c.Types = map[string]*Type{}
+					}
 					c.Types[name] = newTy
 					err := g.GenerateAttribute(newTy, s)
 					if err != nil {
@@ -189,6 +192,9 @@ func (g *Generator) Generate(id string, root *ast.Program) (*Type, error) {
 		}
 	}
 	sorted := gen.TopologicalSortFormat(root)
+	if len(sorted) == 0 {
+		return nil, fmt.Errorf("there is no format to write")
+	}
 	err := g.GenerateAttribute(kaitai, sorted[0].Body.StructType)
 	if err != nil {
 		return nil, err

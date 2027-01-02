@@ -44,6 +44,10 @@
       ]
     },
     {
+      "generator": "./tool/json2kaitai",
+      "output_dir": "./ignore/example/kaitai/"
+    },
+    {
       "generator": "./tool/src2json",
       "output_dir": "/dev/stdout",
       "args": [

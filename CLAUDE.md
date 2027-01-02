@@ -104,7 +104,7 @@ cargo test --manifest-path astlib/ast2rust/Cargo.toml
 ### Code generators (`src/tool/`)
 - `src2json` — C++ binary: parses `.bgn` → JSON AST. Main entry for the whole pipeline.
 - `json2cpp2`, `json2c`, `json2ts`, `json2vm`, `json2vm2` — C++-implemented generators
-- `json2go`, `json2kaitai`, `json2mermaid`, `json2graphviz` — Go-implemented generators (`json2kaitai` is the older one, kept but not in the Playground; `nast2kaitai` took its place)
+- `json2go`, `json2kaitai`, `json2mermaid`, `json2graphviz` — Go-implemented generators (`json2kaitai` leaves out what it cannot write; `nast2kaitai` is the newer one)
 - `json2rust` — Rust/wasm-pack generator
 - `brgen` — Go driver binary that reads `brgen.json` and dispatches to generators
 - `gen/` — tools that **generate** the AST manipulation libraries (`gen_ast2go`, `gen_ast2ts`, `gen_ast2rust`, etc.)
@@ -128,7 +128,7 @@ Worker architecture (browser mode):
 
 Worker types by runtime:
 - **Emscripten WASM** (src2json, json2cpp2, json2c, json2ts): `ccall("emscripten_main", ...)` with URL-encoded args
-- **Go WASM** (json2go): `go.json2goGenerator(sourceCode, args)`
+- **Go WASM** (json2go, json2kaitai): `go.json2goGenerator(sourceCode, args)`
 - **wasm-pack/Rust** (json2rust): `json2rust(sourceCode)` directly
 
 Server mode (`web/dev/src/server/`):
