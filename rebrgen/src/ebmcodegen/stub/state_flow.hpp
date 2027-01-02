@@ -870,6 +870,165 @@ namespace ebmcodegen::util {
         return found;
     }
 
+    // A name of each case of a union, from the condition that chooses it, in the order of the cases
+    // (the same as the labels of nast2ts): a value is its decimal value, an enum member its name,
+    // a range `2..4` (`2..`, `..4`), several values joined with ", ", and `..` the case of `..` or else.
+    // A condition that is not a value of the target of a match nor `field == value` is `case<k>`
+    // (k the place of the case, 1 first), which moves when a case is put before it.
+    inline std::vector<std::string> union_case_labels(const ebmgen::MappingTable& mapping, const ebm::Type& union_type) {
+        std::vector<std::string> labels;
+        auto desc = union_type.body.struct_union_desc();
+        if (!desc) {
+            return labels;
+        }
+        const auto count = desc->variant_desc.members.container.size();
+        for (size_t i = 0; i < count; i++) {
+            labels.push_back(std::format("case{}", i + 1));
+        }
+        auto match_stmt = mapping.get_statement(desc->lowered_match_statement.id);
+        auto match = match_stmt ? match_stmt->body.match_statement() : nullptr;
+        if (!match || match->branches.container.size() != count) {
+            return labels;  // the cases are not known one by one
+        }
+        std::function<std::optional<std::string>(ebm::ExpressionRef)> value = [&](ebm::ExpressionRef ref) -> std::optional<std::string> {
+            auto expr = mapping.get_expression(ref);
+            if (!expr) {
+                return std::nullopt;
+            }
+            auto& b = expr->body;
+            switch (b.kind) {
+                case ebm::ExpressionKind::LITERAL_INT:
+                    return std::to_string(b.int_value()->value());
+                case ebm::ExpressionKind::LITERAL_INT64:
+                    return std::to_string(static_cast<std::int64_t>(*b.int64_value()));
+                case ebm::ExpressionKind::LITERAL_BOOL:
+                    return *b.bool_value() ? "true" : "false";
+                case ebm::ExpressionKind::LITERAL_CHAR:
+                    return std::to_string(b.char_value()->value());
+                case ebm::ExpressionKind::LITERAL_STRING: {
+                    auto str = mapping.get_string_literal(*b.string_value());
+                    if (!str) {
+                        return std::nullopt;
+                    }
+                    return "\"" + str->body.data + "\"";
+                }
+                case ebm::ExpressionKind::ENUM_MEMBER: {
+                    auto member = mapping.get_expression(*b.member());
+                    auto id = member ? member->body.id() : nullptr;
+                    auto name = id ? mapping.get_identifier(*id) : nullptr;
+                    if (!name) {
+                        return std::nullopt;
+                    }
+                    return name->body.data;
+                }
+                case ebm::ExpressionKind::UNARY_OP: {
+                    if (*b.uop() != ebm::UnaryOp::minus_sign) {
+                        return std::nullopt;
+                    }
+                    auto inner = value(*b.operand());
+                    if (!inner) {
+                        return std::nullopt;
+                    }
+                    return "-" + *inner;
+                }
+                case ebm::ExpressionKind::TYPE_CAST:
+                    return value(b.type_cast_desc()->source_expr);
+                default:
+                    return std::nullopt;
+            }
+        };
+        auto is_wildcard = [&](ebm::ExpressionRef ref) {
+            auto expr = mapping.get_expression(ref);
+            return expr && expr->body.kind == ebm::ExpressionKind::RANGE && is_nil(*expr->body.start()) && is_nil(*expr->body.end());
+        };
+        // one value of a match: 1, 2..4, 2.., ..4
+        auto match_value = [&](ebm::ExpressionRef ref) -> std::optional<std::string> {
+            auto expr = mapping.get_expression(ref);
+            if (expr && expr->body.kind == ebm::ExpressionKind::RANGE) {
+                std::string a, z;
+                if (!is_nil(*expr->body.start())) {
+                    auto v = value(*expr->body.start());
+                    if (!v) {
+                        return std::nullopt;
+                    }
+                    a = *v;
+                }
+                if (!is_nil(*expr->body.end())) {
+                    auto v = value(*expr->body.end());
+                    if (!v) {
+                        return std::nullopt;
+                    }
+                    z = *v;
+                }
+                return a + ".." + z;
+            }
+            return value(ref);
+        };
+        auto is_field = [&](ebm::ExpressionRef ref) {
+            auto expr = mapping.get_expression(ref);
+            return expr && (expr->body.kind == ebm::ExpressionKind::IDENTIFIER || expr->body.kind == ebm::ExpressionKind::MEMBER_ACCESS);
+        };
+        for (size_t i = 0; i < count; i++) {
+            auto branch = mapping.get_statement(match->branches.container[i]);
+            auto b = branch ? branch->body.match_branch() : nullptr;
+            if (!b) {
+                continue;
+            }
+            const auto cond = b->condition.cond;
+            if (is_wildcard(cond)) {
+                labels[i] = "..";
+                continue;
+            }
+            auto expr = mapping.get_expression(cond);
+            if (!is_nil(match->target)) {
+                if (expr && expr->body.kind == ebm::ExpressionKind::OR_COND) {
+                    std::string joined;
+                    bool all = true;
+                    for (auto& e : expr->body.or_cond()->container) {
+                        auto part = match_value(e);
+                        if (!part) {
+                            all = false;
+                            break;
+                        }
+                        joined = joined.empty() ? *part : joined + ", " + *part;
+                    }
+                    if (all) {
+                        labels[i] = joined;
+                    }
+                }
+                else if (auto part = match_value(cond)) {
+                    labels[i] = *part;
+                }
+                continue;
+            }
+            // a chain of if / elif / else: `field == value`
+            if (expr && expr->body.kind == ebm::ExpressionKind::BINARY_OP && *expr->body.bop() == ebm::BinaryOp::equal) {
+                auto l = *expr->body.left();
+                auto r = *expr->body.right();
+                for (auto [f, v] : {std::pair{l, r}, std::pair{r, l}}) {
+                    if (!is_field(f)) {
+                        continue;
+                    }
+                    if (auto part = value(v)) {
+                        labels[i] = *part;
+                        break;
+                    }
+                }
+            }
+        }
+        // two cases of one name (`if a == 1` and `elif b == 1`) cannot be told apart by it: they are case<k>
+        std::unordered_map<std::string, size_t> uses;
+        for (auto& label : labels) {
+            uses[label]++;
+        }
+        for (size_t i = 0; i < count; i++) {
+            if (uses[labels[i]] > 1) {
+                labels[i] = std::format("case{}", i + 1);
+            }
+        }
+        return labels;
+    }
+
     // The fields of the unions (not state variables) whose case a state chooses (union_case_reads_state).
     // Their getters ask which case the union holds (HOLDS_ALTERNATIVE, ADR 0089), so a language whose
     // union does not tell its case by itself keeps a tag for these unions only.

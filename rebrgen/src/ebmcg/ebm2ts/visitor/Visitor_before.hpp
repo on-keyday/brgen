@@ -11,7 +11,7 @@ bool use_safe_integer_helpers = false;
 bool use_append_helper = false;  // brgen_append is used
 bool use_bytes_equal_helper = false;
 bool use_present_helper = false;
-// the fields of the unions whose case a state chooses (ts_union_has_tag, ADR 0089); filled on the first question
+// the fields of the unions whose case a state chooses (union_fields_whose_case_reads_state), which keep $kind even with --omit-union-tag (ts_union_has_tag); filled on the first question
 std::optional<std::unordered_set<std::uint64_t>> unions_with_tag;
 // expressions being rendered where an absent (null) property value is allowed
 std::vector<ebm::ExpressionRef> nullable_reads;

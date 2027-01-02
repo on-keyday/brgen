@@ -15,6 +15,7 @@ ebm2ts -i frame.ebm -o frame.ts
 ebm2ts -i frame.ebm --javascript -o frame.js   # 型の無い JavaScript
 ebm2ts -i frame.ebm --use-bigint -o frame.ts   # 64 bit の整数を bigint で持つ
 ebm2ts -i frame.ebm --trace -o frame.ts        # 読んだ項目の位置を、渡した object に知らせる (exec_model の `--trace`)
+ebm2ts -i frame.ebm --omit-union-tag -o frame.ts  # union の枝の object に $kind を足さない (次の「union の枝」)
 ```
 
 format は interface と、`<Format>_decode(io)` と `<Format>_encode(io, value)` になる。`io` は `{ view: DataView, offset: number }` で、読み書きすると `offset` が進む。
@@ -86,6 +87,53 @@ try {
 `bgnMissing()`、`bgnPlacedIn()`、`bgnInRange()`、`bgnInWholeInput()`、`bgnInBytes()`、`bgnOverRange()`、
 `bgnInEncode()` と、`_` で始まる field は、生成した code のための物で、別の file の生成した code から呼べるように public にしてある。
 
+## union の枝 (`$kind`)
+
+条件で枝が決まる field (`match` や `if` の中の field) は、枝ごとの object の union になる。その object は、どの枝かを
+`$kind` に持つ。値は、その枝の条件の綴り (nast2ts と同じ): 値は 10 進 (`"1"`)、enum の member はその名前 (`"A"`)、
+範囲は `"2..4"` (`"2.."`、`"..4"`)、いくつかの値は `", "` で繋いだ物 (`"1, 2"`)、`..` と else は `".."`。
+
+```bgn
+format P:
+    t :u8
+    match t:
+        1 => x :u8
+        2 => y :u16
+```
+
+```ts
+interface P_t_1 { $kind: "1"; x: number; }
+interface P_t_2 { $kind: "2"; y: number; }
+export interface P { t: number; field46?: P_t_1 | P_t_2; }
+```
+
+- decode とセッターが `$kind` を書く。セッターは、別の枝の object が入っていると、その枝の新しい object に置き換える。
+- encode は、条件が選ぶ枝と `$kind` が違うと `BgnError` (kind `VALUE`、「the union holds another case than its condition
+  chooses」) を投げる。前は、別の枝の object の値を読んで書いていた。
+- ゲッターは、別の枝の object には `null` を返す。
+- 値でない条件 (`x > 3`、`a == b + 1` など) の枝と、同じ綴りになる枝は `"case<k>"` (k は何番目の枝か、1 から)。
+  これは、前に枝を足すと変わる。program は `$kind` の値を比べるより、ゲッター (`null` か) か、object の型で見る方が良い。
+- `--omit-union-tag` では足さない (state で枝が決まる union には残る。ゲッターがそれを見る)。その時は、別の枝の
+  object を encode しても気付かない。
+
+### 利用者が直す事 (`$kind` より前の生成物から)
+
+枝の object を手で作る所は、`$kind` を足す。TypeScript では足さないと型の error になる。セッターで入れる所は直さなくてよい。
+
+```ts
+// 前
+const p: P = { t: 2, field46: { y: 300 } };
+// 後
+const p: P = { t: 2, field46: { $kind: "2", y: 300 } };
+// あるいは、セッターで
+const q: P = { t: 2 };
+P_set_y(q, 300);
+```
+
+- `case_of_<union>` (ADR 0089 で、state で枝が決まる union にだけ足していた) は無くなった。それを読んでいた所は、
+  `$kind` かゲッターを見る。
+- object の key を全部なめる program (表示、比較) には `$kind` が増える。`$` で始まる key を飛ばす。
+
 ## 利用者が直す事 (ADR 0089 より前の生成物から)
 
 - state の値で枝が決まる union の field のゲッターは、state を取らなくなった。`Format_get_value(v, state)` は `Format_get_value(v)`。
@@ -93,5 +141,4 @@ try {
 - ゲッターは、decode かセッターがその値に入れた枝を見る。decode の時の state を覚えて渡す事は要らない
   (前は、違う state を渡すと、入っている値があっても「無い」が返った)。何も decode もセッターもしていない値では「無い」。
 - セッター、encode、decode は今までどおり state を取る。
-- state で枝が決まる union を持つ struct には `case_of_<union>?: number` が足される。decode とセッターが書き (k 番目の枝は k)、ゲッターが見る。
-  利用者は書かない。union の値はセッターで入れる。
+- state で枝が決まる union は、その枝の object に `$kind` を持つ (次の節)。利用者は union の値をセッターで入れる。

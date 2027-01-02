@@ -67,7 +67,7 @@ NO_TEXT = {"c", "cpp", "zig", "llvm", "hike"}
 NO_FIELD_AT_END = {"lua": "unexpected EOF", "php": "unexpected EOF"}
 # encode does not see it either: TypeScript sees that there is no arm, but not that the object of another arm is
 # there. It writes a 0 for the field
-KNOWN = {("ts", "no_arm"): ("020500", "020500")}
+KNOWN = {}
 
 
 def cases(lang: str) -> list:

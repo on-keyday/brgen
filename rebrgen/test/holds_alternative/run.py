@@ -12,12 +12,12 @@ The getter takes no state. Each language:
 - decodes [2] with x = 0 (no branch): none.
 
 Each decode is into a new object. Besides the default form, it checks the forms of a union that does not tell
-which branch it holds by itself: C and LLVM with --omit-union-tag keep the tag of this union, TypeScript has
-case_of_<union>, and Go with config.go.union = "noheap" has caseOf.
+which branch it holds by itself: C and LLVM with --omit-union-tag keep the tag of this union, TypeScript has $kind in
+the object of each arm (with --omit-union-tag, in those of this union), and Go with config.go.union = "noheap" has caseOf.
 
 Usage (from rebrgen/, after the tools are built into tool/):
 
-    python test/holds_alternative/run.py [-l c,c-omit,llvm,llvm-omit,go,go-noheap,rust,python,ts,zig,hike,hike-omit] [-j N] [--keep] [--ebmgen PATH]
+    python test/holds_alternative/run.py [-l c,c-omit,llvm,llvm-omit,go,go-noheap,rust,python,ts,ts-omit,zig,hike,hike-omit] [-j N] [--keep] [--ebmgen PATH]
 """
 
 import argparse
@@ -186,6 +186,7 @@ PROGRAMS = {
     "rust": ("rust", [], "probe.bgn", program_rust),
     "python": ("python", [], "probe.bgn", program_python),
     "ts": ("ts", [], "probe.bgn", program_ts),
+    "ts-omit": ("ts", ["--omit-union-tag"], "probe.bgn", program_ts),
     "zig": ("zig", [], "probe.bgn", program_zig),
     "hike": ("hike", [], "probe.bgn", program_hike),
     # the union whose case a state chooses keeps caseOf

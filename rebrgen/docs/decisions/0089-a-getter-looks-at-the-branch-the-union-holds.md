@@ -64,7 +64,7 @@ func (l *LongPacketHeader) Initial() *InitialPacketHeader
 - 枝を見分けられない形の union は、state で枝が決まる物だけ、どの枝かを持つ。他の union は 1 byte も変わらない。
   - 「state で枝が決まる」の判定は 1 つ: `ebmcodegen::util::union_case_reads_state` (`stub/state_flow.hpp`。その union の枝の条件が state を読むか)。field の一覧は `union_fields_whose_case_reads_state`。
   - C の `--omit-union-tag`: その union の `case_of_*` は残す。文書と `--help` に書く。
-  - TypeScript: union は object の `A | B` で、どの枝かを持たない。それを持つ struct に `case_of_<union>?: number` を足し、decode とセッターが書く (k 番目の枝は k、無ければ未設定)。
+  - TypeScript: union は object の `A | B` で、どの枝かを持たない。枝の object に `$kind` (枝の条件の綴り、nast2ts と同じ。`ebmcodegen::util::union_case_labels`) を足し、decode とセッターが書く。LLVM と Hike と同じく、全ての union に有り、encode とゲッターもそれを見る。`--omit-union-tag` では state で枝が決まる union にだけ残る。初めは struct に `case_of_<union>?: number` を足していたが、`$kind` に置き換えた。
   - Go の `config.go.union = "noheap"`: 全ての枝を並べた struct に `caseOf` を足す (k 番目の枝は k、無ければ 0)。
   - Hike: 全ての枝を並べた struct に `caseOf` を足す (k 番目の枝は k、無ければ 0)。LLVM と同じく、枝に field が有る union には全て有り、encode とゲッターもそれを見る (他の枝の値を書かない)。`--omit-union-tag` では state で枝が決まる union にだけ残る。
   - Z3: どの枝を持つかを形にしないので、それぞれの `HOLDS_ALTERNATIVE` を名前の付いた `z3.Bool` にする。
@@ -79,7 +79,7 @@ func (l *LongPacketHeader) Initial() *InitialPacketHeader
     - x == 1、kind == 2 で decode した object は、後の枝を持っている。
     - 利用者が kind を 1 に書き換えると、前 (x == 1 を渡す) は前の枝を選び、それを持っていないので「無い」。
     - 後は前の枝を持っていないので飛ばし、後の枝の値を返す。object に実際に入っている値で、嘘の値ではない。
-    - 試験: `test/holds_alternative/run.py` (C、C の `--omit-union-tag`、Go、Go の noheap、Rust、Python、TypeScript、Zig)。
+    - 試験: `test/holds_alternative/run.py` (C、C の `--omit-union-tag`、LLVM と LLVM の `--omit-union-tag`、Go、Go の noheap、Rust、Python、TypeScript と TypeScript の `--omit-union-tag`、Zig、Hike と Hike の `--omit-union-tag`)。
       decode していない値、後の枝の decode、その後の kind の書き換え、前の枝の decode、どの枝も選ばない decode を読む。
 - decode していない object では、union はどの枝も持っていない (全言語の既定値)。前も後も「無い」。
 - セッターで入れた値は、前に同じ state を渡していたのと同じ答え。

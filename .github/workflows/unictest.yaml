@@ -165,7 +165,7 @@ jobs:
               two_formats/run.py
               setter_bounds/run.py
               setter_arm_range/run.py
-              holds_alternative/run.py -l c,c-omit,llvm,llvm-omit,go,go-noheap,rust,python,ts,zig
+              holds_alternative/run.py -l c,c-omit,llvm,llvm-omit,go,go-noheap,rust,python,ts,ts-omit,zig
               subrange_length/run.py
               encode_range/run.py
               union_tag/run.py

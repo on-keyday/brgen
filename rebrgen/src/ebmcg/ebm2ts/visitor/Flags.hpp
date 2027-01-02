@@ -29,3 +29,4 @@ FILE_EXTENSIONS(".ts");
 WEB_UI_NAME("typescript2");
 DEFINE_BOOL_FLAG(javascript, false, "javascript,j", "Emit plain JavaScript (strip TypeScript type annotations)");
 DEFINE_BOOL_FLAG(use_bigint, false, "use-bigint", "Use bigint for 64-bit integers (otherwise number, losing precision above 2^53)");
+DEFINE_BOOL_FLAG(omit_union_tag, false, "omit-union-tag", "Do not add $kind, which names the arm the object of a union is: encode and the getters choose the case by its condition, and an object of another case is not noticed. A union whose case a state chooses keeps it");

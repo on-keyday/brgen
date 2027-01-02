@@ -17,8 +17,8 @@ Usage (from rebrgen/, after the tools are built into tool/):
 
     python test/union_other_case/run.py [-l go,llvm,ts,hike] [--keep] [--ebmgen PATH]
 
-Without -l: go and llvm. hike needs hikec (HIKEC, or HIKE_ROOT with hikec at its root); ts does not
-notice the other case yet. The exit code is 1 when a case fails.
+Without -l: go, llvm and ts. hike needs hikec (HIKEC, or HIKE_ROOT with hikec at its root).
+The exit code is 1 when a case fails.
 """
 
 import argparse
@@ -200,7 +200,7 @@ def run(lang: str, work: pl.Path, ebm: pl.Path):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("-l", "--languages", default="go,llvm")
+    parser.add_argument("-l", "--languages", default="go,llvm,ts")
     parser.add_argument("--keep", action="store_true", help="keep the work directory")
     parser.add_argument("--ebmgen", default=str(WORK_DIR / "tool" / "ebmgen"), help="the ebmgen to test (default: tool/ebmgen)")
     args = parser.parse_args()
