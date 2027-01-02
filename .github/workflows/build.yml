@@ -863,7 +863,11 @@ jobs:
           path: "./unictest-results"
       - name: Copy unictest results
         run: |
-          cp -a ./unictest-results ./web/public/unictest-results
+          # test_results.json is more than a browser can load: the page reads an index, and the
+          # output of a test when it is opened. The whole file is in the artifact.
+          mkdir -p ./web/public/unictest-results
+          cp ./unictest-results/*.html ./web/public/unictest-results/
+          python3 rebrgen/script/split_unictest_results.py ./unictest-results/test_results.json ./web/public/unictest-results
       - name: Pack server kit
         if: matrix.env == 'production'
         run: |
