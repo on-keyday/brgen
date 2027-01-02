@@ -1,0 +1,21 @@
+# A fn reads a field that each arm has, in another width, where a state chooses the arm. The fn is not given
+# the state: the value is the one of the arm that the object holds.
+state ArmState:
+    wide :u8
+
+arm_state :ArmState
+
+format Item:
+    if arm_state.wide == 1:
+        value :u16
+    else:
+        value :u8
+    fn get() -> u16:
+        return value
+
+format StateArmsInFn:
+    wide :u8
+    arm_state.wide = wide
+    item :Item
+    same :u16
+    item.get() == same

@@ -20080,5 +20080,37 @@
         "source": "$WORK_DIR/src/test/index_checks.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "state_arms_in_fn_narrow",
+        "binary": "$WORK_DIR/test/binary_data/state_arms_in_fn/narrow.dat",
+        "format_name": "StateArmsInFn",
+        "source": "$WORK_DIR/src/test/state_arms_in_fn.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "state_arms_in_fn_wide",
+        "binary": "$WORK_DIR/test/binary_data/state_arms_in_fn/wide.dat",
+        "format_name": "StateArmsInFn",
+        "source": "$WORK_DIR/src/test/state_arms_in_fn.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "state_arms_in_fn_narrow_other",
+        "binary": "$WORK_DIR/test/binary_data/state_arms_in_fn/narrow_other.dat",
+        "format_name": "StateArmsInFn",
+        "source": "$WORK_DIR/src/test/state_arms_in_fn.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "state_arms_in_fn_wide_other",
+        "binary": "$WORK_DIR/test/binary_data/state_arms_in_fn/wide_other.dat",
+        "format_name": "StateArmsInFn",
+        "source": "$WORK_DIR/src/test/state_arms_in_fn.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
