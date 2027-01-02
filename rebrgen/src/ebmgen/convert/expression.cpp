@@ -795,14 +795,17 @@ namespace ebmgen {
                 return {};
             }
         }
-        if (may_read_stream(node->expr) || may_read_stream(node->index)) {
-            return {};
+        // with should_hoist_all, what is read is in a variable
+        if ((may_read_stream(node->expr) || may_read_stream(node->index)) && !ctx.state().should_hoist_all()) {
+            return unexpect_error("{}:{}: the index reads the stream here, so it cannot be checked; read it into a field or a variable first",
+                                  ctx.state().get_source_file(node->loc.file), node->loc.line);
         }
         MAYBE(index_expr, ctx.repository().get_expression(index_ref));
         const auto index_type = index_expr.body.type;
         MAYBE(itype, ctx.repository().get_type(index_type));
-        if (itype.body.kind != ebm::TypeKind::INT && itype.body.kind != ebm::TypeKind::UINT) {
-            return {};
+        if (itype.body.kind != ebm::TypeKind::INT && itype.body.kind != ebm::TypeKind::UINT &&
+            itype.body.kind != ebm::TypeKind::USIZE) {
+            return unexpect_error("{}:{}: an index is an integer, not {}", ctx.state().get_source_file(node->loc.file), node->loc.line, to_string(itype.body.kind));
         }
         EBMU_BOOL_TYPE(bool_type);
         EBMU_UINT_TYPE(u64_t, 64);
@@ -1678,6 +1681,14 @@ namespace ebmgen {
         }
         EBMA_CONVERT_EXPRESSION(base_ref, node->expr);
         EBMA_CONVERT_EXPRESSION(index_ref, node->index);
+        MAYBE(index_expr, ctx.repository().get_expression(index_ref));
+        const auto index_type = index_expr.body.type;
+        MAYBE(itype, ctx.repository().get_type(index_type));
+        if (itype.body.kind == ebm::TypeKind::ENUM) {  // not an integer in most of the targets
+            EBMU_UINT_TYPE(u64_t, 64);
+            EBM_CAST(as_integer, u64_t, index_type, index_ref);
+            index_ref = as_integer;
+        }
         body.base(base_ref);
         body.index(index_ref);
         if (ctx.state().can_add_guard()) {
@@ -1917,6 +1928,13 @@ namespace ebmgen {
                 }
                 EBMA_ADD_STATEMENT(io_statement_ref, std::move(decode_info));
                 body.io_statement(io_statement_ref);
+                if (ctx.state().should_hoist_all()) {
+                    // a check may use the value too: it is read once, in front of the statement
+                    EBMA_ADD_EXPR(value, std::move(body));
+                    MAYBE(variable, hoist_value(ctx, value));
+                    MAYBE(variable_expr, ctx.repository().get_expression(variable));
+                    body = variable_expr.body;
+                }
                 break;
             }
             case ast::IOMethod::output_put: {

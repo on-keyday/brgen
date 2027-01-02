@@ -1,5 +1,6 @@
 /*license*/
 #include "../converter.hpp"
+#include "float.hpp"
 #include "helper.hpp"
 #include <core/ast/tool/ident.h>
 #include <core/ast/traverse.h>
@@ -212,6 +213,25 @@ namespace ebmgen {
 
     bool has_failing_call(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node) {
         return find_failing_call(ctx, node) != nullptr;
+    }
+
+    bool must_hoist_all(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node) {
+        if (has_failing_call(ctx, node)) {
+            return true;
+        }
+        std::set<const ast::Node*> visited;
+        bool found = false;
+        std::function<void(const std::shared_ptr<ast::Node>&)> walk = [&](const std::shared_ptr<ast::Node>& n) {
+            if (found || !n || ast::as<ast::Type>(n) || !visited.insert(n.get()).second) {
+                return;
+            }
+            if (auto index = ast::as<ast::Index>(n); index && ast::as<ast::ArrayType>(index->expr->expr_type)) {
+                found = may_read_stream(index->expr) || may_read_stream(index->index);
+            }
+            ast::traverse(n, walk);
+        };
+        walk(node);
+        return found;
     }
 
     expected<void> check_branch_condition(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& cond) {

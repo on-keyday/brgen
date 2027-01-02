@@ -1397,6 +1397,9 @@ namespace ebmgen {
     // convert/known_condition.cpp: notes the places in functions that need no check
     void find_known_conditions(ConverterContext& ctx, const std::shared_ptr<ast::Node>& root);
     bool has_failing_call(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node);
+    // whether every call and every read of the stream goes in front of the statement (GuardScope): it has
+    // a call that can fail, or an index that is read from the stream and has to be checked before its use
+    bool must_hoist_all(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node);
     // The condition of a branch that has fields: the accessors of the fields evaluate it too, and
     // have no way to report a failure
     expected<void> check_branch_condition(ConverterContext& ctx, const std::shared_ptr<ast::Expr>& cond);

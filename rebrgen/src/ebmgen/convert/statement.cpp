@@ -175,7 +175,7 @@ namespace ebmgen {
     // the checks of its own expressions in a block before it.
     expected<ebm::StatementRef> convert_guarded_statement(ConverterContext& ctx, const std::shared_ptr<ast::Node>& node) {
         GuardScope scope;
-        scope.hoist_all = has_failing_call(ctx, node);
+        scope.hoist_all = must_hoist_all(ctx, node);
         ctx.state().set_pending_guard_scope(&scope);
         auto ref = ctx.convert_statement(node);
         ctx.state().set_pending_guard_scope(nullptr);
@@ -363,7 +363,7 @@ namespace ebmgen {
         }
         GuardScope cond_scope;
         if (node->cond) {
-            cond_scope.hoist_all = has_failing_call(ctx, node->cond);
+            cond_scope.hoist_all = must_hoist_all(ctx, node->cond);
             const auto _scope = ctx.state().enter_guard_scope(&cond_scope);
             EBMA_CONVERT_EXPRESSION(cond_ref, node->cond);
             cond_v = cond_ref;
@@ -1502,7 +1502,7 @@ namespace ebmgen {
                 }
                 MAYBE_VOID(assigned, append_field_argument_assigns(ctx, block_body, element));
                 GuardScope guards;
-                guards.hoist_all = has_failing_call(ctx, element);
+                guards.hoist_all = must_hoist_all(ctx, element);
                 ctx.state().set_pending_guard_scope(&guards);
                 auto converted = ctx.convert_statement(element);
                 ctx.state().set_pending_guard_scope(nullptr);

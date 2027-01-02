@@ -1,0 +1,38 @@
+# The index of an array is checked whatever it is: an enum, a length, or what is read at that place from
+# the stream. A value that is read is read once: the check and the use are of the same value.
+
+enum Pos:
+    :u8
+    first = 0
+    second = 1
+
+format Data:
+    n :u8
+    xs :[n]u8
+    p :Pos
+
+# In the inputs xs[i] is i, so encode can write the index from the element.
+format Indexes:
+    data :Data
+    by_enum :u8
+    by_length :u8
+    by_read :u8
+    has_pair :u8
+    pair :u8
+    fn decode():
+        data = input.get(Data)
+        by_enum = data.xs[data.p]
+        by_length = data.xs[data.xs.length - 1]
+        by_read = data.xs[input.get(u8)]
+        has_pair = input.get(u8)
+        pair = 0
+        if has_pair != 0 && data.xs[input.get(u8)] == 1:
+            pair = data.xs[input.get(u8)] | data.xs[input.get(u8)] << 4
+    fn encode():
+        output.put(data)
+        output.put(by_read)
+        output.put(has_pair)
+        if has_pair != 0:
+            output.put(u8(1))
+            output.put(pair & 15)
+            output.put(pair >> 4)

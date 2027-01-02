@@ -20000,5 +20000,85 @@
         "source": "$WORK_DIR/src/test/function_checks.bgn",
         "failure_case": true,
         "hex": true
+    },
+    {
+        "name": "index_checks_pair",
+        "binary": "$WORK_DIR/test/binary_data/index_checks/pair.dat",
+        "format_name": "Indexes",
+        "source": "$WORK_DIR/src/test/index_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "index_checks_no_pair",
+        "binary": "$WORK_DIR/test/binary_data/index_checks/no_pair.dat",
+        "format_name": "Indexes",
+        "source": "$WORK_DIR/src/test/index_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "index_checks_one",
+        "binary": "$WORK_DIR/test/binary_data/index_checks/one.dat",
+        "format_name": "Indexes",
+        "source": "$WORK_DIR/src/test/index_checks.bgn",
+        "failure_case": false,
+        "hex": true
+    },
+    {
+        "name": "index_checks_enum_outside",
+        "binary": "$WORK_DIR/test/binary_data/index_checks/enum_outside.dat",
+        "format_name": "Indexes",
+        "source": "$WORK_DIR/src/test/index_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "index_checks_enum_unknown",
+        "binary": "$WORK_DIR/test/binary_data/index_checks/enum_unknown.dat",
+        "format_name": "Indexes",
+        "source": "$WORK_DIR/src/test/index_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "index_checks_length_outside",
+        "binary": "$WORK_DIR/test/binary_data/index_checks/length_outside.dat",
+        "format_name": "Indexes",
+        "source": "$WORK_DIR/src/test/index_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "index_checks_read_outside",
+        "binary": "$WORK_DIR/test/binary_data/index_checks/read_outside.dat",
+        "format_name": "Indexes",
+        "source": "$WORK_DIR/src/test/index_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "index_checks_cond_outside",
+        "binary": "$WORK_DIR/test/binary_data/index_checks/cond_outside.dat",
+        "format_name": "Indexes",
+        "source": "$WORK_DIR/src/test/index_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "index_checks_pair_outside",
+        "binary": "$WORK_DIR/test/binary_data/index_checks/pair_outside.dat",
+        "format_name": "Indexes",
+        "source": "$WORK_DIR/src/test/index_checks.bgn",
+        "failure_case": true,
+        "hex": true
+    },
+    {
+        "name": "index_checks_pair_first_outside",
+        "binary": "$WORK_DIR/test/binary_data/index_checks/pair_first_outside.dat",
+        "format_name": "Indexes",
+        "source": "$WORK_DIR/src/test/index_checks.bgn",
+        "failure_case": true,
+        "hex": true
     }
 ]
