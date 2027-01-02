@@ -62,6 +62,15 @@ namespace ebm2rust {
                             }
                             return {};
                         })
+                        .on([&](auto&& self, Context_Statement_LOOP_STATEMENT& c) -> expected<void> {
+                            MAYBE(peek, get_terminator_peek(c, c.loop));
+                            if (!is_nil(peek)) {
+                                if (auto io_ref = c.template get_field<"read_data.io_ref">(peek); io_ref && is_param(c, *io_ref)) {
+                                    add_flag(found, FunctionFlags::HasPeek);
+                                }
+                            }
+                            return traverse_children<void>(self, c);
+                        })
                         .on([&](auto&& self, Context_Expression_CALL& c) -> expected<void> {
                             if (auto callee_ref = c.template get_field<"member.body.id">(c.call_desc.callee)) {
                                 if (auto it = markers.find(get_id(from_weak(*callee_ref))); it != markers.end()) {
@@ -277,7 +286,23 @@ DEFINE_VISITOR(entry_before) {
         if (ctx.flags().use_async && fn &&
             (fn->kind == ebm::FunctionKind::ENCODE || fn->kind == ebm::FunctionKind::DECODE)) {
             MAYBE(callee, ctx.visit(ctx.call_desc.callee));
-            MAYBE(args, TRY_SEPARATED(", ", ctx.call_desc.arguments.container, [&](auto& arg) { return ctx.visit(arg); }));
+            std::vector<std::string> arg_texts;
+            for (auto& arg : ctx.call_desc.arguments.container) {
+                MAYBE(arg_text, ctx.visit(arg));
+                arg_texts.push_back(arg_text.to_string());
+            }
+            std::string args;
+            for (auto& arg : arg_texts) {
+                args += (args.empty() ? "" : ", ") + arg;
+            }
+            // a `_peek` fn gives its reader to the `_peek` fn of a callee that looks for a terminator too
+            const auto& peek_reader = ctx.config().peek_reader_param;
+            if (!peek_reader.empty() && fn->kind == ebm::FunctionKind::DECODE && std::ranges::find(arg_texts, peek_reader) != arg_texts.end()) {
+                if (auto callee_ref = ctx.get_field<"member.body.id">(ctx.call_desc.callee);
+                    callee_ref && has_flag(ctx.config().function_markers[get_id(from_weak(*callee_ref))], ebm2rust::FunctionFlags::HasPeek)) {
+                    callee = Result(CODE(callee.to_writer(), "_peek"));
+                }
+            }
             CodeWriter w;
             // An async fn that calls itself through a recursive struct field needs
             // the inner future boxed (E0733).
@@ -1025,6 +1050,51 @@ DEFINE_VISITOR(entry_before) {
             name += "_from";
             params.write(", whole_position: &mut usize");
         }
+        // async: a fn that looks for a terminator (or calls one with its reader) takes a reader that
+        // can take bytes back; the fn of the name makes it once and calls `<name>_peek`, and the
+        // `_peek` fns pass it on as it is. So a recursive format has one reader type, not a new one
+        // at each level (`BrgenPeekReader<BrgenPeekReader<..>>` has no end).
+        fctx.config().peek_reader_param.clear();
+        if (async_fn && has_reader && fctx.func_decl.kind == ebm::FunctionKind::DECODE && !is_nil(fctx.func_decl.parent_format) &&
+            has_flag(fctx.config().function_markers[get_id(fctx.item_id)], ebm2rust::FunctionFlags::HasPeek)) {
+            std::string reader, args;
+            for (auto& param : fctx.func_decl.params.container) {
+                auto param_name = std::string(fctx.identifier(param));
+                auto param_type = fctx.get_field<"param_decl.param_type">(param);
+                if (reader.empty() && param_type && fctx.get_kind(*param_type) == ebm::TypeKind::DECODER_INPUT) {
+                    reader = param_name;
+                    args += "&mut peek, ";
+                    continue;
+                }
+                args += param_name + ", ";
+            }
+            if (!reader.empty()) {
+                if (name.ends_with("_from")) {
+                    args += "whole_position, ";  // the parameter that the fn of the whole input added
+                }
+                if (args.ends_with(", ")) {
+                    args.resize(args.size() - 2);
+                }
+                auto final_ret = fctx.func_decl.attribute.can_fail() ? CODE("Result<", ret_type.to_writer(), ", Error>") : ret_type;
+                w.writeln(visibility, "async fn ", name, generic_clause, "(&mut self, ", params, ") -> ", final_ret.to_writer(), " {");
+                w.indent_writeln("let mut peek = BrgenPeekReader::new(", reader, ");");
+                w.indent_writeln("self.", name, "_peek(", args, ").await");
+                w.writeln("}");
+                name += "_peek";
+                visibility = "";
+                auto text = params.to_string();
+                const auto from = reader + ": &mut R";
+                if (auto at = text.find(from); at != std::string::npos) {
+                    text.replace(at, from.size(), reader + ": &mut BrgenPeekReader<'_, R>");
+                }
+                params = CODE(text);
+                fctx.config().peek_reader_param = reader;
+                fctx.config().needs_peek_reader = true;
+                const auto flags = fctx.config().function_markers[get_id(fctx.item_id)];
+                fctx.config().needs_peek_buf_reader = fctx.config().needs_peek_buf_reader || has_flag(flags, ebm2rust::FunctionFlags::HasFillBuf);
+                fctx.config().needs_peek_seek = fctx.config().needs_peek_seek || has_flag(flags, ebm2rust::FunctionFlags::HasSeek);
+            }
+        }
         w.write(visibility, async_fn ? "async fn " : "fn ", name, generic_clause, "(");
         bool first = true;
         if (!is_nil(fctx.func_decl.parent_format)) {
@@ -1402,6 +1472,9 @@ DEFINE_VISITOR(entry_before) {
         // sync: dyn keeps the reader type of a recursive format finite.
         // async: dyn would drop Send from the future.
         auto io = lctx.identifier(io_ref);
+        if (io == lctx.config().peek_reader_param) {
+            return w;  // the fn was given a BrgenPeekReader (`<name>_peek`)
+        }
         std::string_view as_dyn = "";
         if (!is_async) {
             as_dyn = buffered ? (seek ? " as &mut dyn BrgenBufReadSeek" : " as &mut dyn std::io::BufRead")

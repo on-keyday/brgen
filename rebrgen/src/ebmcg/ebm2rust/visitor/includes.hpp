@@ -296,6 +296,11 @@ namespace ebm2rust {
         // The fn asks its reader how many bytes are left (GET_REMAINING_BYTES),
         // so the reader must also be Seek / AsyncSeek.
         HasSeek = 1 << 1,
+        // The fn (or one it calls with its reader) looks for a terminator, which needs a reader
+        // that can take bytes back (BrgenPeekReader). In async, such a fn takes that reader
+        // itself (`<name>_peek`), so a recursive format does not make a new reader type at each
+        // level.
+        HasPeek = 1 << 2,
     };
 
     // Wrap an io-producing expression so `?` yields the Error of ADR 0074. `path` is the

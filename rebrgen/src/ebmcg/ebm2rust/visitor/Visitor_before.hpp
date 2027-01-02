@@ -33,6 +33,8 @@ std::optional<std::unordered_set<std::uint64_t>> fixed_range_sources;
 
 // BrgenPeekReader is used, and by a function that takes BufRead, and by one that takes Seek
 bool needs_peek_reader = false;
+// The reader of the async fn being written when it is already a BrgenPeekReader (`<name>_peek`)
+std::string peek_reader_param;
 // getter / setter of a field of a bit group wider than 64 bits → the field
 std::unordered_map<std::uint64_t, ebm::StatementRef> wide_composite_accessors;
 bool needs_peek_buf_reader = false;
