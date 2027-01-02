@@ -426,8 +426,7 @@
         "name": "failing_function_language",
         "source": "cases/failing_function_language.bgn",
         "tool": [
-            "ebm2p4",
-            "ebm2z3"
+            "ebm2p4"
         ],
         "message": "can fail (assert at failing_function_language.bgn:3); a function that can fail is not supported for this language yet"
     },
@@ -618,8 +617,7 @@
         "source": "cases/input_from_bytes_generator.bgn",
         "tool": [
             "ebm2p4",
-            "ebm2wuffs",
-            "ebm2z3"
+            "ebm2wuffs"
         ],
         "message": "field A::x: `input = <bytes>` (a field read from the bytes of another field) is not supported yet"
     },

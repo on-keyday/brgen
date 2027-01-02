@@ -29,6 +29,14 @@ CASES = {
         "format": "Length", "max_bytes": 9, "branches": (9, 9), "complete": True,
         # n = 0 is a length of -1
         "lengths": {"decode succeeds": 2, "INVALID: Length.data: length out of range: N": 1, "INVALID: Length.low: check failed: high >= low": 2},
+        # third is a function that can fail (ADR 0057): it reports the index
+        "failures": set(),
+    },
+    "length_unchecked": {
+        # without that check it reads out of the range, and the tool must find it
+        "source": "length", "ebmgen_flags": ["--no-function-check"],
+        "format": "Length", "max_bytes": 9, "branches": (9, 9), "complete": True,
+        "lengths": {"decode succeeds": 2, "INVALID: Length.data: length out of range: N": 1, "INVALID: Length.low: check failed: high >= low": 2},
         "failures": {"FAILURE fn third: IndexError"},
     },
     "tree": {
@@ -46,7 +54,14 @@ CASES = {
     "text": {
         "format": "Text", "max_bytes": 6, "branches": (6, 6), "complete": True,
         "lengths": {"decode succeeds": 2, "Text.decode: read Text.last is too short": 1},
-        # encode writes a text that has the end mark in it, and another end mark than the one it is given
+        # encode refuses a text that has the end mark in it, and another end mark than the one of the format (ADR 0093)
+        "failures": set(),
+    },
+    "text_unchecked": {
+        # without those checks, encode writes them, and the tool must find it
+        "source": "text", "flags": ["--no-terminator-check", "--no-literal-check"],
+        "format": "Text", "max_bytes": 6, "branches": (6, 6), "complete": True,
+        "lengths": {"decode succeeds": 2, "Text.decode: read Text.last is too short": 1},
         "failures": {"FAILURE decode(encode(v)) != v: Text.text (length)", "FAILURE decode(encode(v)) != v: Text.end (length)", "FAILURE decode(encode(v)) != v: Text.end"},
     },
 }
@@ -58,10 +73,10 @@ def without_numbers(text: str) -> str:
     return re.sub(r"\bvar\d+", "var", text)
 
 
-def explore(directory: pl.Path, name: str, arguments: list) -> tuple:
+def explore(directory: pl.Path, name: str, arguments: list, source: str = "", flags: list = (), ebmgen_flags: list = ()) -> tuple:
     module, out = directory / f"{name}.py", directory / name
-    sp.run([TOOL / "ebmgen", "-i", HERE / f"{name}.bgn", "-o", directory / f"{name}.ebm"], check=True)
-    sp.run([TOOL / "ebm2z3", "-i", directory / f"{name}.ebm", "-o", module], check=True, capture_output=True)
+    sp.run([TOOL / "ebmgen", "-i", HERE / f"{source or name}.bgn", "-o", directory / f"{name}.ebm", *ebmgen_flags], check=True)
+    sp.run([TOOL / "ebm2z3", "-i", directory / f"{name}.ebm", "-o", module, *flags], check=True, capture_output=True)
     done = sp.run([sys.executable, module, *arguments, "--out", out], capture_output=True, text=True, timeout=300)
     if done.returncode not in (0, 1):
         sys.exit(f"{name}: exit code {done.returncode}\n{done.stdout[-2000:]}\n{done.stderr[-2000:]}")
@@ -70,7 +85,8 @@ def explore(directory: pl.Path, name: str, arguments: list) -> tuple:
 
 def check(directory: pl.Path, name: str, case: dict) -> list:
     wrong = []
-    done, found = explore(directory, name, [case["format"], "--max-bytes", str(case["max_bytes"]), "--time", "60", "--check", case.get("check", "roundtrip,build,fn")])
+    done, found = explore(directory, name, [case["format"], "--max-bytes", str(case["max_bytes"]), "--time", "60", "--check", case.get("check", "roundtrip,build,fn")],
+                          case.get("source", ""), case.get("flags", []), case.get("ebmgen_flags", []))
     inputs = {}
     for e in found["inputs"]:
         if e["input"] is not None:

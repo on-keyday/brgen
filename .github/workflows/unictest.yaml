@@ -310,6 +310,11 @@ jobs:
               peek_field/run.py -l ebm2hike,ebm2csharp,ebm2scala,ebm2kotlin,ebm2rust:async-zero-copy
               peek_field/run.py --no-peek-check -l ebm2hike,ebm2csharp,ebm2scala,ebm2kotlin,ebm2rust:async-zero-copy
               initial_values/run.py -l csharp,scala,kotlin
+          # the inputs and the failures that z3 finds (ADR 0090)
+          - name: z3_paths
+            deps: ebm2z3
+            tests: |
+              z3_paths/run.py
           # about 1 minute for each part
           - name: range_short-1
             deps: ebm2zig ebm2python ebm2ruby

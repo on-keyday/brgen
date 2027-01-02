@@ -13,6 +13,10 @@ import unictest_names
 import unictest_report
 
 
+# each value of the input takes some KB of memory: an input of 50 KB can need more than 8 GB
+MAX_BYTES = int(os.environ.get("UNICTEST_Z3_MAX_BYTES", "8192"))
+
+
 def run_ebm2python_test():
     path = pathlib.Path(__file__).resolve().parent.parent / "ebm2python" / "unictest.py"
     spec = importlib.util.spec_from_file_location("ebm2python_unictest", path)
@@ -32,6 +36,10 @@ def main():
         sys.exit(code)  # the report is written
     if os.environ.get("UNICTEST_Z3_FORMULAS", "1") == "0":
         print("the run with formulas is skipped: UNICTEST_Z3_FORMULAS=0")
+        return
+    size = os.path.getsize(input_file)
+    if size > MAX_BYTES:
+        print(f"the run with formulas is skipped: {size} bytes, and the limit is {MAX_BYTES} (UNICTEST_Z3_MAX_BYTES)")
         return
     name = unictest_names.generated_name(target_file, target_format)
     proc = subprocess.run([sys.executable, target_file, name, "--verify", input_file], capture_output=True, text=True)
